@@ -1,5 +1,6 @@
 import { Analyzer, duty } from './engine/analyzer';
 import { ARDUINO_INPUTS, ARDUINO_OUTPUTS } from './engine/arduino';
+import { EXAMPLES } from './engine/examples';
 import { chipId, chipUses, isGate, pinsOf } from './engine/parts';
 import { parseHex } from './engine/programs';
 import { Simulator } from './engine/simulator';
@@ -11,6 +12,7 @@ import { compileSketch, DEFAULT_SKETCH } from './ui/code';
 import * as store from './ui/store';
 import { drawWaves } from './ui/waves';
 import { showMenu, type MenuItem } from './ui/menu';
+import { openQuick, type Entry } from './ui/quick';
 import { theme, toggleTheme } from './ui/theme';
 import './styles.css';
 
@@ -870,6 +872,10 @@ function release(event: PointerEvent): void {
   } else if (done?.kind === 'wire') {
     const to = pinAt(event.clientX, event.clientY);
     if (to) connect(done.from, to);
+    // Dropped on empty board: search for the part to connect it to.
+    else if (event.type === 'pointerup' && !readOnly() && !(document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-part]')) && Math.hypot(done.end.x - pinPoint(done.from, done.from.side === 'o' ? 'o' : 'i').x, done.end.y - pinPoint(done.from, done.from.side === 'o' ? 'o' : 'i').y) > 30) {
+      quickSearch(done.end, done.from);
+    }
   } else if (done?.kind === 'move') {
     const part = findPart(done.part);
     if (part?.type === 'button') {
@@ -907,6 +913,10 @@ function click(part: Part): void {
 }
 
 board.addEventListener('contextmenu', (event) => event.preventDefault());
+board.addEventListener('dblclick', (event) => {
+  if ((event.target as Element).closest('[data-part],[data-wire]') || readOnly()) return;
+  quickSearch(toWorld(event));
+});
 
 const IO = BUILTINS.slice(0, 5);
 const GATES = BUILTINS.filter(isGate);
@@ -934,6 +944,57 @@ function addMenu(at: Point): MenuItem[] {
 function isKnown(type: string): boolean {
   const inner = chipId(type as Part['type']);
   return inner ? !!store.resolve(inner) : (BUILTINS as string[]).includes(type);
+}
+
+/** Where the pointer was last over the board, for parts added with a key. */
+let pointerAt: Point | null = null;
+board.addEventListener('pointermove', (event) => (pointerAt = toWorld(event)));
+
+const HOTKEYS: Record<string, Part['type']> = { n: 'not', a: 'and', o: 'or', x: 'xor', s: 'switch', l: 'led', c: 'clock', b: 'button' };
+let lastAdded: Part['type'] | null = null;
+
+/** The search box: parts and circuits are added at `at`; `from` is a pin to connect them to. */
+function quickSearch(at: Point | null = pointerAt, from?: PinEnd): void {
+  const where = at ?? toWorld({ clientX: board.getBoundingClientRect().left + 300, clientY: board.getBoundingClientRect().top + 200 });
+  const add = (type: Part['type']) => () => {
+    if (readOnly()) return;
+    addPart(type, where);
+    const added = doc.circuit.parts.at(-1);
+    if (!from || !added) return;
+    const pins = pinsOf(added, store.resolve);
+    if (from.side === 'o' && pins.inputs.length) connect(from, { part: added.id, side: 'i', pin: 0 });
+    else if (from.side === 'i' && pins.outputs.length) connect({ part: added.id, side: 'o', pin: 0 }, from);
+  };
+  const part = (type: string, group: string): Entry => {
+    const inner = chipId(type as Part['type']);
+    const name = inner ? (store.chipName(inner) ?? '?') : partName(type as BuiltinType);
+    const pins = inner ? pinsOf({ id: '', type: type as Part['type'], x: 0, y: 0 }, store.resolve) : null;
+    // An example without pins is only for looking at.
+    return { label: name, group, run: inner && pins && !pins.inputs.length && !pins.outputs.length ? () => openChip(inner) : add(type as Part['type']) };
+  };
+  const recents = store.recent.filter(isKnown).map((type) => part(type, t('recent')));
+  const everything = [
+    ...BUILTINS.map((type) => part(type, t('groupPart'))),
+    ...store.library.map((c) => part(`chip:${c.id}`, t('groupCircuit'))),
+    ...EXAMPLES.map((c) => part(`chip:${c.id}`, t('groupExample'))),
+  ];
+  const actions: Entry[] = from
+    ? []
+    : [
+        ['new', () => open(blank())],
+        ['save', () => save(false)],
+        ['saveAs', () => save(true)],
+        ['undo', undo],
+        ['redo', redo],
+        ['fit', () => (fit(), render())],
+        ['pause2', () => $('#play').click()],
+        ['step', () => $('#step').click()],
+        ['export', () => $('#export').click()],
+        ['import', () => $('#import').click()],
+        ['toLight', () => $('#theme').click()],
+        ['otherLanguage', () => $('#language').click()],
+      ].map(([key, run]) => ({ label: t(key as Key).replace(/^[▶⏸] /, ''), group: t('groupAction'), run: run as () => void }));
+  openQuick(from || !recents.length ? [...everything, ...actions] : [...recents, ...everything, ...actions], t('search'), t('noMatch'));
 }
 
 const NAMEABLE = ['switch', 'button', 'led', 'clock', 'probe', 'pot'];
@@ -1253,6 +1314,7 @@ $('#tabs').addEventListener('dblclick', (event) => {
 });
 $('#save').addEventListener('click', () => save(false));
 $('#save-as').addEventListener('click', () => save(true));
+$('#search').addEventListener('click', () => quickSearch(null));
 $('#undo').addEventListener('click', undo);
 $('#redo').addEventListener('click', redo);
 $('#fit').addEventListener('click', () => {
@@ -1291,6 +1353,12 @@ window.addEventListener('keydown', (event) => {
   const key = event.key.toLowerCase();
   if (key === ' ') spaceHeld = true;
   else if (key === 'delete' || key === 'backspace') removeSelected();
+  else if (command && key === 'k') quickSearch();
+  else if (command && event.shiftKey && key === 'p') quickSearch();
+  else if (!command && !event.altKey && HOTKEYS[key] && !readOnly()) {
+    lastAdded = HOTKEYS[key];
+    addPart(lastAdded, pointerAt ?? toWorld({ clientX: board.getBoundingClientRect().left + 300, clientY: board.getBoundingClientRect().top + 200 }));
+  } else if (!command && key === 'r' && lastAdded && !readOnly()) addPart(lastAdded, pointerAt ?? { x: 0, y: 0 });
   else if (command && key === 'z' && event.shiftKey) redo();
   else if (command && key === 'z') undo();
   else if (command && key === 'y') redo();

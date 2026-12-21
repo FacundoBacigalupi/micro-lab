@@ -127,6 +127,15 @@ const es = {
   enterChip: 'Entrar al chip',
   insertGate: 'Insertar compuerta',
   nothingYet: '(vacío)',
+  search: 'Buscar una pieza, un circuito o una acción…',
+  noMatch: 'Sin resultados',
+  groupPart: 'Pieza',
+  groupCircuit: 'Circuito',
+  groupExample: 'Ejemplo',
+  groupAction: 'Acción',
+  'pause2': 'Pausar o seguir',
+  searchTitle: 'Buscar (Ctrl+K)',
+  searchButton: '🔍 Buscar',
 };
 
 export type Key = keyof typeof es;
@@ -258,6 +267,15 @@ const en: Record<Key, string> = {
   enterChip: 'Enter the chip',
   insertGate: 'Insert a gate',
   nothingYet: '(empty)',
+  search: 'Search for a part, a circuit or an action…',
+  noMatch: 'No matches',
+  groupPart: 'Part',
+  groupCircuit: 'Circuit',
+  groupExample: 'Example',
+  groupAction: 'Action',
+  'pause2': 'Pause or resume',
+  searchTitle: 'Search (Ctrl+K)',
+  searchButton: '🔍 Search',
 };
 
 export type Language = 'es' | 'en';
