@@ -60,7 +60,9 @@ Compiling code for it needs another core for `arduino-cli`. When it is missing t
 
 ## Raspberry Pi Pico
 
-Turn on the «Raspberry Pi Pico» extension and place the chip. It shows GP0 to GP22, GP25 (the light on the board, as GP25 (LED)) and the analog inputs GP26 to GP28, and it runs at 125 MHz. **This is a first step**: the chip is emulated and its pins work, but there is no way yet to give it a program from the page: compiling for it, loading a `.uf2` or `.bin`, and the USB serial port are not done. Until then it sits idle with every pin as an input. See the [TODO](../TODO.md).
+Turn on the «Raspberry Pi Pico» extension and place the chip. It shows GP0 to GP22, GP25 (the light on the board, as GP25 (LED)) and the analog inputs GP26 to GP28, and it runs at 125 MHz. Compile code for it in the page, as with the Uno, or load a `.bin` flash image (the «open folder» button accepts `.hex` and `.bin`). The monitor shows what the program writes to `Serial1` (UART0, on GP0 and GP1); the USB `Serial` is not emulated.
+
+Compiling needs the core of the Pico for `arduino-cli`, which is a large download: `npm run core -- pico` shows what it fetches and asks first. A `delay()` puts the chip to sleep and the emulator skips over it, so such programs run at full speed; a loop that never sleeps is slower than real time. Still missing: PWM, I²C, SPI and the USB serial port (see the [TODO](../TODO.md)).
 
 ## LED matrix
 

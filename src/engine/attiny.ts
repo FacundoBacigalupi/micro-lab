@@ -130,6 +130,7 @@ export const ATTINY85: McuModel = {
   place: (pin) => (pin >= 3 ? { right: false, row: pin - 3 } : { right: true, row: pin }),
   pinName: (pin) => `PB${pin}`,
   fqbn: 'attiny:avr:ATtinyX5:cpu=attiny85,clock=internal8',
+  image: 'hex',
   programs: ATTINY_PROGRAMS,
   defaultProgram: 'tinyBlink',
   defaultSketch: `// PB0 to PB4 are pins 0 to 4 and are wired to the board on screen.

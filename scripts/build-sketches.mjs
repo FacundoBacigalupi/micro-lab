@@ -10,8 +10,8 @@ const cli = process.env.ARDUINO_CLI ?? (existsSync(installed) ? installed : 'ard
 const temporary = mkdtempSync(join(tmpdir(), 'micro-lab-'));
 const result = {};
 
-// Sketches named tiny-* are for the ATtiny85 and need its core: npm run core -- attiny85
-const BOARDS = { tiny: 'attiny:avr:ATtinyX5:cpu=attiny85,clock=internal8' };
+// Sketches named tiny-* are for the ATtiny85 and pico-* for the Pico; each needs its core (npm run core -- attiny85).
+const BOARDS = { tiny: 'attiny:avr:ATtinyX5:cpu=attiny85,clock=internal8', pico: 'rp2040:rp2040:rpipico' };
 
 for (const file of readdirSync('sketches').sort()) {
   const name = file.replace(/\.ino$/, '');
@@ -21,7 +21,10 @@ for (const file of readdirSync('sketches').sort()) {
   writeFileSync(join(folder, file), source);
   const fqbn = BOARDS[name.split('-')[0]] ?? 'arduino:avr:uno';
   execFileSync(cli, ['compile', '--fqbn', fqbn, '--output-dir', join(folder, 'out'), folder]);
-  result[name] = { source, hex: readFileSync(join(folder, 'out', `${file}.hex`), 'utf8').replace(/\r\n/g, '\n') };
+  // The Pico gives a flash image; the AVR chips give an Intel hex.
+  result[name] = name.startsWith('pico-')
+    ? { source, bin: readFileSync(join(folder, 'out', `${file}.bin`)).toString('base64') }
+    : { source, hex: readFileSync(join(folder, 'out', `${file}.hex`), 'utf8').replace(/\r\n/g, '\n') };
 }
 
 writeFileSync('src/engine/sketches.json', `${JSON.stringify(result, null, 2)}\n`);

@@ -2,6 +2,7 @@ import { Analyzer, duty } from './engine/analyzer';
 import { modelOf } from './engine/models';
 import { EXAMPLES } from './engine/examples';
 import { chipId, chipPorts, chipUses, isGate, pinsOf } from './engine/parts';
+import { wordsOf } from './engine/pico';
 import { parseHex } from './engine/programs';
 import { Simulator } from './engine/simulator';
 import type { BuiltinType, ChipDef, Circuit, Part, PinRef, Wire } from './engine/types';
@@ -922,13 +923,13 @@ async function compileCode(): Promise<void> {
   button.disabled = false;
   // Another circuit may have been opened, or the board deleted, meanwhile.
   if (doc !== board || !doc.circuit.parts.includes(part)) return;
-  if (!result.hex) {
+  if (!result.hex && !result.bin) {
     output.textContent = result.error ?? t('noCompiler');
     return;
   }
   output.textContent = t('compiled');
   part.source = source;
-  setProgram(part, 'custom', parseHex(result.hex));
+  setProgram(part, 'custom', result.bin ? wordsOf(Uint8Array.from(atob(result.bin), (c) => c.charCodeAt(0))) : parseHex(result.hex!));
   running = true;
   showRunning();
 }
@@ -1749,7 +1750,8 @@ $<HTMLInputElement>('#hex-file').addEventListener('change', async (event) => {
   const part = selectedBoard();
   if (!file || !part) return;
   try {
-    setProgram(part, 'custom', parseHex(await file.text()));
+    // A flash image (.bin) for the Pico, or an Intel .hex for the AVR chips.
+    setProgram(part, 'custom', file.name.toLowerCase().endsWith('.bin') ? wordsOf(new Uint8Array(await file.arrayBuffer())) : parseHex(await file.text()));
   } catch (error) {
     notify(t('hexFailed', { error: (error as Error).message }), 'error');
   }

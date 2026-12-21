@@ -5,6 +5,13 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 
 const CORES = {
+  pico: {
+    title: 'Raspberry Pi Pico',
+    core: 'rp2040:rp2040',
+    // A large download: it carries the ARM compiler.
+    url: 'https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json',
+    note: 'the arduino-pico board package by Earle F. Philhower III, hosted on GitHub; it is a large download (a few hundred MB, with the ARM compiler)',
+  },
   attiny85: {
     title: 'ATtiny85',
     core: 'attiny:avr',

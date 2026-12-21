@@ -1,3 +1,4 @@
+import { wordsOf } from './pico';
 import { parseHex } from './programs';
 import sketches from './sketches.json';
 import type { BuiltinType, ChipDef, Circuit, Part } from './types';
@@ -230,6 +231,15 @@ const tinyCode = sketch(
   ]),
 );
 
+const picoBlink = sketch(
+  'pico-blink',
+  chip('ex-pico-blink', 'Raspberry Pi Pico: parpadeo', [
+    ['u', 'pico'],
+    ['GP25', 'led', ['u', 23]],
+    ['p25', 'probe', ['u', 23]],
+  ]),
+);
+
 const binary = board(
   'counter',
   chip('ex-binary', 'Arduino: contador', [
@@ -252,8 +262,10 @@ const echo = board(
 
 /** An example whose Arduino runs one of the sketches in `sketches/`. */
 function sketch(name: keyof typeof sketches, def: ChipDef): ChipDef {
-  const part = def.circuit.parts.find((p) => p.type === 'arduino' || p.type === 'attiny85')!;
-  Object.assign(part, { program: 'custom', source: sketches[name].source, code: parseHex(sketches[name].hex) });
+  const part = def.circuit.parts.find((p) => p.type === 'arduino' || p.type === 'attiny85' || p.type === 'pico')!;
+  const built = sketches[name] as { source: string; hex?: string; bin?: string };
+  const code = built.bin ? wordsOf(Uint8Array.from(atob(built.bin), (c) => c.charCodeAt(0))) : parseHex(built.hex!);
+  Object.assign(part, { program: 'custom', source: built.source, code });
   return def;
 }
 
@@ -483,6 +495,7 @@ export const EXAMPLES: ChipDef[] = [
   blink,
   tinyAlternate,
   tinyCode,
+  picoBlink,
   binary,
   echo,
   knob,

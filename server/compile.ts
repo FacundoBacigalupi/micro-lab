@@ -17,7 +17,7 @@ export function findCli(): string {
   return process.env.ARDUINO_CLI ?? (existsSync(installed) ? installed : 'arduino-cli');
 }
 
-export type CompileResult = { hex: string } | { error: string };
+export type CompileResult = { hex: string } | { bin: string } | { error: string };
 
 /** `type` is the part type of the chip (`arduino`, `attiny85`); only the boards the program knows are compiled for. */
 export async function compile(source: string, type = 'arduino'): Promise<CompileResult> {
@@ -31,6 +31,7 @@ export async function compile(source: string, type = 'arduino'): Promise<Compile
     await mkdir(sketch);
     await writeFile(join(sketch, 'sketch.ino'), source);
     await run(findCli(), ['compile', '--fqbn', model.fqbn, '--output-dir', output, sketch], { timeout: 120_000 });
+    if (model.image === 'bin') return { bin: (await readFile(join(output, 'sketch.ino.bin'))).toString('base64') };
     return { hex: await readFile(join(output, 'sketch.ino.hex'), 'utf8') };
   } catch (error) {
     const { code, stderr, message } = error as { code?: string; stderr?: string; message: string };

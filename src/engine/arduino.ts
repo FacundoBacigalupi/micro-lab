@@ -41,6 +41,7 @@ export const UNO: McuModel = {
   place: (pin, analog) => (analog ? { right: false, row: 6 + pin } : { right: pin >= 8, row: (pin - 2) % 6 }),
   pinName: (pin, analog) => `${analog ? 'A' : 'D'}${pin}`,
   fqbn: 'arduino:avr:uno',
+  image: 'hex',
   programs: PROGRAMS,
   defaultProgram: 'blink',
   defaultSketch: `// Pins 2 to 13 are wired to the board on screen.

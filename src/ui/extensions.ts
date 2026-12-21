@@ -51,7 +51,13 @@ const BUILT_IN: Extension[] = [
   },
   { id: 'analyzer', name: 'extAnalyzer', description: 'extAnalyzerText', parts: ['probe'], examples: [] },
   { id: 'notes', name: 'extNotes', description: 'extNotesText', parts: ['note'], examples: [] },
-  { id: 'pico', name: 'extPico', description: 'extPicoText', parts: ['pico'], examples: [] },
+  {
+    id: 'pico',
+    name: 'extPico',
+    description: 'extPicoText',
+    parts: ['pico'],
+    examples: [{ id: 'pico', title: 'picoExamples', ids: ['pico-blink'] }],
+  },
   { id: 'esp32', name: 'extEsp32', description: 'extEsp32Text', planned: true, parts: [], examples: [] },
   {
     id: 'attiny',

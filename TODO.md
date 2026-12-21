@@ -44,8 +44,9 @@
 - [x] ATtiny85: a sketch compiled with the real core (`attiny:avr:ATtinyX5:cpu=attiny85,clock=internal8`) runs, with `millis()` on timer 0 (test and example `tiny-code`)
 - [ ] ATtiny85: analog inputs (ADC), PWM on PB0 and PB1, timer 1
 - [x] Raspberry Pi Pico: the chip with its pins on top of `rp2040js` (checked with a Thumb program written by hand)
-- [ ] Pico: give it a program. Compile with the `rp2040:rp2040` core (a large download: ask first), read its `.bin`, and bring the boot ROM that firmware compiled with the Pico SDK needs for its ROM functions
-- [ ] Pico: the cost of busy loops (125 MHz in JavaScript is slower than real time), the USB serial port, PWM, I²C and SPI, and loading the emulator only when a Pico is used (it adds about 130 kB to the page)
+- [x] Pico: a sketch compiled with the `rp2040:rp2040` core runs (the boot ROM is in `src/engine/bootrom.ts`), with `delay()` and `Serial1`; example and test `pico-blink`
+- [ ] Pico: the cost of busy loops (125 MHz in JavaScript is slower than real time), the USB serial port, PWM, I²C and SPI
+- [ ] Load the Pico emulator and the compiled examples only when they are used (the page went from 177 kB to 446 kB)
 - [ ] ESP32: no emulator in JavaScript that I know of
 - [x] Extensions made of circuits, loaded from a file or exported from your own (`Docs/extensions.md`)
 - [ ] Extensions that add parts, which needs code: decide how to run it safely, and ask before installing a toolchain

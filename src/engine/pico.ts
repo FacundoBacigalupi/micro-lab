@@ -1,4 +1,5 @@
 import { GPIOPinState, RP2040 } from 'rp2040js';
+import { bootromB1 } from './bootrom';
 import type { Mcu, McuModel } from './mcu';
 
 /** The clock the chip creates for itself: a counter of simulated nanoseconds with alarms. */
@@ -24,14 +25,17 @@ export class Pico implements Mcu {
   private readonly chip: RP2040;
   private readonly clock: SimClock;
   onChange: (time: number) => void = () => {};
-  /** The USB serial port is not emulated. */
-  readonly serial = '';
+  /** What the program wrote to UART0 (`Serial1` in the Arduino core); the USB serial port is not emulated. */
+  serial = '';
 
   constructor(
     program: number[],
     private readonly start: number,
   ) {
     this.chip = new RP2040();
+    // The emulator reports every register it does not model, which is most of them and not useful here.
+    this.chip.logger = { debug() {}, info() {}, warn() {}, error() {} };
+    this.chip.loadBootrom(bootromB1);
     this.clock = this.chip.clock as unknown as SimClock;
     const flash = this.chip.flash;
     program.forEach((word, i) => {
@@ -40,6 +44,9 @@ export class Pico implements Mcu {
     // Starts at the second stage loader, as the boot ROM would leave it.
     this.chip.core.PC = FLASH_START;
     for (const pin of DIGITAL) this.chip.gpio[pin].addListener(() => this.onChange(this.time));
+    this.chip.uart[0].onByte = (byte) => {
+      this.serial = (this.serial + String.fromCharCode(byte)).slice(-4000);
+    };
   }
 
   get time(): number {
@@ -59,7 +66,9 @@ export class Pico implements Mcu {
     }
   }
 
-  send(): void {}
+  send(text: string): void {
+    for (const byte of new TextEncoder().encode(text)) this.chip.uart[0].feedByte(byte);
+  }
 
   setAnalog(pin: number, level: number): void {
     // The converter has 12 bits, and the inputs reach 3.3 V.
@@ -123,6 +132,7 @@ export const PICO: McuModel = {
   place: (pin, analog) => (pin < 16 ? { right: false, row: pin } : { right: true, row: analog ? 9 + pin - 26 : pin === 25 ? 7 : pin - 16 }),
   pinName: (pin) => (pin === 25 ? 'GP25 (LED)' : `GP${pin}`),
   fqbn: 'rp2040:rp2040:rpipico',
+  image: 'bin',
   programs: PICO_PROGRAMS,
   defaultProgram: 'picoIdle',
   defaultSketch: `// GP0 to GP22 and GP25 (the light on the board) are wired to the screen.

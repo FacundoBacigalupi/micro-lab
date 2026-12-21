@@ -1,12 +1,12 @@
 /** Asks the dev server to compile a sketch; returns the HEX file or the compiler's complaint. */
-export async function compileSketch(source: string, board = 'arduino'): Promise<{ hex?: string; error?: string }> {
+export async function compileSketch(source: string, board = 'arduino'): Promise<{ hex?: string; bin?: string; error?: string }> {
   try {
     const response = await fetch('/api/compile', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ source, board }),
     });
-    return (await response.json()) as { hex?: string; error?: string };
+    return (await response.json()) as { hex?: string; bin?: string; error?: string };
   } catch {
     return {};
   }

@@ -40,6 +40,8 @@ export interface McuModel {
   pinName(pin: number, analog: boolean): string;
   /** Board identifier that `arduino-cli` compiles for. */
   fqbn: string;
+  /** What the compiler gives back: an Intel `.hex` (AVR) or a flash image `.bin` (RP2040). */
+  image: 'hex' | 'bin';
   /** Built-in programs by name, and the one a new part starts with. */
   programs: Record<string, number[]>;
   defaultProgram: string;

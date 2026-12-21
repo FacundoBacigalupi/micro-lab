@@ -36,13 +36,13 @@ const es = {
   custom: 'El mío',
   loadHex: 'Cargar .hex…',
   editCode: 'Editar código',
-  code: 'Código del Arduino',
+  code: 'Código de la placa',
   compile: 'Compilar y cargar',
   close: 'Cerrar',
   serial: 'Monitor serie',
   send: 'Enviar',
   compiling: 'Compilando…',
-  compiled: 'Cargado en el Arduino.',
+  compiled: 'Cargado en la placa.',
   noCompiler: 'No hay compilador: solo funciona al correr la página con npm run dev.',
   hexFailed: 'No se pudo cargar el programa: {error}',
   io: 'Entradas y salidas',
@@ -268,6 +268,8 @@ const es = {
   'ex-tiny-alternate': 'ATtiny85: luces alternas',
   'ex-tiny-code': 'ATtiny85: código con millis',
   picoIdle: 'En reposo (sin código)',
+  picoExamples: 'Raspberry Pi Pico',
+  'ex-pico-blink': 'Raspberry Pi Pico: parpadeo',
 };
 
 export type Key = keyof typeof es;
@@ -308,13 +310,13 @@ const en: Record<Key, string> = {
   custom: 'Mine',
   loadHex: 'Load .hex…',
   editCode: 'Edit code',
-  code: 'Arduino code',
+  code: 'Board code',
   compile: 'Compile and load',
   close: 'Close',
   serial: 'Serial monitor',
   send: 'Send',
   compiling: 'Compiling…',
-  compiled: 'Loaded on the Arduino.',
+  compiled: 'Loaded on the board.',
   noCompiler: 'No compiler: it only works when running the page with npm run dev.',
   hexFailed: 'Could not load the program: {error}',
   io: 'Inputs and outputs',
@@ -540,6 +542,8 @@ const en: Record<Key, string> = {
   'ex-tiny-alternate': 'ATtiny85: alternating lights',
   'ex-tiny-code': 'ATtiny85: code with millis',
   picoIdle: 'Idle (no code)',
+  picoExamples: 'Raspberry Pi Pico',
+  'ex-pico-blink': 'Raspberry Pi Pico: blink',
 };
 
 export type Language = 'es' | 'en';

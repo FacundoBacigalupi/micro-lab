@@ -382,7 +382,7 @@ function hasCompiler(): boolean {
 describe.skipIf(!hasCompiler())('compiler', () => {
   it('compiles a sketch that blinks and writes to the serial port', async () => {
     const result = await compile(UNO.defaultSketch);
-    if (!('hex' in result)) throw new Error(result.error);
+    if (!('hex' in result)) throw new Error('error' in result ? result.error : 'unexpected image');
     const circuit: Circuit = {
       parts: [{ id: 'u', type: 'arduino', x: 0, y: 0, program: 'custom', code: parseHex(result.hex) }],
       wires: [],
@@ -400,7 +400,7 @@ describe.skipIf(!hasCompiler())('compiler', () => {
       void setup() { pinMode(5, OUTPUT); pinMode(8, INPUT); pinMode(3, INPUT_PULLUP); pinMode(12, OUTPUT); pinMode(13, OUTPUT); }
       void loop() { digitalWrite(5, HIGH); digitalWrite(13, digitalRead(8)); digitalWrite(12, digitalRead(3)); }
     `);
-    if (!('hex' in result)) throw new Error(result.error);
+    if (!('hex' in result)) throw new Error('error' in result ? result.error : 'unexpected image');
     const circuit: Circuit = {
       parts: [
         { id: 'u', type: 'arduino', x: 0, y: 0, program: 'custom', code: parseHex(result.hex) },
@@ -423,7 +423,7 @@ describe.skipIf(!hasCompiler())('compiler', () => {
       void setup() { Serial.begin(9600); }
       void loop() { if (Serial.available()) { Serial.print('<'); Serial.print((char)Serial.read()); Serial.print('>'); } }
     `);
-    if (!('hex' in result)) throw new Error(result.error);
+    if (!('hex' in result)) throw new Error('error' in result ? result.error : 'unexpected image');
     const sim = new Simulator({ parts: [{ id: 'u', type: 'arduino', x: 0, y: 0, program: 'custom', code: parseHex(result.hex) }], wires: [] }, resolve);
     sim.advance(5);
     sim.send('u', 'hola');
@@ -436,7 +436,7 @@ describe.skipIf(!hasCompiler())('compiler', () => {
       void setup() { Serial.begin(115200); }
       void loop() { Serial.println(analogRead(A0)); delay(20); }
     `);
-    if (!('hex' in result)) throw new Error(result.error);
+    if (!('hex' in result)) throw new Error('error' in result ? result.error : 'unexpected image');
     const circuit: Circuit = {
       parts: [
         { id: 'u', type: 'arduino', x: 0, y: 0, program: 'custom', code: parseHex(result.hex) },
@@ -690,6 +690,17 @@ describe('ATtiny85', () => {
 });
 
 describe('Raspberry Pi Pico', () => {
+  it('runs a sketch compiled with the Pico core: delay() and Serial1 work', () => {
+    const example = EXAMPLES.find((c) => c.id === 'ex-pico-blink')!;
+    const sim = new Simulator(example.circuit, resolve);
+    const light = (ms: number) => {
+      sim.advance(ms - sim.time);
+      return sim.pin('GP25', 'i', 0);
+    };
+    expect([light(200), light(450), light(700), light(1200), light(1700)]).toEqual([1, 1, 0, 1, 0]);
+    expect(sim.serial('u')).toContain('on\r\noff\r\non');
+  });
+
   it('runs a Thumb program that toggles GP25 through the SIO block', () => {
     const circuit: Circuit = {
       parts: [
