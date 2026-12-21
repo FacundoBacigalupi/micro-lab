@@ -1,4 +1,4 @@
-import { GPIOPinState, RP2040 } from 'rp2040js';
+import { GPIOPinState, RP2040, USBCDC } from 'rp2040js';
 import { bootromB1 } from './bootrom';
 import type { Mcu, McuModel } from './mcu';
 
@@ -25,8 +25,9 @@ export class Pico implements Mcu {
   private readonly chip: RP2040;
   private readonly clock: SimClock;
   onChange: (time: number) => void = () => {};
-  /** What the program wrote to UART0 (`Serial1` in the Arduino core); the USB serial port is not emulated. */
+  /** What the program wrote to the USB serial port (`Serial`) and to UART0 (`Serial1`). */
   serial = '';
+  private readonly usb: USBCDC;
 
   constructor(
     program: number[],
@@ -44,9 +45,13 @@ export class Pico implements Mcu {
     // Starts at the second stage loader, as the boot ROM would leave it.
     this.chip.core.PC = FLASH_START;
     for (const pin of DIGITAL) this.chip.gpio[pin].addListener(() => this.onChange(this.time));
-    this.chip.uart[0].onByte = (byte) => {
-      this.serial = (this.serial + String.fromCharCode(byte)).slice(-4000);
+    const write = (text: string) => {
+      this.serial = (this.serial + text).slice(-4000);
     };
+    this.chip.uart[0].onByte = (byte) => write(String.fromCharCode(byte));
+    // The page plays the computer on the other end of the USB cable.
+    this.usb = new USBCDC(this.chip.usbCtrl);
+    this.usb.onSerialData = (bytes) => write(new TextDecoder().decode(bytes));
   }
 
   get time(): number {
@@ -67,7 +72,10 @@ export class Pico implements Mcu {
   }
 
   send(text: string): void {
-    for (const byte of new TextEncoder().encode(text)) this.chip.uart[0].feedByte(byte);
+    for (const byte of new TextEncoder().encode(text)) {
+      this.chip.uart[0].feedByte(byte);
+      this.usb.sendSerialByte(byte);
+    }
   }
 
   setAnalog(pin: number, level: number): void {

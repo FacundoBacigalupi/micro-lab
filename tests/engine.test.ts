@@ -690,7 +690,7 @@ describe('ATtiny85', () => {
 });
 
 describe('Raspberry Pi Pico', () => {
-  it('runs a sketch compiled with the Pico core: delay() and Serial1 work', () => {
+  it('runs a sketch compiled with the Pico core: delay() and the USB Serial work', () => {
     const example = EXAMPLES.find((c) => c.id === 'ex-pico-blink')!;
     const sim = new Simulator(example.circuit, resolve);
     const light = (ms: number) => {
@@ -698,7 +698,8 @@ describe('Raspberry Pi Pico', () => {
       return sim.pin('GP25', 'i', 0);
     };
     expect([light(200), light(450), light(700), light(1200), light(1700)]).toEqual([1, 1, 0, 1, 0]);
-    expect(sim.serial('u')).toContain('on\r\noff\r\non');
+    // The first line goes out before the computer has finished connecting, as on a real board.
+    expect(sim.serial('u')).toContain('off\r\non\r\noff');
   });
 
   it('runs a Thumb program that toggles GP25 through the SIO block', () => {

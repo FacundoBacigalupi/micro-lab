@@ -45,7 +45,8 @@
 - [ ] ATtiny85: analog inputs (ADC), PWM on PB0 and PB1, timer 1
 - [x] Raspberry Pi Pico: the chip with its pins on top of `rp2040js` (checked with a Thumb program written by hand)
 - [x] Pico: a sketch compiled with the `rp2040:rp2040` core runs (the boot ROM is in `src/engine/bootrom.ts`), with `delay()` and `Serial1`; example and test `pico-blink`
-- [ ] Pico: the cost of busy loops (125 MHz in JavaScript is slower than real time), the USB serial port, PWM, I²C and SPI
+- [x] Pico: the USB `Serial`, through the emulator's CDC class
+- [ ] Pico: the cost of busy loops (125 MHz in JavaScript is slower than real time), PWM, I²C and SPI
 - [ ] Load the Pico emulator and the compiled examples only when they are used (the page went from 177 kB to 446 kB)
 - [ ] ESP32: no emulator in JavaScript that I know of
 - [x] Extensions made of circuits, loaded from a file or exported from your own (`Docs/extensions.md`)
