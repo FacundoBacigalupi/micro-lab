@@ -19,7 +19,8 @@
 - [x] Tidier layout for the multiplexer
 - [x] Tidier layout for the 1-bit ALU
 - [x] Examples: 2-to-4 decoder and 4-bit shift register
-- [ ] More examples: RAM, a small CPU
+- [x] Example: 4-bit memory (decoder, latches and multiplexer)
+- [ ] A small CPU
 - [x] Seven-segment display and constants (high and low)
 - [ ] Buses
 - [ ] Challenges: build each piece starting from NAND

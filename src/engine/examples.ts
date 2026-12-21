@@ -348,6 +348,25 @@ const decoder = chip('ex-decoder-2', 'Decodificador 2 a 4', [
   ['Y3', 'led', 'd3'],
 ]);
 
+// Four one-bit cells: the decoder picks the cell to write and the multiplexer the one to read.
+const ram4 = chip('ex-ram-4', 'Memoria de 4 bits', [
+  ['A0', 'switch'],
+  ['A1', 'switch'],
+  ['D', 'switch'],
+  ['WE', 'switch'],
+  ['dec', 'chip:ex-decoder-2', 'A0', 'A1'],
+  ['w0', 'and', ['dec', 0], 'WE'],
+  ['w1', 'and', ['dec', 1], 'WE'],
+  ['w2', 'and', ['dec', 2], 'WE'],
+  ['w3', 'and', ['dec', 3], 'WE'],
+  ['c0', 'chip:ex-d-latch', 'D', 'w0'],
+  ['c1', 'chip:ex-d-latch', 'D', 'w1'],
+  ['c2', 'chip:ex-d-latch', 'D', 'w2'],
+  ['c3', 'chip:ex-d-latch', 'D', 'w3'],
+  ['mux', 'chip:ex-mux-4', 'c0', 'c1', 'c2', 'c3', 'A0', 'A1'],
+  ['Q', 'led', 'mux'],
+]);
+
 // One bit of the ALU: op 00 = add, 01 = subtract, 10 = AND, 11 = OR.
 const aluBit = chip('ex-alu-bit', 'ALU de 1 bit', [
   ['A', 'switch'],
@@ -429,6 +448,7 @@ export const EXAMPLES: ChipDef[] = [
   adder4,
   mux4,
   decoder,
+  ram4,
   aluBit,
   alu4,
   srLatch,

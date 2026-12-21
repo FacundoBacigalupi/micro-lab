@@ -248,6 +248,7 @@ const es = {
   extNone: 'No hay extensiones activas: encendé alguna en «Extensiones».',
   'ex-shift-4': 'Registro de desplazamiento',
   'ex-decoder-2': 'Decodificador 2 a 4',
+  'ex-ram-4': 'Memoria de 4 bits',
 };
 
 export type Key = keyof typeof es;
@@ -500,6 +501,7 @@ const en: Record<Key, string> = {
   extNone: 'No extensions are on: turn some on in «Extensions».',
   'ex-shift-4': '4-bit shift register',
   'ex-decoder-2': '2-to-4 decoder',
+  'ex-ram-4': '4-bit memory',
 };
 
 export type Language = 'es' | 'en';

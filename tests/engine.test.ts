@@ -229,6 +229,29 @@ describe('library', () => {
     expect([0, 1, 2, 3].map((i) => t.get(`Q${i}`))).toEqual([1, 1, 0, 1]);
   });
 
+  it('remembers a bit in each of the four cells', () => {
+    const t = bench('ex-ram-4');
+    const bits = [1, 0, 1, 1];
+    const write = (address: number, bit: number) => {
+      t.set('A0', address & 1);
+      t.set('A1', address >> 1);
+      t.set('D', bit);
+      t.set('WE', 1);
+      t.set('WE', 0);
+    };
+    bits.forEach((bit, address) => write(address, bit));
+    t.set('D', 0);
+    bits.forEach((bit, address) => {
+      t.set('A0', address & 1);
+      t.set('A1', address >> 1);
+      expect(t.get('Q'), `cell ${address}`).toBe(bit);
+    });
+    write(1, 1);
+    t.set('A0', 0);
+    t.set('A1', 0);
+    expect(t.get('Q')).toBe(1);
+  });
+
   it('decodes two bits into one line', () => {
     const t = bench('ex-decoder-2');
     for (let n = 0; n < 4; n++) {
