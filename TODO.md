@@ -40,7 +40,10 @@
 
 - [x] Registry of extensions that choose what the panels offer (`src/ui/extensions.ts`)
 - [x] A microcontroller interface (`McuModel`, `Mcu`) with the Uno as its first model
-- [ ] Other microcontrollers (ATtiny85 first, then Pico, then ESP32): each brings its model, an emulator and examples
+- [x] ATtiny85: PB0 to PB4, timer 0, two built-in programs and one example (checked with hand-assembled programs)
+- [ ] ATtiny85: compile a sketch for real (needs the core from `npm run core -- attiny85`, which has not been installed here, so the board name `attiny:avr:attiny:cpu=attiny85,clock=internal8` is unchecked)
+- [ ] ATtiny85: analog inputs (ADC), PWM on PB0 and PB1, timer 1
+- [ ] Pico, then ESP32: each brings its model, an emulator and examples
 - [x] Extensions made of circuits, loaded from a file or exported from your own (`Docs/extensions.md`)
 - [ ] Extensions that add parts, which needs code: decide how to run it safely, and ask before installing a toolchain
 

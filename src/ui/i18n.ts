@@ -244,7 +244,7 @@ const es = {
   'extEsp32': 'ESP32',
   'extEsp32Text': 'Microcontrolador con Wi-Fi y Bluetooth.',
   extAttiny: 'ATtiny85',
-  extAttinyText: 'Microcontrolador AVR de 8 pines, el hermano chico del Arduino.',
+  extAttinyText: 'Microcontrolador AVR de 8 pines, el hermano chico del Arduino: pines PB0 a PB4 y el timer 0, sin puerto serie ni entradas analógicas.',
   extNone: 'No hay extensiones activas: encendé alguna en «Extensiones».',
   'ex-shift-4': 'Registro de desplazamiento',
   'ex-decoder-2': 'Decodificador 2 a 4',
@@ -262,6 +262,10 @@ const es = {
   extExportAsk: 'Nombre de la extensión (se exportan todos tus circuitos; las carpetas pasan a ser listas):',
   extExport: 'Exportar',
   nothingToExport: 'Todavía no guardaste ningún circuito.',
+  tinyBlink: 'Parpadeo (PB0)',
+  tinyAlternate: 'Dos luces alternas (PB0, PB1)',
+  attinyExamples: 'ATtiny85',
+  'ex-tiny-alternate': 'ATtiny85: luces alternas',
 };
 
 export type Key = keyof typeof es;
@@ -510,7 +514,7 @@ const en: Record<Key, string> = {
   'extEsp32': 'ESP32',
   'extEsp32Text': 'A microcontroller with Wi-Fi and Bluetooth.',
   extAttiny: 'ATtiny85',
-  extAttinyText: 'The 8-pin AVR microcontroller, the Arduino\'s little brother.',
+  extAttinyText: 'The 8-pin AVR microcontroller, the Arduino\'s little brother: pins PB0 to PB4 and timer 0, with no serial port or analog inputs.',
   extNone: 'No extensions are on: turn some on in «Extensions».',
   'ex-shift-4': '4-bit shift register',
   'ex-decoder-2': '2-to-4 decoder',
@@ -528,6 +532,10 @@ const en: Record<Key, string> = {
   extExportAsk: 'Name of the extension (all your circuits are exported; folders become lists):',
   extExport: 'Export',
   nothingToExport: 'You have not saved any circuit yet.',
+  tinyBlink: 'Blink (PB0)',
+  tinyAlternate: 'Two lights taking turns (PB0, PB1)',
+  attinyExamples: 'ATtiny85',
+  'ex-tiny-alternate': 'ATtiny85: alternating lights',
 };
 
 export type Language = 'es' | 'en';

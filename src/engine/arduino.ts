@@ -16,6 +16,7 @@ import {
   usart0Config,
 } from 'avr8js';
 import type { Mcu, McuModel } from './mcu';
+import { PROGRAMS } from './programs';
 
 const CYCLES_PER_MS = 16_000;
 
@@ -40,6 +41,23 @@ export const UNO: McuModel = {
   place: (pin, analog) => (analog ? { right: false, row: 6 + pin } : { right: pin >= 8, row: (pin - 2) % 6 }),
   pinName: (pin, analog) => `${analog ? 'A' : 'D'}${pin}`,
   fqbn: 'arduino:avr:uno',
+  programs: PROGRAMS,
+  defaultProgram: 'blink',
+  defaultSketch: `// Pins 2 to 13 are wired to the board on screen.
+void setup() {
+  pinMode(13, OUTPUT);
+  Serial.begin(9600);
+}
+
+void loop() {
+  digitalWrite(13, HIGH);
+  Serial.println("on");
+  delay(500);
+  digitalWrite(13, LOW);
+  Serial.println("off");
+  delay(500);
+}
+`,
   create: (program, start) => new Arduino(program, start),
 };
 

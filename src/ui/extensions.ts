@@ -53,7 +53,13 @@ const BUILT_IN: Extension[] = [
   { id: 'notes', name: 'extNotes', description: 'extNotesText', parts: ['note'], examples: [] },
   { id: 'pico', name: 'extPico', description: 'extPicoText', planned: true, parts: [], examples: [] },
   { id: 'esp32', name: 'extEsp32', description: 'extEsp32Text', planned: true, parts: [], examples: [] },
-  { id: 'attiny', name: 'extAttiny', description: 'extAttinyText', planned: true, parts: [], examples: [] },
+  {
+    id: 'attiny',
+    name: 'extAttiny',
+    description: 'extAttinyText',
+    parts: ['attiny85'],
+    examples: [{ id: 'attiny', title: 'attinyExamples', ids: ['tiny-alternate'] }],
+  },
 ];
 
 /** The built-in extensions, then the ones installed from files. */

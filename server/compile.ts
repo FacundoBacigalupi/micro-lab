@@ -6,6 +6,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { modelOf } from '../src/engine/models.ts';
 
 const run = promisify(execFile);
 const MAX_SOURCE = 100_000;
@@ -18,7 +19,10 @@ export function findCli(): string {
 
 export type CompileResult = { hex: string } | { error: string };
 
-export async function compile(source: string): Promise<CompileResult> {
+/** `type` is the part type of the chip (`arduino`, `attiny85`); only the boards the program knows are compiled for. */
+export async function compile(source: string, type = 'arduino'): Promise<CompileResult> {
+  const model = modelOf(type);
+  if (!model) return { error: 'Unknown board' };
   const folder = await mkdtemp(join(tmpdir(), 'micro-lab-'));
   try {
     // arduino-cli wants the sketch in a folder with the same name.
@@ -26,11 +30,14 @@ export async function compile(source: string): Promise<CompileResult> {
     const output = join(folder, 'out');
     await mkdir(sketch);
     await writeFile(join(sketch, 'sketch.ino'), source);
-    await run(findCli(), ['compile', '--fqbn', 'arduino:avr:uno', '--output-dir', output, sketch], { timeout: 120_000 });
+    await run(findCli(), ['compile', '--fqbn', model.fqbn, '--output-dir', output, sketch], { timeout: 120_000 });
     return { hex: await readFile(join(output, 'sketch.ino.hex'), 'utf8') };
   } catch (error) {
     const { code, stderr, message } = error as { code?: string; stderr?: string; message: string };
     if (code === 'ENOENT') return { error: 'arduino-cli was not found. Install it and run: arduino-cli core install arduino:avr' };
+    if (/platform not installed|Platform .* not found|Unknown FQBN/i.test(stderr ?? '')) {
+      return { error: `The core for the ${model.title} is not installed. Run: npm run core -- ${model.type}` };
+    }
     // Show "sketch.ino:3:5: error" instead of temporary paths.
     return { error: (stderr || message).replaceAll(join(folder, 'sketch') + '\\', '').replaceAll(join(folder, 'sketch') + '/', '') };
   } finally {
@@ -61,11 +68,12 @@ export async function handleCompile(request: IncomingMessage, response: ServerRe
     if (body.length > MAX_SOURCE) return reply(413, { error: 'The sketch is too long' });
   }
   let source: unknown;
+  let board: unknown;
   try {
-    ({ source } = JSON.parse(body) as { source?: unknown });
+    ({ source, board } = JSON.parse(body) as { source?: unknown; board?: unknown });
   } catch {
     source = undefined;
   }
   if (typeof source !== 'string') return reply(400, { error: 'Missing source' });
-  reply(200, await compile(source));
+  reply(200, await compile(source, typeof board === 'string' ? board : 'arduino'));
 }

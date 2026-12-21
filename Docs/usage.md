@@ -12,7 +12,7 @@ Drag the thin bars between the side panel, the board and the code (and above the
 
 ## Extensions
 
-An extension is a pack of parts and examples: «Common logic gates», «Arduino Uno», «Displays», «Wave analyzer»… Open «View → Extensions» (Ctrl+Shift+X, or the button next to the filter box), search them and turn them on or off. Only the ones that are on show up in the side panel, the right-click menu, the search and the key shortcuts. Parts already on a board keep working when their extension is off, and «Inputs and outputs» is always on. The choice is remembered. «Add from a file…» installs an extension someone shared, and «File → Export my circuits as an extension…» makes one from yours: see [Making your own extensions](extensions.md). «Raspberry Pi Pico», «ESP32» and «ATtiny85» are listed as coming soon and are not available yet. The box above the lists filters the panel as you type.
+An extension is a pack of parts and examples: «Common logic gates», «Arduino Uno», «Displays», «Wave analyzer»… Open «View → Extensions» (Ctrl+Shift+X, or the button next to the filter box), search them and turn them on or off. Only the ones that are on show up in the side panel, the right-click menu, the search and the key shortcuts. Parts already on a board keep working when their extension is off, and «Inputs and outputs» is always on. The choice is remembered. «Add from a file…» installs an extension someone shared, and «File → Export my circuits as an extension…» makes one from yours: see [Making your own extensions](extensions.md). «ATtiny85» adds that chip (see below). «Raspberry Pi Pico» and «ESP32» are listed as coming soon and are not available yet. The box above the lists filters the panel as you type.
 
 ## Tabs
 
@@ -51,6 +51,12 @@ The simulation can be paused, stepped (the ⏭ button, to the next clock edge) a
 ## Arduino
 
 Place an «Arduino Uno»: pins D2 to D13 are inputs or outputs as the program says with `pinMode`, pull-ups included. Select it to choose its program: one of the built-in ones, or a `.hex` compiled elsewhere with «Load .hex». «Edit code» opens the sketch: «Compile and load» (Ctrl+Enter) compiles it and restarts the board with it, and the serial monitor shows what it prints; what you type below it reaches `Serial.read()`, followed by a newline. Compiling needs `arduino-cli` on your machine and only works with `npm run dev`. A0 to A5 read with `analogRead`, which gives 0 to 1023 from a «Potentiometer» (turn it with the slider when selected, or the wheel over it) and 0 or 1023 from a digital wire. They also work as digital pins: after `pinMode(A0, OUTPUT)` a wire can start at them, and `digitalRead` sees what is wired in. A pin set as output wins over whatever is wired into it, and between two boards a wire only carries from the pin where you started dragging.
+
+## ATtiny85
+
+Turn on the «ATtiny85» extension and place the chip from «Parts». It has pins PB0 to PB4 (drawn as in the package: PB3 and PB4 on the left, PB0 to PB2 on the right), runs at 8 MHz and has timer 0, so `delay()` and `millis()` work. It has no serial port and no analog inputs here. Select it to pick a built-in program («Blink» or «Two lights taking turns») or load a `.hex`; in the code panel the editor starts with a sketch for it.
+
+Compiling code for it needs another core for `arduino-cli`. When it is missing the page says so, and `npm run core -- attiny85` installs it **after showing what it will download and from where and asking you**.
 
 ## LED matrix
 

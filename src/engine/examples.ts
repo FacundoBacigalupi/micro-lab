@@ -195,7 +195,7 @@ const waves = chip('ex-waves', 'Ondas del contador', [
 
 /** An example with an Arduino running one of the built-in programs. */
 function board(program: string, def: ChipDef): ChipDef {
-  def.circuit.parts.find((p) => p.type === 'arduino')!.program = program;
+  def.circuit.parts.find((p) => p.type === 'arduino' || p.type === 'attiny85')!.program = program;
   return def;
 }
 
@@ -205,6 +205,17 @@ const blink = board(
     ['u', 'arduino'],
     ['D13', 'led', ['u', 5]],
     ['pin13', 'probe', ['u', 5]],
+  ]),
+);
+
+const tinyAlternate = board(
+  'tinyAlternate',
+  chip('ex-tiny-alternate', 'ATtiny85: luces alternas', [
+    ['u', 'attiny85'],
+    ['PB0', 'led', ['u', 0]],
+    ['PB1', 'led', ['u', 1]],
+    ['p0', 'probe', ['u', 0]],
+    ['p1', 'probe', ['u', 1]],
   ]),
 );
 
@@ -459,6 +470,7 @@ export const EXAMPLES: ChipDef[] = [
   counter4,
   waves,
   blink,
+  tinyAlternate,
   binary,
   echo,
   knob,

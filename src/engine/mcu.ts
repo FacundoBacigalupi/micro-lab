@@ -40,5 +40,10 @@ export interface McuModel {
   pinName(pin: number, analog: boolean): string;
   /** Board identifier that `arduino-cli` compiles for. */
   fqbn: string;
+  /** Built-in programs by name, and the one a new part starts with. */
+  programs: Record<string, number[]>;
+  defaultProgram: string;
+  /** The sketch the editor starts with. */
+  defaultSketch: string;
   create(program: number[], start: number): Mcu;
 }

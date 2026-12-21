@@ -3,7 +3,6 @@ import { modelOf } from './models';
 import { Lcd } from './lcd';
 import { Matrix } from './matrix';
 import { Servo } from './servo';
-import { PROGRAMS, type ProgramName } from './programs';
 import { chipId, chipPorts, GATES, isGate, pinsOf } from './parts';
 import type { ChipResolver, Circuit, Part } from './types';
 
@@ -200,9 +199,9 @@ export class Simulator {
 
   /** Creates the emulator of a microcontroller part, or keeps the running one. */
   private boot(path: string, part: Part, previous?: Simulator): void {
-    const program = part.program === 'custom' ? (part.code ?? []) : PROGRAMS[(part.program ?? 'blink') as ProgramName];
-    const key = `${path} ${program.join()}`;
     const model = modelOf(part.type)!;
+    const program = part.program === 'custom' ? (part.code ?? []) : (model.programs[part.program ?? model.defaultProgram] ?? model.programs[model.defaultProgram]);
+    const key = `${path} ${program.join()}`;
     const arduino = previous?.boards.find((b) => b.key === key)?.arduino ?? model.create(program, this.time);
     const board: Board = {
       key,

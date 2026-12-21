@@ -8,7 +8,7 @@ import type { BuiltinType, ChipDef, Circuit, Part, PinRef, Wire } from './engine
 import { BUILTINS, drawPart, escapeHtml, GRID, partName, pinPosition, size, wirePath, type Extra, type Point } from './ui/draw';
 import { language, setLanguage, t, type Key } from './ui/i18n';
 import { elbow, junctions, route } from './ui/router';
-import { compileSketch, DEFAULT_SKETCH, highlight } from './ui/code';
+import { compileSketch, highlight } from './ui/code';
 import * as store from './ui/store';
 import { drawWaves, snapToEdge, timeAt } from './ui/waves';
 import { icon, type IconName } from './ui/icons';
@@ -837,7 +837,19 @@ function renderBoardOptions(): void {
   const part = selectedBoard();
   $('#board-options').hidden = !part;
   if (!part) return;
-  $<HTMLSelectElement>('#program').value = part.program ?? 'blink';
+  const select = $<HTMLSelectElement>('#program');
+  const model = modelOf(part.type)!;
+  // The built-in programs of this chip, and «code» for what was compiled or loaded.
+  select.replaceChildren(
+    ...[...Object.keys(model.programs), 'custom'].map((name) => {
+      const option = document.createElement('option');
+      option.value = name;
+      option.textContent = t(name as Key);
+      option.disabled = name === 'custom';
+      return option;
+    }),
+  );
+  select.value = part.program ?? model.defaultProgram;
   // Inside a chip the code can only be read.
   for (const selector of ['#program-label', '#load-hex']) $(selector).hidden = readOnly();
 }
@@ -869,7 +881,7 @@ function renderCodePanel(): void {
   $('#compile').hidden = readOnly();
   if (source.dataset.part !== part.id || document.activeElement !== source) {
     source.dataset.part = part.id;
-    const text = part.source ?? DEFAULT_SKETCH;
+    const text = part.source ?? modelOf(part.type)!.defaultSketch;
     if (source.value !== text) source.value = text;
     paintCode();
   }
@@ -906,7 +918,7 @@ async function compileCode(): Promise<void> {
   const output = $('#compile-output');
   output.textContent = t('compiling');
   button.disabled = true;
-  const result = await compileSketch(source);
+  const result = await compileSketch(source, part.type);
   button.disabled = false;
   // Another circuit may have been opened, or the board deleted, meanwhile.
   if (doc !== board || !doc.circuit.parts.includes(part)) return;

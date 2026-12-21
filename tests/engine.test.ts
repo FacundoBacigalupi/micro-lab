@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import { compile, findCli } from '../server/compile';
-import { DEFAULT_SKETCH } from '../src/ui/code';
+import { UNO } from '../src/engine/arduino';
 import { Analyzer, duty } from '../src/engine/analyzer';
 import { EXAMPLES } from '../src/engine/examples';
 import { pinsOf } from '../src/engine/parts';
@@ -380,7 +380,7 @@ function hasCompiler(): boolean {
 
 describe.skipIf(!hasCompiler())('compiler', () => {
   it('compiles a sketch that blinks and writes to the serial port', async () => {
-    const result = await compile(DEFAULT_SKETCH);
+    const result = await compile(UNO.defaultSketch);
     if (!('hex' in result)) throw new Error(result.error);
     const circuit: Circuit = {
       parts: [{ id: 'u', type: 'arduino', x: 0, y: 0, program: 'custom', code: parseHex(result.hex) }],
@@ -621,5 +621,54 @@ describe('extension files', () => {
     expect(() => store.installExtension('{"format":"nope"}')).toThrow();
     store.removeExtension('pack');
     expect(store.resolve(outer.id)).toBeUndefined();
+  });
+});
+
+describe('ATtiny85', () => {
+  const chipWith = (code?: number[], program = 'tinyAlternate') => {
+    const circuit: Circuit = {
+      parts: [
+        { id: 'u', type: 'attiny85', x: 0, y: 0, program: code ? 'custom' : program, code },
+        { id: 'a', type: 'led', x: 200, y: 0 },
+        { id: 'b', type: 'led', x: 200, y: 50 },
+      ],
+      wires: [
+        { id: 'w0', from: { part: 'u', pin: 0 }, to: { part: 'a', pin: 0 } },
+        { id: 'w1', from: { part: 'u', pin: 1 }, to: { part: 'b', pin: 0 } },
+      ],
+    };
+    return new Simulator(circuit, resolve);
+  };
+
+  it('has the pins PB0 to PB4', () => {
+    const pins = pinsOf({ id: 'u', type: 'attiny85', x: 0, y: 0 }, resolve);
+    expect(pins.inputs).toEqual(['PB0', 'PB1', 'PB2', 'PB3', 'PB4']);
+    expect(pins.outputs).toEqual(pins.inputs);
+  });
+
+  it('runs a built-in program: two lights taking turns every half second', () => {
+    const sim = chipWith();
+    sim.advance(10);
+    expect([sim.pin('a', 'i', 0), sim.pin('b', 'i', 0)]).toEqual([1, 0]);
+    sim.advance(500);
+    expect([sim.pin('a', 'i', 0), sim.pin('b', 'i', 0)]).toEqual([0, 1]);
+    sim.advance(500);
+    expect([sim.pin('a', 'i', 0), sim.pin('b', 'i', 0)]).toEqual([1, 0]);
+  });
+
+  it('sets the overflow flag of timer 0 after 256 cycles at full speed', () => {
+    // sbi DDRB,0 ; TCCR0B = 1 ; loop: in r17,TIFR ; sbrs r17,1 ; rjmp loop ; clear the flag ; toggle PB0 ; rjmp loop
+    const code = [0x9ab8, 0xe001, 0xbf03, 0xb718, 0xff11, 0xcffd, 0xe012, 0xbf18, 0x9ab0, 0xcff9];
+    const sim = chipWith(code);
+    let toggles = 0;
+    let last = sim.pin('a', 'i', 0);
+    for (let step = 0; step < 100; step++) {
+      sim.advance(0.01);
+      const now = sim.pin('a', 'i', 0);
+      if (now !== last) toggles++;
+      last = now;
+    }
+    // One toggle each 256 cycles of 8 MHz = 32 µs: about 31 in one millisecond.
+    expect(toggles).toBeGreaterThan(20);
   });
 });

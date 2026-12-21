@@ -24,6 +24,10 @@ npm run preview   # serve the build
 1. Add its name to `GateType` in `types.ts` and its function to `GATES` in `parts.ts`.
 2. Add its shape to `gateShape` and its type to `BUILTINS` in `draw.ts`.
 
+## Adding a microcontroller
+
+See «Adding a microcontroller» in [architecture](architecture.md). `src/engine/attiny.ts` is a short worked case: the model, an emulator on top of `avr8js` with its own port and timer addresses, and hand-assembled programs. Check a new chip with such programs first (a test in `tests/engine.test.ts` per behaviour), and say in the [TODO](../TODO.md) what a real compiler has not confirmed. If compiling for it needs another `arduino-cli` core, add it to `scripts/install-core.mjs`, which must show what it downloads and ask first.
+
 ## Adding an example
 
 In `examples.ts`, list each part with what feeds its inputs; the layout is automatic. Use `place` to position the parts by hand, add the chip to `EXAMPLES`, its name in both languages to `i18n.ts` and a test.
