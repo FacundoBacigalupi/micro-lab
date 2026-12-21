@@ -26,7 +26,7 @@ The simulation can be paused, stepped («Step», to the next clock edge) and set
 
 ## Arduino
 
-Place an «Arduino Uno»: it reads pins D2 to D7 and drives D8 to D13. Select it to choose its program: one of the built-in ones, or a `.hex` compiled elsewhere with «Load .hex». Pins of the board cannot change direction, and there is no serial monitor yet.
+Place an «Arduino Uno»: pins D2 to D13 are inputs or outputs as the program says with `pinMode`, pull-ups included. Select it to choose its program: one of the built-in ones, or a `.hex` compiled elsewhere with «Load .hex». «Edit code» opens the sketch: «Compile and load» (Ctrl+Enter) compiles it and restarts the board with it, and the serial monitor shows what it prints. Compiling needs `arduino-cli` on your machine and only works with `npm run dev`. A pin set as output wins over whatever is wired into it, and between two boards a wire only carries from the pin where you started dragging.
 
 ## Wave analyzer
 

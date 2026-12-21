@@ -1,4 +1,7 @@
+import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
+import { compile, findCli } from '../server/compile';
+import { DEFAULT_SKETCH } from '../src/ui/code';
 import { Analyzer } from '../src/engine/analyzer';
 import { EXAMPLES } from '../src/engine/examples';
 import { pinsOf } from '../src/engine/parts';
@@ -154,14 +157,15 @@ describe('arduino', () => {
     return { sim, changes: analyzer.trace('p') };
   }
 
-  it('blinks pin 13 every half second', () => {
+  // Emulation is slower under Vitest than in the browser.
+  it('blinks pin 13 every half second', { timeout: 30_000 }, () => {
     const { changes } = watch('ex-blink', 5, 1900);
     expect(changes.map((c) => c.value)).toEqual([0, 1, 0, 1, 0]);
     expect(changes[2].time - changes[1].time).toBeCloseTo(500, 0);
     expect(changes[4].time - changes[3].time).toBeCloseTo(500, 0);
   });
 
-  it('counts on pins 8 to 13', () => {
+  it('counts on pins 8 to 13', { timeout: 30_000 }, () => {
     const { sim } = watch('ex-binary', 0, 2200);
     const value = [0, 1, 2, 3, 4, 5].reduce((n, i) => n | (sim.pin('u', 'o', i) << i), 0);
     expect(value).toBe(5);
@@ -181,11 +185,85 @@ describe('arduino', () => {
     expect(second.pin('D13', 'i', 0)).toBe(0);
   });
 
+  it('lets the program choose the direction of a pin', () => {
+    // sbi DDRD, 5; sbi PORTD, 5; then loop forever.
+    const circuit: Circuit = {
+      parts: [
+        { id: 'u', type: 'arduino', x: 0, y: 0, program: 'custom', code: [0x9a55, 0x9a5d, 0xcfff] },
+        { id: 's', type: 'switch', x: 0, y: 0 },
+      ],
+      // The switch is wired to D3, which the program leaves as an input.
+      wires: [{ id: 'w', from: { part: 's', pin: 0 }, to: { part: 'u', pin: 1 } }],
+    };
+    const sim = new Simulator(circuit, resolve);
+    sim.advance(1);
+    const pins = pinsOf(circuit.parts[0], resolve);
+    const level = (name: string) => sim.pin('u', 'o', pins.outputs.indexOf(name));
+    expect(level('D5')).toBe(1);
+    expect(level('D3')).toBe(0);
+    sim.setSource('s', true);
+    expect(level('D3')).toBe(1);
+  });
+
   it('reads Intel HEX files', () => {
     expect(parseHex(':04000000259A1D9A86\n:00000001FF\n')).toEqual([0x9a25, 0x9a1d]);
     expect(() => parseHex(':04000000259A1D9A00')).toThrow();
     expect(() => parseHex('hello')).toThrow();
   });
+});
+
+function hasCompiler(): boolean {
+  try {
+    execFileSync(findCli(), ['version'], { stdio: 'ignore' });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+describe.skipIf(!hasCompiler())('compiler', () => {
+  it('compiles a sketch that blinks and writes to the serial port', async () => {
+    const result = await compile(DEFAULT_SKETCH);
+    if (!('hex' in result)) throw new Error(result.error);
+    const circuit: Circuit = {
+      parts: [{ id: 'u', type: 'arduino', x: 0, y: 0, program: 'custom', code: parseHex(result.hex) }],
+      wires: [],
+    };
+    const sim = new Simulator(circuit, resolve);
+    sim.advance(250);
+    expect(sim.pin('u', 'o', 5)).toBe(1);
+    sim.advance(500);
+    expect(sim.pin('u', 'o', 5)).toBe(0);
+    expect(sim.serial('u')).toBe('on\r\noff\r\n');
+  }, 120_000);
+
+  it('handles inputs, pull-ups and outputs on any pin', async () => {
+    const result = await compile(`
+      void setup() { pinMode(5, OUTPUT); pinMode(8, INPUT); pinMode(3, INPUT_PULLUP); pinMode(12, OUTPUT); pinMode(13, OUTPUT); }
+      void loop() { digitalWrite(5, HIGH); digitalWrite(13, digitalRead(8)); digitalWrite(12, digitalRead(3)); }
+    `);
+    if (!('hex' in result)) throw new Error(result.error);
+    const circuit: Circuit = {
+      parts: [
+        { id: 'u', type: 'arduino', x: 0, y: 0, program: 'custom', code: parseHex(result.hex) },
+        { id: 's', type: 'switch', x: 0, y: 0 },
+      ],
+      wires: [{ id: 'w', from: { part: 's', pin: 0 }, to: { part: 'u', pin: 6 } }],
+    };
+    const sim = new Simulator(circuit, resolve);
+    const pins = pinsOf(circuit.parts[0], resolve);
+    const level = (name: string) => sim.pin('u', 'o', pins.outputs.indexOf(name));
+    sim.advance(5);
+    expect([level('D5'), level('D13'), level('D12')]).toEqual([1, 0, 1]);
+    sim.setSource('s', true);
+    sim.advance(5);
+    expect(level('D13')).toBe(1);
+  }, 120_000);
+
+  it('reports the errors of a sketch', async () => {
+    const result = await compile('void setup() { nope(); }\nvoid loop() {}');
+    expect('error' in result && result.error).toContain('sketch.ino:1');
+  }, 120_000);
 });
 
 describe('router', () => {

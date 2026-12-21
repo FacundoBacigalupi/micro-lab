@@ -8,7 +8,7 @@ Extends Logic Lab (`../logic-lab`, kept simple and separate): a web logic circui
 - `src/engine` has no UI or DOM code, so it can be tested alone and grow other kinds of parts.
 - A part is "something with pins". Keep new components (and the future microcontroller) within that model.
 - One runtime dependency, `avr8js` (the AVR emulator); say why before adding another.
-- The gates part runs entirely in the browser, with no server.
+- The gates part runs entirely in the browser, with no server. Only compiling needs one: `server/compile.ts` calls a local `arduino-cli`. It runs other people's input through a program, so keep it limited to this machine.
 - Time is simulated: anything that changes on its own goes through `Simulator.advance`, not browser timers.
 - Fixes to what both projects share are not copied automatically: ask before changing Logic Lab.
 

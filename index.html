@@ -45,6 +45,7 @@
               <option value="custom" data-text="custom" disabled></option>
             </select>
           </label>
+          <button id="edit-code" data-text="editCode"></button>
           <button id="load-hex" data-text="loadHex"></button>
           <input id="hex-file" type="file" accept=".hex" hidden />
         </div>
@@ -67,6 +68,17 @@
           <span data-text="help"></span>
         </footer>
       </section>
+      <div id="code-panel" hidden>
+        <div class="bar">
+          <strong data-text="code"></strong>
+          <button id="compile" title="Ctrl+Enter" data-text="compile"></button>
+          <button id="close-code" data-text="close"></button>
+        </div>
+        <textarea id="source" spellcheck="false" wrap="off"></textarea>
+        <pre id="compile-output"></pre>
+        <div class="bar"><strong data-text="serial"></strong></div>
+        <pre id="serial"></pre>
+      </div>
     </main>
     <script type="module" src="/src/main.ts"></script>
   </body>

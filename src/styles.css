@@ -136,6 +136,16 @@ section { flex: 1; position: relative; display: flex; flex-direction: column; mi
 #inspector, #board-options { right: 10px; }
 #board-options select { margin-left: 6px; }
 .body.chip.arduino { fill: #0f6f78; }
+
+/* Code editor */
+#code-panel { width: 400px; display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-left: 1px solid var(--line); }
+#code-panel .bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; font-size: 12px; }
+#code-panel .bar strong { margin-right: auto; }
+#source, #code-panel pre { margin: 0; font: 12px/1.5 ui-monospace, Consolas, monospace; }
+#source { flex: 1; min-height: 0; resize: none; padding: 8px 10px; background: var(--bg); border: 0; border-block: 1px solid var(--line); border-radius: 0; user-select: text; tab-size: 2; }
+#code-panel pre { overflow: auto; padding: 4px 10px; white-space: pre-wrap; user-select: text; }
+#compile-output { max-height: 25%; color: var(--warning); }
+#serial { height: 22%; background: var(--bg); border-top: 1px solid var(--line); }
 .arduino ~ text, .arduino ~ text.pin-name { fill: #fff; }
 #inspector input { width: 130px; margin-left: 6px; }
 

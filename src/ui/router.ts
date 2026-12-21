@@ -16,6 +16,9 @@ export interface Box extends Point {
 export interface Request {
   from: Point;
   to: Point;
+  /** Side of the part the wire leaves from and arrives at: -1 left, 1 right. */
+  fromSide?: number;
+  toSide?: number;
   /** Wires with the same net come from the same output. */
   net: string;
 }
@@ -72,8 +75,8 @@ export function route(boxes: Box[], requests: Request[]): Point[][] {
   // The cell right after an output and right before an input belong to that net.
   const stubs = new Map<number, string>();
   for (const r of requests) {
-    stubs.set(cellOf(r.from) + 1, r.net);
-    stubs.set(cellOf(r.to) - 1, r.net);
+    stubs.set(cellOf(r.from) + (r.fromSide ?? 1), r.net);
+    stubs.set(cellOf(r.to) + (r.toSide ?? -1), r.net);
   }
 
   // Per cell and orientation (0 horizontal, 1 vertical), the nets already there.
@@ -115,18 +118,20 @@ export function route(boxes: Box[], requests: Request[]): Point[][] {
   };
 
   for (const index of order) {
-    const { from, to, net } = requests[index];
-    const start = cellOf(from) + 1;
-    const goal = cellOf(to) - 1;
+    const { from, to, net, fromSide = 1, toSide = -1 } = requests[index];
+    const start = cellOf(from) + fromSide;
+    const goal = cellOf(to) + toSide;
+    // Index in DIRS of the direction the wire leaves in.
+    const heading = fromSide > 0 ? 0 : 2;
     const gx = goal % cols;
     const gy = Math.floor(goal / cols);
     const estimate = (cell: number) => Math.abs((cell % cols) - gx) + Math.abs(Math.floor(cell / cols) - gy);
 
     best.fill(Infinity);
     heap.length = 0;
-    best[start * 4] = 0;
-    parent[start * 4] = -1;
-    push([estimate(start), 0, start * 4]);
+    best[start * 4 + heading] = 0;
+    parent[start * 4 + heading] = -1;
+    push([estimate(start), 0, start * 4 + heading]);
     let end = -1;
 
     while (heap.length) {

@@ -13,6 +13,8 @@ export interface Part {
   /** Program of an Arduino: a built-in one, or `custom` with its words in `code`. */
   program?: string;
   code?: number[];
+  /** Sketch written in the page for an Arduino. */
+  source?: string;
   /** Position of a switch. */
   on?: boolean;
 }

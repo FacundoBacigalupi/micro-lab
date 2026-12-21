@@ -1,3 +1,4 @@
+import { ARDUINO_INPUTS, ARDUINO_OUTPUTS } from '../engine/arduino';
 import { chipId, isGate, pinsOf } from '../engine/parts';
 import type { BuiltinType, GateType, Part } from '../engine/types';
 import { t } from './i18n';
@@ -25,6 +26,8 @@ const boxTitle = (part: Part) => (part.type === 'arduino' ? 'Arduino Uno' : chip
 
 export function size(part: Part): { w: number; h: number } {
   const pins = pinsOf(part, resolve);
+  // Six pins on each side of the board.
+  if (part.type === 'arduino') return { w: 140, h: 6 * GRID + 40 };
   if (isBox(part)) {
     const longest = (names: string[]) => Math.max(0, ...names.map((n) => n.length));
     const text = Math.max((boxTitle(part)?.length ?? 1) * 7, (longest(pins.inputs) + longest(pins.outputs)) * 7 + 20);
@@ -41,6 +44,10 @@ export function pinPosition(part: Part, side: 'i' | 'o', index: number): Point {
   const pins = pinsOf(part, resolve);
   const count = side === 'i' ? pins.inputs.length : pins.outputs.length;
   const x = side === 'i' ? 0 : w;
+  if (part.type === 'arduino') {
+    const pin = (side === 'i' ? ARDUINO_INPUTS : ARDUINO_OUTPUTS)[index];
+    return { x: pin < 8 ? 0 : w, y: 40 + ((pin - 2) % 6) * GRID };
+  }
   if (isBox(part)) return { x, y: 40 + index * GRID };
   if (part.type === 'hex') return { x, y: 20 + index * GRID };
   return { x, y: count === 2 ? 10 + index * 20 : h / 2 };
@@ -77,8 +84,18 @@ export function drawPart(part: Part, level: (side: 'i' | 'o', index: number) => 
   const pins = pinsOf(part, resolve);
   let svg = '';
 
-  if (isBox(part)) {
-    svg += `<rect class="body chip ${part.type}" width="${w}" height="${h}" rx="6"/>`;
+  if (part.type === 'arduino') {
+    // Every pin goes both ways, so it is drawn once.
+    svg += `<rect class="body chip arduino" width="${w}" height="${h}" rx="6"/><text class="title" x="${w / 2}" y="17">Arduino Uno</text>`;
+    ARDUINO_INPUTS.forEach((pin, i) => {
+      const p = pinPosition(part, 'i', i);
+      const high = level('o', ARDUINO_OUTPUTS.indexOf(pin));
+      svg += `<text class="pin-name ${p.x ? 'end' : ''}" x="${p.x ? w - 9 : 9}" y="${p.y + 4}">D${pin}</text>`;
+      svg += `<circle class="pin ${high ? 'high' : ''}" cx="${p.x}" cy="${p.y}" r="5" data-side="io" data-pin="${i}"/>`;
+    });
+    return svg;
+  } else if (isBox(part)) {
+    svg += `<rect class="body chip" width="${w}" height="${h}" rx="6"/>`;
     svg += `<text class="title" x="${w / 2}" y="17">${escapeHtml(boxTitle(part) ?? t('deletedChip'))}</text>`;
     pins.inputs.forEach((name, i) => (svg += `<text class="pin-name" x="9" y="${44 + i * GRID}">${escapeHtml(name)}</text>`));
     pins.outputs.forEach(

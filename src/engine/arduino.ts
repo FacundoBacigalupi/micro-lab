@@ -16,9 +16,13 @@ import {
 
 const CYCLES_PER_MS = 16_000;
 
-/** Pins wired to the circuit: 2 to 7 are read by the board, 8 to 13 are driven by it. */
-export const ARDUINO_INPUTS = [2, 3, 4, 5, 6, 7];
-export const ARDUINO_OUTPUTS = [8, 9, 10, 11, 12, 13];
+/**
+ * Pins 2 to 13 are wired to the circuit, and the program decides their
+ * direction. So each one is both an input and an output of the part, listed in
+ * two orders so that wires saved when directions were fixed stay in place.
+ */
+export const ARDUINO_INPUTS = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
+export const ARDUINO_OUTPUTS = [8, 9, 10, 11, 12, 13, 2, 3, 4, 5, 6, 7];
 
 /** An emulated Arduino Uno (ATmega328P at 16 MHz). */
 export class Arduino {
@@ -27,6 +31,8 @@ export class Arduino {
   private portD: AVRIOPort;
   /** Called when an output pin changes, with the time it happened. */
   onChange: (time: number) => void = () => {};
+  /** What the program has written to the serial port, the latest part of it. */
+  serial = '';
 
   constructor(
     program: number[],
@@ -41,8 +47,11 @@ export class Arduino {
     new AVRIOPort(this.cpu, portCConfig);
     // Arduino's delay() and serial functions need these to make progress.
     for (const config of [timer0Config, timer1Config, timer2Config]) new AVRTimer(this.cpu, config);
-    new AVRUSART(this.cpu, usart0Config, CYCLES_PER_MS * 1000);
-    this.portB.addListener(() => this.onChange(this.time));
+    const usart = new AVRUSART(this.cpu, usart0Config, CYCLES_PER_MS * 1000);
+    usart.onByteTransmit = (byte) => {
+      this.serial = (this.serial + String.fromCharCode(byte)).slice(-4000);
+    };
+    for (const port of [this.portB, this.portD]) port.addListener(() => this.onChange(this.time));
   }
 
   get time(): number {
@@ -57,13 +66,21 @@ export class Arduino {
     }
   }
 
-  /** Level of the n-th output pin (0 is pin 8). Low unless the program drives it. */
-  output(n: number): number {
-    return this.portB.pinState(n) === PinState.High ? 1 : 0;
+  private port(pin: number): [AVRIOPort, number] {
+    return pin < 8 ? [this.portD, pin] : [this.portB, pin - 8];
   }
 
-  /** Sets the n-th input pin (0 is pin 2). */
-  setInput(n: number, value: number): void {
-    this.portD.setPin(ARDUINO_INPUTS[n], value === 1);
+  /**
+   * Connects what the circuit puts on a pin (`null` if nothing is wired to it)
+   * and returns the level the pin ends up at.
+   */
+  drive(pin: number, external: number | null): number {
+    const [port, bit] = this.port(pin);
+    const state = port.pinState(bit);
+    // With nothing wired, the internal pull-up holds the pin high.
+    const input = external ?? (state === PinState.InputPullUp ? 1 : 0);
+    port.setPin(bit, input === 1);
+    if (state === PinState.High) return 1;
+    return state === PinState.Low ? 0 : input;
   }
 }

@@ -1,4 +1,4 @@
-import { Arduino } from './arduino';
+import { Arduino, ARDUINO_INPUTS, ARDUINO_OUTPUTS } from './arduino';
 import { PROGRAMS, type ProgramName } from './programs';
 import { chipId, chipPorts, GATES, isGate, pinsOf } from './parts';
 import type { ChipResolver, Circuit, Part } from './types';
@@ -142,14 +142,12 @@ export class Simulator {
       key,
       path,
       arduino,
-      inputs: [0, 1, 2, 3, 4, 5].map((i) => this.pins.get(`${path}:i${i}`) ?? 0),
-      outputs: [0, 1, 2, 3, 4, 5].map((i) => this.pins.get(`${path}:o${i}`)!),
+      inputs: ARDUINO_INPUTS.map((_, i) => this.pins.get(`${path}:i${i}`) ?? 0),
+      outputs: ARDUINO_OUTPUTS.map((_, i) => this.pins.get(`${path}:o${i}`)!),
     };
     this.boards.push(board);
-    board.outputs.forEach((signal, i) => (this.values[signal] = arduino.output(i)));
     arduino.onChange = (time) => {
       this.time = time;
-      board.outputs.forEach((signal, i) => this.set(signal, arduino.output(i)));
       this.edges++;
       this.propagate();
       this.onEvent?.();
@@ -190,7 +188,7 @@ export class Simulator {
     for (const gate of this.fanout[signal] ?? []) this.enqueue(gate);
   }
 
-  private propagate(): void {
+  private settleGates(): void {
     const limit = this.gates.length * 50 + 100;
     let head = 0;
     while (head < this.queue.length && head < limit) {
@@ -202,7 +200,27 @@ export class Simulator {
     this.unstable = head < this.queue.length;
     this.queue = [];
     this.queued.clear();
-    for (const board of this.boards) board.inputs.forEach((signal, i) => board.arduino.setInput(i, this.values[signal]));
+  }
+
+  /** Settles the gates and the pins of the boards, which depend on each other. */
+  private propagate(): void {
+    for (let round = 0; round < 8; round++) {
+      this.settleGates();
+      let changed = false;
+      for (const board of this.boards) {
+        ARDUINO_INPUTS.forEach((pin, i) => {
+          const wired = board.inputs[i];
+          const level = board.arduino.drive(pin, wired ? this.values[wired] : null);
+          const output = board.outputs[ARDUINO_OUTPUTS.indexOf(pin)];
+          if (this.values[output] !== level) {
+            this.set(output, level);
+            changed = true;
+          }
+        });
+      }
+      if (!changed) return;
+    }
+    this.unstable = true;
   }
 
   /** Sets the output of a switch or button, addressed by its path. */
@@ -254,6 +272,11 @@ export class Simulator {
       if (source.part.type === 'clock') this.set(source.signal, this.clockLevel);
     }
     this.propagate();
+  }
+
+  /** Serial output of the Arduino at a path. */
+  serial(path: string): string {
+    return this.boards.find((b) => b.path === path)?.arduino.serial ?? '';
   }
 
   /** Current level of a pin, e.g. `pin('g1', 'o', 0)`. */

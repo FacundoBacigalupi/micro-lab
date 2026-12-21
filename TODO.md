@@ -27,8 +27,11 @@
 
 - [x] Simulated time and wave analyzer
 
-- [x] Arduino that runs precompiled programs (inputs D2–D7, outputs D8–D13)
-- [ ] Pins that change direction, analog inputs, pins 0 and 1
-- [ ] Serial monitor
-- [ ] Compile sketches (likely a small server running `arduino-cli`)
+- [x] Arduino that runs precompiled programs, with `pinMode` on D2–D13
+- [ ] Analog inputs, pins 0 and 1
+- [x] Code editor and serial monitor
+- [ ] Send text to the serial port
+- [ ] Syntax highlighting
+- [x] Compile sketches with a local `arduino-cli`
+- [ ] A hosted compiler, to publish the site
 - [ ] Code editor, serial monitor and more simulated components

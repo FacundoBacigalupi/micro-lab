@@ -1,4 +1,5 @@
 import { Analyzer } from './engine/analyzer';
+import { ARDUINO_INPUTS, ARDUINO_OUTPUTS } from './engine/arduino';
 import { EXAMPLES } from './engine/examples';
 import { chipId, chipUses, pinsOf } from './engine/parts';
 import { parseHex } from './engine/programs';
@@ -7,6 +8,7 @@ import type { BuiltinType, Circuit, Part, PinRef, Wire } from './engine/types';
 import { BUILTINS, drawPart, escapeHtml, GRID, partName, pinPosition, size, wirePath, type Point } from './ui/draw';
 import { language, setLanguage, t, type Key } from './ui/i18n';
 import { elbow, junctions, route } from './ui/router';
+import { compileSketch, DEFAULT_SKETCH } from './ui/code';
 import * as store from './ui/store';
 import { drawWaves } from './ui/waves';
 import { theme, toggleTheme } from './ui/theme';
@@ -26,10 +28,13 @@ let history: string[] = [];
 let spaceHeld = false;
 const analyzer = new Analyzer();
 
+/** `io` is an Arduino pin, which can take either end of a wire. */
+type PinEnd = PinRef & { side: 'i' | 'o' | 'io' };
+
 type Drag =
   | { kind: 'pan'; start: Point; origin: Point }
   | { kind: 'move'; start: Point; origins: Map<string, Point>; part: string; moved: boolean; before: string }
-  | { kind: 'wire'; from: PinRef & { side: 'i' | 'o' }; end: Point }
+  | { kind: 'wire'; from: PinEnd; end: Point }
   | { kind: 'box'; start: Point; end: Point; keep: Set<string> };
 let drag: Drag | null = null;
 let lastClick = { part: '', time: 0 };
@@ -131,9 +136,13 @@ function undo(): void {
   changed();
 }
 
-function connect(a: PinRef & { side: 'i' | 'o' }, b: PinRef & { side: 'i' | 'o' }): void {
-  if (a.side === b.side) return;
-  const [out, input] = a.side === 'o' ? [a, b] : [b, a];
+function connect(a: PinEnd, b: PinEnd): void {
+  if ((a.side === b.side && a.side !== 'io') || (a.part === b.part && a.pin === b.pin && a.side === b.side)) return;
+  // The wire starts at the output; between two board pins, where the drag started.
+  const forward = a.side === 'o' || b.side === 'i' || (a.side === 'io' && b.side === 'io');
+  const [from, input] = forward ? [a, b] : [b, a];
+  // A board pin has a different index as an output than as an input.
+  const out = from.side === 'io' ? { part: from.part, pin: ARDUINO_OUTPUTS.indexOf(ARDUINO_INPUTS[from.pin]) } : from;
   remember();
   // An input takes a single wire: the new one replaces the old one.
   doc.circuit.wires = doc.circuit.wires.filter((w) => !(w.to.part === input.part && w.to.pin === input.pin));
@@ -245,7 +254,14 @@ let routed = { key: '', paths: new Map<string, Point[]>() };
  * while parts are being dragged, their wires are drawn as simple elbows.
  */
 function wirePaths(circuit: Circuit): Map<string, Point[]> {
-  const ends = (w: Wire) => ({ from: pinPoint(w.from, 'o'), to: pinPoint(w.to, 'i'), net: `${w.from.part}:${w.from.pin}` });
+  const sideOf = (ref: PinRef, side: 'i' | 'o') => (pinPosition(findPart(ref.part)!, side, ref.pin).x === 0 ? -1 : 1);
+  const ends = (w: Wire) => ({
+    from: pinPoint(w.from, 'o'),
+    to: pinPoint(w.to, 'i'),
+    fromSide: sideOf(w.from, 'o'),
+    toSide: sideOf(w.to, 'i'),
+    net: `${w.from.part}:${w.from.pin}`,
+  });
   if (drag?.kind === 'move' && drag.moved) {
     return new Map(
       circuit.wires.map((w) => {
@@ -285,8 +301,8 @@ function render(): void {
 
   let overlay = '';
   if (drag?.kind === 'wire') {
-    const start = pinPoint(drag.from, drag.from.side);
-    const d = drag.from.side === 'o' ? wirePath(start, drag.end) : wirePath(drag.end, start);
+    const start = pinPoint(drag.from, drag.from.side === 'o' ? 'o' : 'i');
+    const d = drag.from.side === 'i' ? wirePath(drag.end, start) : wirePath(start, drag.end);
     overlay = `<path class="ghost" d="${d}"/>`;
   } else if (drag?.kind === 'box') {
     const { start, end } = drag;
@@ -322,6 +338,7 @@ function render(): void {
   $('#empty').hidden = circuit.parts.length > 0;
   renderInspector();
   renderBoardOptions();
+  renderCodePanel();
   renderAnalyzer();
 }
 
@@ -373,6 +390,62 @@ function renderBoardOptions(): void {
   if (part) $<HTMLSelectElement>('#program').value = part.program ?? 'blink';
 }
 
+/** The Arduino whose code is open. */
+let coding: string | null = null;
+
+const codingPart = () => doc.circuit.parts.find((p) => p.id === coding && p.type === 'arduino');
+
+function renderCodePanel(): void {
+  const part = codingPart();
+  const panel = $('#code-panel');
+  panel.hidden = !part;
+  if (!part) {
+    coding = null;
+    return;
+  }
+  const source = $<HTMLTextAreaElement>('#source');
+  if (source.dataset.part !== part.id || document.activeElement !== source) {
+    source.dataset.part = part.id;
+    const text = part.source ?? DEFAULT_SKETCH;
+    if (source.value !== text) source.value = text;
+  }
+  renderSerial();
+}
+
+function renderSerial(): void {
+  if (!coding) return;
+  const serial = $('#serial');
+  const text = sim.serial(coding);
+  if (serial.textContent !== text) {
+    serial.textContent = text;
+    serial.scrollTop = serial.scrollHeight;
+  }
+}
+
+async function compileCode(): Promise<void> {
+  const part = codingPart();
+  const button = $<HTMLButtonElement>('#compile');
+  if (!part || button.disabled) return;
+  const board = doc;
+  const source = $<HTMLTextAreaElement>('#source').value;
+  const output = $('#compile-output');
+  output.textContent = t('compiling');
+  button.disabled = true;
+  const result = await compileSketch(source);
+  button.disabled = false;
+  // Another circuit may have been opened, or the board deleted, meanwhile.
+  if (doc !== board || !doc.circuit.parts.includes(part)) return;
+  if (!result.hex) {
+    output.textContent = result.error ?? t('noCompiler');
+    return;
+  }
+  output.textContent = t('compiled');
+  part.source = source;
+  setProgram(part, 'custom', parseHex(result.hex));
+  running = true;
+  showRunning();
+}
+
 function setProgram(part: Part, program: string, code?: number[]): void {
   remember();
   part.program = program;
@@ -414,12 +487,12 @@ function renderPalette(): void {
 
 // ---------------------------------------------------------------- pointer
 
-function pinAt(x: number, y: number): (PinRef & { side: 'i' | 'o' }) | null {
+function pinAt(x: number, y: number): PinEnd | null {
   const element = document.elementFromPoint(x, y);
   const part = element?.closest<SVGElement>('[data-part]')?.dataset.part;
   const data = (element as SVGElement | null)?.dataset;
   if (!part || data?.pin === undefined) return null;
-  return { part, side: data.side as 'i' | 'o', pin: Number(data.pin) };
+  return { part, side: data.side as PinEnd['side'], pin: Number(data.pin) };
 }
 
 board.addEventListener('pointerdown', (event) => {
@@ -445,7 +518,7 @@ board.addEventListener('pointerdown', (event) => {
     return;
   }
   if (partId && target.dataset.pin !== undefined) {
-    if (!readOnly()) drag = { kind: 'wire', from: { part: partId, side: target.dataset.side as 'i' | 'o', pin: Number(target.dataset.pin) }, end: at };
+    if (!readOnly()) drag = { kind: 'wire', from: { part: partId, side: target.dataset.side as PinEnd['side'], pin: Number(target.dataset.pin) }, end: at };
   } else if (partId) {
     if (event.shiftKey) {
       if (!selected.delete(partId)) selected.add(partId);
@@ -624,6 +697,39 @@ $<HTMLSelectElement>('#program').addEventListener('change', (event) => {
   const part = selectedBoard();
   if (part) setProgram(part, (event.target as HTMLSelectElement).value);
 });
+$('#edit-code').addEventListener('click', () => {
+  coding = selectedBoard()?.id ?? null;
+  $('#compile-output').textContent = '';
+  render();
+  fit();
+  render();
+});
+$('#close-code').addEventListener('click', () => {
+  coding = null;
+  render();
+  fit();
+  render();
+});
+$('#compile').addEventListener('click', compileCode);
+$<HTMLTextAreaElement>('#source').addEventListener('input', (event) => {
+  const part = codingPart();
+  if (!part) return;
+  part.source = (event.target as HTMLTextAreaElement).value;
+  doc.dirty = true;
+  store.saveDraft(doc);
+});
+$<HTMLTextAreaElement>('#source').addEventListener('keydown', (event) => {
+  const source = event.target as HTMLTextAreaElement;
+  if (event.key === 'Tab') {
+    event.preventDefault();
+    source.setRangeText('  ', source.selectionStart, source.selectionEnd, 'end');
+    source.dispatchEvent(new Event('input'));
+  } else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+    event.preventDefault();
+    compileCode();
+  }
+});
+
 $('#load-hex').addEventListener('click', () => $<HTMLInputElement>('#hex-file').click());
 $<HTMLInputElement>('#hex-file').addEventListener('change', async (event) => {
   const input = event.target as HTMLInputElement;
@@ -675,7 +781,7 @@ $<HTMLInputElement>('#file').addEventListener('change', async (event) => {
 });
 
 window.addEventListener('keydown', (event) => {
-  if (event.target instanceof HTMLInputElement) return;
+  if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement) return;
   const command = event.ctrlKey || event.metaKey;
   const key = event.key.toLowerCase();
   if (key === ' ') spaceHeld = true;
@@ -717,6 +823,7 @@ function frame(now: number): void {
       // Redrawing the board is only needed when something on it flipped.
       if (sim.edges !== drawnEdges) render();
       else renderAnalyzer();
+      renderSerial();
     }
   }
   requestAnimationFrame(frame);
