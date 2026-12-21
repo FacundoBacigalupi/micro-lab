@@ -14,7 +14,8 @@ Circuits, signals and an Arduino in the browser: write the code, compile it and 
 <td align="center"><img src="Docs/img/arduino.png" alt="Arduino counting on a hex display" width="420"><br>Counter</td>
 </tr>
 <tr>
-<td align="center" colspan="2"><img src="Docs/img/waves.png" alt="A counter made of flip-flops on the wave analyzer" width="420"><br>Gates on the wave analyzer</td>
+<td align="center"><img src="Docs/img/waves.png" alt="A counter made of flip-flops on the wave analyzer" width="420"><br>Gates on the wave analyzer</td>
+<td align="center"><img src="Docs/img/menu.png" alt="Right-click menu to add a gate, with tabs and the folders of the library" width="420"><br>Tabs, menus and folders</td>
 </tr>
 </table>
 
@@ -23,7 +24,8 @@ Circuits, signals and an Arduino in the browser: write the code, compile it and 
 - Everything in Logic Lab: gates, chips made from your own circuits, built-in examples
 - Simulated time, with clocks that flip at exact instants
 - An 8×8 LED matrix, a 16×2 screen, a servo and a potentiometer to connect to it, and PWM shown as brightness
-- Wave analyzer: connect probes and watch their signals
+- Wave analyzer: connect probes, watch their signals and measure them with cursors
+- A comfortable editor: tabs you can reorder, folders, right-click menus, quick search (Ctrl+K), recents and favourites, copy and paste, redo, notes, resizable panels, and the code in a tab of its own
 - An emulated Arduino Uno wired to the circuit, with built-in programs, your own `.hex` or code written and compiled in the page, and a serial monitor you can write to
 
 ## Planned
