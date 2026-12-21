@@ -43,6 +43,25 @@ export function newId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
+const RECENT_KEY = 'micro-lab.recent';
+const FAVOURITES_KEY = 'micro-lab.favourites';
+/** Part types (or `chip:id`) used last, newest first, and the ones the user pinned. */
+export const recent = read<string[]>(RECENT_KEY, []);
+export const favourites = read<string[]>(FAVOURITES_KEY, []);
+
+export function pushRecent(type: string): void {
+  const rest = recent.filter((it) => it !== type);
+  recent.splice(0, recent.length, type, ...rest.slice(0, 7));
+  localStorage.setItem(RECENT_KEY, JSON.stringify(recent));
+}
+
+export function toggleFavourite(type: string): void {
+  const index = favourites.indexOf(type);
+  if (index >= 0) favourites.splice(index, 1);
+  else favourites.push(type);
+  localStorage.setItem(FAVOURITES_KEY, JSON.stringify(favourites));
+}
+
 function persist(): void {
   localStorage.setItem(LIBRARY_KEY, JSON.stringify(library));
 }

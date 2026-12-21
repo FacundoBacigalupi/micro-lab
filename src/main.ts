@@ -49,7 +49,7 @@ let coding: string | null = null;
 type PinEnd = PinRef & { side: 'i' | 'o' | 'io' };
 
 type Drag =
-  | { kind: 'pan'; start: Point; origin: Point }
+  | { kind: 'pan'; start: Point; origin: Point; button: number; moved: boolean; hit?: string }
   | { kind: 'move'; start: Point; origins: Map<string, Point>; part: string; moved: boolean; before: string }
   | { kind: 'wire'; from: PinEnd; end: Point }
   | { kind: 'box'; start: Point; end: Point; keep: Set<string> };
@@ -80,7 +80,10 @@ function rebuild(): void {
   sim = new Simulator(doc.circuit, store.resolve, sim);
 }
 
+let future: string[] = [];
+
 function remember(snapshot = JSON.stringify(doc.circuit)): void {
+  future = [];
   history.push(snapshot);
   if (history.length > 100) history.shift();
 }
@@ -115,7 +118,9 @@ function addPart(type: Part['type'], at: Point): void {
   part.y = snap(at.y - h / 2);
   doc.circuit.parts.push(part);
   selected = new Set([part.id]);
+  store.pushRecent(type);
   changed();
+  renderPalette();
 }
 
 function removeSelected(): void {
@@ -145,9 +150,76 @@ function duplicateSelected(): void {
   changed();
 }
 
+function redo(): void {
+  const next = future.pop();
+  if (!next || readOnly()) return;
+  history.push(JSON.stringify(doc.circuit));
+  doc.circuit = JSON.parse(next) as Circuit;
+  selected.clear();
+  changed();
+}
+
+let clipboard: { parts: Part[]; wires: Wire[] } | null = null;
+
+function copySelected(): void {
+  const circuit = shownCircuit();
+  const parts = circuit.parts.filter((p) => selected.has(p.id));
+  if (!parts.length) return;
+  const ids = new Set(parts.map((p) => p.id));
+  const wires = circuit.wires.filter((w) => ids.has(w.from.part) && ids.has(w.to.part));
+  clipboard = structuredClone({ parts, wires });
+}
+
+function cutSelected(): void {
+  if (readOnly()) return;
+  copySelected();
+  removeSelected();
+}
+
+/** Pastes the copied parts with their top left corner at `at`, or a little aside from where they were. */
+function paste(at?: Point): void {
+  if (readOnly() || !clipboard) return;
+  remember();
+  const left = Math.min(...clipboard.parts.map((p) => p.x));
+  const top = Math.min(...clipboard.parts.map((p) => p.y));
+  const [dx, dy] = at ? [snap(at.x) - left, snap(at.y) - top] : [GRID * 2, GRID * 2];
+  const ids = new Map(clipboard.parts.map((p) => [p.id, store.newId('p')]));
+  for (const part of clipboard.parts) doc.circuit.parts.push({ ...structuredClone(part), id: ids.get(part.id)!, x: part.x + dx, y: part.y + dy });
+  for (const wire of clipboard.wires) {
+    doc.circuit.wires.push({ id: store.newId('w'), from: { ...wire.from, part: ids.get(wire.from.part)! }, to: { ...wire.to, part: ids.get(wire.to.part)! } });
+  }
+  selected = new Set(ids.values());
+  // Pasting again puts the next copy further along.
+  if (!at) clipboard = structuredClone({ parts: clipboard.parts.map((p) => ({ ...p, x: p.x + dx, y: p.y + dy })), wires: clipboard.wires });
+  changed();
+}
+
+/** Puts a gate in the middle of a wire: it keeps connecting the same two pins, through the gate. */
+function insertGate(wireId: string, type: Part['type']): void {
+  const wire = doc.circuit.wires.find((w) => w.id === wireId);
+  const path = wirePaths(doc.circuit).get(wireId);
+  if (readOnly() || !wire || !path) return;
+  remember();
+  const part: Part = { id: store.newId('p'), type, x: 0, y: 0 };
+  const { w, h } = size(part);
+  const [a, b] = [path[0], path[path.length - 1]];
+  part.x = snap((a.x + b.x) / 2 - w / 2);
+  part.y = snap((a.y + b.y) / 2 - h / 2);
+  doc.circuit.parts.push(part);
+  doc.circuit.wires = doc.circuit.wires.filter((it) => it.id !== wireId);
+  doc.circuit.wires.push(
+    { id: store.newId('w'), from: wire.from, to: { part: part.id, pin: 0 } },
+    { id: store.newId('w'), from: { part: part.id, pin: 0 }, to: wire.to },
+  );
+  selected = new Set([part.id]);
+  store.pushRecent(type);
+  changed();
+}
+
 function undo(): void {
   const previous = history.pop();
   if (!previous || readOnly()) return;
+  future.push(JSON.stringify(doc.circuit));
   doc.circuit = JSON.parse(previous) as Circuit;
   selected.clear();
   changed();
@@ -190,6 +262,7 @@ function show(index: number): void {
   ({ doc, history, analyzer, coding } = tab);
   prune(doc.circuit);
   inside = [];
+  future = [];
   selected.clear();
   // Rebuilt from the previous one, since the chips it uses may have changed.
   sim = new Simulator(doc.circuit, store.resolve, tab.sim);
@@ -629,8 +702,8 @@ function renderPalette(): void {
   const nameBox = (value: string) => `<input class="inline" value="${escapeHtml(value)}" maxlength="40" />`;
   const item = (type: string, name: string, extra = '') =>
     `<li><button class="item" draggable="true" data-type="${escapeHtml(type)}">${escapeHtml(name)}</button>${extra}</li>`;
-  const chipItem = (id: string, name: string, own: boolean) =>
-    editing?.kind === 'chip' && editing.id === id
+  const chipItem = (id: string, name: string, own: boolean, editable = true) =>
+    editable && editing?.kind === 'chip' && editing.id === id
       ? `<li>${nameBox(name)}</li>`
       : item(
           `chip:${id}`,
@@ -663,17 +736,32 @@ function renderPalette(): void {
       ),
     )
     .join('');
+  /** A shortcut to a part or circuit, listed again where it is used often. */
+  const quick = (types: string[]) =>
+    list(
+      types
+        .filter(isKnown)
+        .map((type) => {
+          const inner = chipId(type as Part['type']);
+          return inner ? chipItem(inner, store.chipName(inner)!, store.isOwn(inner), false) : item(type, partName(type as BuiltinType));
+        })
+        .join(''),
+    );
+  const pinned = store.favourites.filter(isKnown);
+  const recents = store.recent.filter((type) => isKnown(type) && !pinned.includes(type)).slice(0, 5);
   const hint = store.library.length || store.folders().length || editing ? '' : `<p class="hint">${t('none')}</p>`;
 
   $('#palette').innerHTML =
+    (pinned.length ? group('favourites', t('favourites'), quick(pinned)) : '') +
+    (recents.length ? group('recent', t('recent'), quick(recents)) : '') +
     // Dropping a circuit on the heading takes it out of its folder.
     group('mine', t('mine'), newFolder + folders + own(undefined) + hint, 'top', tool('new-folder', '', '+', t('newFolder')), 'data-folder=""') +
     group(
       'parts',
       t('parts'),
-      group('io', t('io'), builtins(BUILTINS.slice(0, 5)), 'sub') +
-        group('gates', t('gates'), builtins(BUILTINS.filter(isGate)), 'sub') +
-        group('micro', t('micro'), builtins(['arduino', 'matrix', 'lcd', 'servo', 'pot', 'probe']), 'sub'),
+      group('io', t('io'), builtins(IO), 'sub') +
+        group('gates', t('gates'), builtins(GATES), 'sub') +
+        group('micro', t('micro'), builtins(MICRO), 'sub'),
     ) +
     group(
       'examples',
@@ -713,7 +801,10 @@ board.addEventListener('pointerdown', (event) => {
     }
   }
   if (event.button !== 0 || spaceHeld) {
-    drag = { kind: 'pan', start: { x: event.clientX, y: event.clientY }, origin: { x: view.x, y: view.y } };
+    // A right click that does not drag opens the menu where it ends.
+    if (event.button === 2 && hit && !selected.has(hit)) selected = new Set([hit]);
+    drag = { kind: 'pan', start: { x: event.clientX, y: event.clientY }, origin: { x: view.x, y: view.y }, button: event.button, moved: false, hit };
+    render();
     return;
   }
   if (partId && target.dataset.pin !== undefined) {
@@ -742,6 +833,8 @@ board.addEventListener('pointermove', (event) => {
   if (!drag) return;
   const at = toWorld(event);
   if (drag.kind === 'pan') {
+    if (!drag.moved && Math.hypot(event.clientX - drag.start.x, event.clientY - drag.start.y) < 4) return;
+    drag.moved = true;
     view.x = drag.origin.x + event.clientX - drag.start.x;
     view.y = drag.origin.y + event.clientY - drag.start.y;
   } else if (drag.kind === 'move') {
@@ -772,7 +865,9 @@ board.addEventListener('pointermove', (event) => {
 function release(event: PointerEvent): void {
   const done = drag;
   drag = null;
-  if (done?.kind === 'wire') {
+  if (done?.kind === 'pan' && done.button === 2 && !done.moved && event.type === 'pointerup') {
+    boardMenu(event.clientX, event.clientY, done.hit);
+  } else if (done?.kind === 'wire') {
     const to = pinAt(event.clientX, event.clientY);
     if (to) connect(done.from, to);
   } else if (done?.kind === 'move') {
@@ -812,6 +907,80 @@ function click(part: Part): void {
 }
 
 board.addEventListener('contextmenu', (event) => event.preventDefault());
+
+const IO = BUILTINS.slice(0, 5);
+const GATES = BUILTINS.filter(isGate);
+const MICRO: BuiltinType[] = ['arduino', 'matrix', 'lcd', 'servo', 'pot', 'probe'];
+
+/** Submenu that adds a part at `at`; used by the board menu and the quick search. */
+function addMenu(at: Point): MenuItem[] {
+  const entry = (type: string): MenuItem => {
+    const inner = chipId(type as Part['type']);
+    return { label: inner ? (store.chipName(inner) ?? '?') : partName(type as BuiltinType), run: () => addPart(type as Part['type'], at) };
+  };
+  const group = (label: string, types: string[]): MenuItem => ({ label, items: types.length ? types.map(entry) : [{ label: t('nothingYet'), disabled: true }] });
+  const own = (folder?: string) => store.library.filter((c) => c.folder === folder).map((c) => `chip:${c.id}`);
+  const recents = store.recent.filter(isKnown);
+  return [
+    ...(recents.length ? [...recents.slice(0, 4).map(entry), 'separator' as const] : []),
+    group(t('io'), IO),
+    group(t('gates'), GATES),
+    group(t('micro'), MICRO),
+    { label: t('mine'), items: [...store.folders().map((name) => group(name, own(name))), ...own(undefined).map(entry)] },
+  ];
+}
+
+/** Whether a stored part type still exists. */
+function isKnown(type: string): boolean {
+  const inner = chipId(type as Part['type']);
+  return inner ? !!store.resolve(inner) : (BUILTINS as string[]).includes(type);
+}
+
+const NAMEABLE = ['switch', 'button', 'led', 'clock', 'probe', 'pot'];
+
+function boardMenu(x: number, y: number, hit?: string): void {
+  const at = toWorld({ clientX: x, clientY: y });
+  const part = hit ? findPart(hit) : undefined;
+  const locked = readOnly();
+  const items: MenuItem[] = [];
+  if (part) {
+    const inner = chipId(part.type);
+    if (inner && store.resolve(inner)) items.push({ label: t('enterChip'), run: () => {
+      inside.push({ part: part.id, chip: inner });
+      coding = null;
+      selected.clear();
+      fit();
+      render();
+    } });
+    if (part.type === 'arduino') items.push({ label: t('editCode'), run: () => { coding = part.id; render(); fit(); render(); } });
+    if (NAMEABLE.includes(part.type) && !locked) items.push({ label: t('rename'), run: () => { $<HTMLInputElement>('#label').focus(); $<HTMLInputElement>('#label').select(); } });
+    items.push(
+      'separator',
+      { label: t('duplicate'), hint: 'Ctrl+D', disabled: locked, run: duplicateSelected },
+      { label: t('copy'), hint: 'Ctrl+C', run: copySelected },
+      { label: t('cut'), hint: 'Ctrl+X', disabled: locked, run: cutSelected },
+      { label: t('delete'), hint: 'Del', disabled: locked, run: removeSelected },
+    );
+  } else if (hit) {
+    items.push(
+      { label: t('insertGate'), disabled: locked, items: GATES.map((type) => ({ label: partName(type), run: () => insertGate(hit, type) })) },
+      'separator',
+      { label: t('delete'), hint: 'Del', disabled: locked, run: removeSelected },
+    );
+  } else {
+    items.push(
+      { label: t('addPart'), disabled: locked, items: addMenu(at) },
+      { label: t('pasteHere'), hint: 'Ctrl+V', disabled: locked || !clipboard, run: () => paste(at) },
+      'separator',
+      { label: t('selectAll'), hint: 'Ctrl+A', run: () => { selected = new Set(shownCircuit().parts.map((p) => p.id)); render(); } },
+      { label: t('fit'), run: () => { fit(); render(); } },
+      'separator',
+      { label: t('undo'), hint: 'Ctrl+Z', disabled: locked || !history.length, run: undo },
+      { label: t('redo'), hint: 'Ctrl+Y', disabled: locked || !future.length, run: redo },
+    );
+  }
+  showMenu(x, y, items);
+}
 
 board.addEventListener(
   'wheel',
@@ -892,6 +1061,7 @@ palette.addEventListener('contextmenu', (event) => {
   const items: MenuItem[] = [];
   if (type) {
     items.push({ label: t('addToBoard'), run: () => placeFromPanel(type) });
+    items.push({ label: t(store.favourites.includes(type) ? 'unfavourite' : 'favourite'), run: () => (store.toggleFavourite(type), renderPalette()) });
     if (inner) items.push({ label: t('openInTab'), run: () => openChip(inner) });
     if (inner && store.isOwn(inner)) {
       const current = store.library.find((c) => c.id === inner)?.folder;
@@ -1084,6 +1254,7 @@ $('#tabs').addEventListener('dblclick', (event) => {
 $('#save').addEventListener('click', () => save(false));
 $('#save-as').addEventListener('click', () => save(true));
 $('#undo').addEventListener('click', undo);
+$('#redo').addEventListener('click', redo);
 $('#fit').addEventListener('click', () => {
   fit();
   render();
@@ -1120,7 +1291,12 @@ window.addEventListener('keydown', (event) => {
   const key = event.key.toLowerCase();
   if (key === ' ') spaceHeld = true;
   else if (key === 'delete' || key === 'backspace') removeSelected();
+  else if (command && key === 'z' && event.shiftKey) redo();
   else if (command && key === 'z') undo();
+  else if (command && key === 'y') redo();
+  else if (command && key === 'c') copySelected();
+  else if (command && key === 'x') cutSelected();
+  else if (command && key === 'v') paste();
   else if (command && key === 'd') duplicateSelected();
   else if (command && key === 's') save(false);
   else if (command && key === 'a') {

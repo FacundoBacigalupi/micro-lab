@@ -19,7 +19,7 @@ const es = {
   name: 'Nombre',
   empty:
     'Arrastrá piezas desde la izquierda y unilas tirando de un punto a otro.<br />O tocá «abrir» en un ejemplo para verlo funcionar.',
-  help: 'Doble clic: entrar a un chip · Clic central o Supr: borrar · Ctrl+D: duplicar · Rueda: zoom · Clic derecho: mover la vista',
+  help: 'Doble clic: entrar a un chip · Clic central o Supr: borrar · Ctrl+D: duplicar · Rueda: zoom · Clic derecho: menú · Arrastrar con el derecho: mover la vista',
 
   switch: 'Interruptor',
   button: 'Botón',
@@ -113,6 +113,20 @@ const es = {
   closeRight: 'Cerrar las de la derecha',
   keepOpen: 'Mantener abierta',
   duplicateTab: 'Duplicar pestaña',
+  redo: 'Rehacer',
+  favourites: 'Favoritos',
+  recent: 'Recientes',
+  favourite: 'Agregar a favoritos',
+  unfavourite: 'Quitar de favoritos',
+  addPart: 'Agregar pieza',
+  pasteHere: 'Pegar',
+  copy: 'Copiar',
+  cut: 'Cortar',
+  duplicate: 'Duplicar',
+  selectAll: 'Seleccionar todo',
+  enterChip: 'Entrar al chip',
+  insertGate: 'Insertar compuerta',
+  nothingYet: '(vacío)',
 };
 
 export type Key = keyof typeof es;
@@ -136,7 +150,7 @@ const en: Record<Key, string> = {
   toDark: 'Dark mode',
   name: 'Name',
   empty: 'Drag parts from the left and pull a wire from one pin to another.<br />Or press “open” on an example to watch it run.',
-  help: 'Double click: enter a chip · Middle click or Del: delete · Ctrl+D: duplicate · Wheel: zoom · Right drag: move the view',
+  help: 'Double click: enter a chip · Middle click or Del: delete · Ctrl+D: duplicate · Wheel: zoom · Right click: menu · Right drag: move the view',
 
   switch: 'Switch',
   button: 'Button',
@@ -230,6 +244,20 @@ const en: Record<Key, string> = {
   closeRight: 'Close to the right',
   keepOpen: 'Keep open',
   duplicateTab: 'Duplicate tab',
+  redo: 'Redo',
+  favourites: 'Favourites',
+  recent: 'Recent',
+  favourite: 'Add to favourites',
+  unfavourite: 'Remove from favourites',
+  addPart: 'Add part',
+  pasteHere: 'Paste',
+  copy: 'Copy',
+  cut: 'Cut',
+  duplicate: 'Duplicate',
+  selectAll: 'Select all',
+  enterChip: 'Enter the chip',
+  insertGate: 'Insert a gate',
+  nothingYet: '(empty)',
 };
 
 export type Language = 'es' | 'en';
