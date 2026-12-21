@@ -214,4 +214,3 @@ svg text.value { fill: var(--muted); font-size: 11px; }
 /* What Micro Lab adds */
 aside .fresh summary { color: var(--accent); }
 aside .fresh .item { border-left: 3px solid var(--accent); }
-.badge { padding: 0 6px; border-radius: 8px; background: var(--accent); color: var(--bg); font-size: 9px; }

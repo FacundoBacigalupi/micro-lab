@@ -470,7 +470,7 @@ function renderPalette(): void {
         (own ? `<button class="small" data-delete="${escapeHtml(id)}" title="${t('delete')}">✕</button>` : ''),
     );
   const group = (id: string, title: string, items: string, fresh = false) =>
-    `<details data-group="${id}" class="${fresh ? 'fresh' : ''}" ${closedGroups.has(id) ? '' : 'open'}><summary>${title}${fresh ? `<span class="badge">${t('isNew')}</span>` : ''}</summary><ul>${items}</ul></details>`;
+    `<details data-group="${id}" class="${fresh ? 'fresh' : ''}" ${closedGroups.has(id) ? '' : 'open'}><summary>${title}</summary><ul>${items}</ul></details>`;
   const builtins = (types: BuiltinType[]) => types.map((type) => item(type, partName(type))).join('');
   const examples = (list: typeof EXAMPLES) => list.map((c) => chipItem(c.id, store.chipName(c.id)!, false)).join('');
   // What Micro Lab adds to Logic Lab goes first and is marked as new.

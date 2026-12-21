@@ -4,7 +4,7 @@ The interface is in Spanish or English, following the browser; the «English» /
 
 ## Lists
 
-Click a title on the left panel to fold or unfold its list; it is remembered. The lists marked «new» hold what Micro Lab adds to Logic Lab.
+Click a title on the left panel to fold or unfold its list; it is remembered. The blue lists hold what Micro Lab adds to Logic Lab.
 
 ## Building a circuit
 
