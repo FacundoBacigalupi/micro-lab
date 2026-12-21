@@ -1058,7 +1058,8 @@ board.addEventListener('pointerdown', (event) => {
       return;
     }
   }
-  if (event.button !== 0 || spaceHeld) {
+  const touch = event.pointerType === 'touch';
+  if (event.button !== 0 || spaceHeld || (touch && !hit)) {
     // A right click that does not drag opens the menu where it ends.
     if (event.button === 2 && hit && !selected.has(hit)) selected = new Set([hit]);
     drag = { kind: 'pan', start: { x: event.clientX, y: event.clientY }, origin: { x: view.x, y: view.y }, button: event.button, moved: false, hit };
@@ -1084,8 +1085,66 @@ board.addEventListener('pointerdown', (event) => {
     selected = new Set(keep);
     drag = { kind: 'box', start: at, end: at, keep };
   }
+  if (touch && drag?.kind !== 'wire') longPress(event.clientX, event.clientY, hit);
   render();
 });
+
+// ---------------------------------------------------------------- touch
+
+let pressTimer = 0;
+
+/** A finger held still opens the menu a right click would. */
+function longPress(x: number, y: number, hit?: string): void {
+  clearTimeout(pressTimer);
+  pressTimer = window.setTimeout(() => {
+    const still = drag && (drag.kind === 'pan' || drag.kind === 'move' ? !drag.moved : drag.kind === 'box');
+    if (!still) return;
+    release(new PointerEvent('pointercancel'));
+    if (hit && !selected.has(hit)) selected = new Set([hit]);
+    render();
+    boardMenu(x, y, hit);
+  }, 550);
+}
+
+const fingers = new Map<number, Point>();
+let pinch: { dist: number; zoom: number; at: Point } | null = null;
+
+const centre = (): { c: Point; dist: number } => {
+  const [a, b] = [...fingers.values()];
+  return { c: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, dist: Math.hypot(a.x - b.x, a.y - b.y) || 1 };
+};
+
+board.addEventListener('pointerdown', (event) => {
+  if (event.pointerType !== 'touch') return;
+  fingers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+  if (fingers.size !== 2) return;
+  // Two fingers zoom and pan, whatever the first one had started.
+  clearTimeout(pressTimer);
+  if (drag) release(new PointerEvent('pointercancel'));
+  const { c, dist } = centre();
+  const rect = board.getBoundingClientRect();
+  pinch = { dist, zoom: view.zoom, at: { x: (c.x - rect.left - view.x) / view.zoom, y: (c.y - rect.top - view.y) / view.zoom } };
+});
+
+board.addEventListener('pointermove', (event) => {
+  if (!fingers.has(event.pointerId)) return;
+  fingers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+  if (!pinch || fingers.size !== 2) return;
+  const { c, dist } = centre();
+  const rect = board.getBoundingClientRect();
+  view.zoom = Math.min(3, Math.max(0.2, (pinch.zoom * dist) / pinch.dist));
+  view.x = c.x - rect.left - pinch.at.x * view.zoom;
+  view.y = c.y - rect.top - pinch.at.y * view.zoom;
+  render();
+});
+
+const lift = (event: PointerEvent) => {
+  fingers.delete(event.pointerId);
+  clearTimeout(pressTimer);
+  if (fingers.size < 2) pinch = null;
+};
+board.addEventListener('pointerup', lift);
+board.addEventListener('pointercancel', lift);
 
 board.addEventListener('pointermove', (event) => {
   if (!drag) return;

@@ -24,7 +24,8 @@
 - [x] Seven-segment display and constants (high and low)
 - [ ] Buses
 - [ ] Challenges: build each piece starting from NAND
-- [ ] Touch support (middle and right click have no equivalent)
+- [x] Touch: hold for the right-click menu, pinch to zoom, one finger on the background pans
+- [ ] Touch: a way to delete a selection and to select several parts without a keyboard
 
 ## Project
 
