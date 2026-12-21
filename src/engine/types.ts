@@ -1,7 +1,7 @@
 export type GateType = 'and' | 'or' | 'not' | 'nand' | 'nor' | 'xor' | 'xnor';
 
 /** Built-in part types. Chip instances use `chip:<id>`. */
-export type BuiltinType = GateType | 'switch' | 'button' | 'clock' | 'led' | 'hex' | 'probe' | 'arduino';
+export type BuiltinType = GateType | 'switch' | 'button' | 'clock' | 'led' | 'hex' | 'probe' | 'arduino' | 'pot';
 
 export interface Part {
   id: string;
@@ -15,6 +15,8 @@ export interface Part {
   code?: number[];
   /** Sketch written in the page for an Arduino. */
   source?: string;
+  /** Position of a potentiometer, 0 to 1023. */
+  value?: number;
   /** Position of a switch. */
   on?: boolean;
 }

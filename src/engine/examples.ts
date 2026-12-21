@@ -29,7 +29,7 @@ function chip(id: string, name: string, parts: [string, BuiltinType | `chip:${st
   for (const [key, type, ...refs] of parts) {
     const column = type === 'led' || type === 'hex' || type === 'probe' ? last : depth.get(key)!;
     const y = bottoms.get(column) ?? 40;
-    bottoms.set(column, y + Math.max(60, type === 'arduino' ? 160 : refs.length * 20 + 20) + 40);
+    bottoms.set(column, y + Math.max(60, type === 'arduino' ? 280 : refs.length * 20 + 20) + 40);
     const part: Part = { id: key, type, x: 60 + column * 180, y };
     if (type === 'switch' || type === 'button' || type === 'led' || type === 'clock' || type === 'probe') part.label = key;
     circuit.parts.push(part);

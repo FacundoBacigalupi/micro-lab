@@ -184,6 +184,9 @@ svg text.digit { font: 600 44px ui-monospace, monospace; fill: var(--high); }
 .knob { fill: #fff; }
 .wave { fill: none; stroke: var(--muted); stroke-width: 2; }
 .lit-stroke { stroke: var(--high); }
+.needle { stroke: var(--accent); stroke-width: 3; stroke-linecap: round; }
+svg text.value { fill: var(--muted); font-size: 11px; }
+#knob { width: 160px; vertical-align: middle; }
 
 .pin { fill: var(--bg); stroke: var(--outline); stroke-width: 1.5; cursor: crosshair; }
 .pin.high { fill: var(--high); stroke: var(--high); }

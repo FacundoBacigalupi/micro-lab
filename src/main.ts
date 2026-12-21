@@ -1,7 +1,7 @@
 import { Analyzer } from './engine/analyzer';
 import { ARDUINO_INPUTS, ARDUINO_OUTPUTS } from './engine/arduino';
 import { EXAMPLES } from './engine/examples';
-import { chipId, chipUses, pinsOf } from './engine/parts';
+import { chipId, chipUses, isGate, pinsOf } from './engine/parts';
 import { parseHex } from './engine/programs';
 import { Simulator } from './engine/simulator';
 import type { BuiltinType, Circuit, Part, PinRef, Wire } from './engine/types';
@@ -85,9 +85,9 @@ function addPart(type: Part['type'], at: Point): void {
   }
   remember();
   const part: Part = { id: store.newId('p'), type, x: 0, y: 0 };
-  if (type === 'switch' || type === 'button' || type === 'led' || type === 'probe') {
+  if (type === 'switch' || type === 'button' || type === 'led' || type === 'probe' || type === 'pot') {
     // Inputs and outputs get a name, since it becomes the pin name of a chip.
-    const prefix = type === 'probe' ? 'CH' : t(type === 'led' ? 'outputPrefix' : 'inputPrefix');
+    const prefix = type === 'probe' ? 'CH' : type === 'pot' ? 'P' : t(type === 'led' ? 'outputPrefix' : 'inputPrefix');
     const taken = new Set(doc.circuit.parts.map((p) => p.label));
     let n = 1;
     while (taken.has(prefix + n)) n++;
@@ -368,9 +368,12 @@ function renderAnalyzer(): void {
 function renderInspector(): void {
   const inspector = $('#inspector');
   const only = selected.size === 1 ? findPart([...selected][0]) : undefined;
-  const nameable = only && ['switch', 'button', 'led', 'clock', 'probe'].includes(only.type) && !readOnly();
+  const nameable = only && ['switch', 'button', 'led', 'clock', 'probe', 'pot'].includes(only.type) && !readOnly();
   inspector.hidden = !nameable;
   if (!nameable) return;
+  const knob = $<HTMLInputElement>('#knob');
+  knob.hidden = only.type !== 'pot';
+  knob.value = String(only.value ?? 512);
   const input = $<HTMLInputElement>('#label');
   if (input.dataset.part !== only.id) {
     input.dataset.part = only.id;
@@ -473,10 +476,10 @@ function renderPalette(): void {
   // What Micro Lab adds to Logic Lab goes first and is marked as new.
   const isNew = (id: string) => ['ex-waves', 'ex-blink', 'ex-binary', 'ex-echo'].includes(id);
   $('#palette').innerHTML =
-    group('micro', t('micro'), builtins(['arduino', 'probe']), true) +
+    group('micro', t('micro'), builtins(['arduino', 'pot', 'probe']), true) +
     group('micro-examples', t('microExamples'), examples(EXAMPLES.filter((c) => isNew(c.id))), true) +
     group('io', t('io'), builtins(BUILTINS.slice(0, 5))) +
-    group('gates', t('gates'), builtins(BUILTINS.slice(7))) +
+    group('gates', t('gates'), builtins(BUILTINS.filter(isGate))) +
     group(
       'mine',
       t('mine'),
@@ -617,6 +620,10 @@ board.addEventListener(
   'wheel',
   (event) => {
     event.preventDefault();
+    // Over a potentiometer, the wheel turns it instead of zooming.
+    const over = (event.target as Element).closest<SVGElement>('[data-part]')?.dataset.part;
+    const pot = over ? findPart(over) : undefined;
+    if (pot?.type === 'pot' && !readOnly()) return turn(pot, (pot.value ?? 512) - Math.sign(event.deltaY) * 32);
     const before = toWorld(event);
     view.zoom = Math.min(3, Math.max(0.2, view.zoom * Math.exp(-event.deltaY * 0.0015)));
     const after = toWorld(event);
@@ -748,6 +755,19 @@ $<HTMLInputElement>('#hex-file').addEventListener('change', async (event) => {
     alert(t('hexFailed', { error: (error as Error).message }));
   }
   input.value = '';
+});
+
+function turn(part: Part, value: number): void {
+  part.value = Math.max(0, Math.min(1023, Math.round(value)));
+  sim.setLevel(part.id, part.value);
+  store.saveDraft(doc);
+  record();
+  render();
+}
+
+$<HTMLInputElement>('#knob').addEventListener('input', (event) => {
+  const part = selected.size === 1 ? findPart([...selected][0]) : undefined;
+  if (part?.type === 'pot' && !readOnly()) turn(part, Number((event.target as HTMLInputElement).value));
 });
 
 $('#new').addEventListener('click', () =>

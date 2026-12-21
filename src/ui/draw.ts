@@ -1,4 +1,4 @@
-import { ARDUINO_INPUTS, ARDUINO_OUTPUTS } from '../engine/arduino';
+import { ARDUINO_ANALOG, ARDUINO_INPUTS, ARDUINO_OUTPUTS } from '../engine/arduino';
 import { chipId, isGate, pinsOf } from '../engine/parts';
 import type { BuiltinType, GateType, Part } from '../engine/types';
 import { t } from './i18n';
@@ -11,7 +11,7 @@ export interface Point {
   y: number;
 }
 
-export const BUILTINS: BuiltinType[] = ['switch', 'button', 'clock', 'led', 'hex', 'probe', 'arduino', 'not', 'and', 'or', 'nand', 'nor', 'xor', 'xnor'];
+export const BUILTINS: BuiltinType[] = ['switch', 'button', 'clock', 'led', 'hex', 'probe', 'arduino', 'pot', 'not', 'and', 'or', 'nand', 'nor', 'xor', 'xnor'];
 
 /** Gates are called the same in every language. */
 export const partName = (type: BuiltinType) => (type === 'arduino' ? 'Arduino Uno' : isGate(type) ? type.toUpperCase() : t(type));
@@ -26,8 +26,8 @@ const boxTitle = (part: Part) => (part.type === 'arduino' ? 'Arduino Uno' : chip
 
 export function size(part: Part): { w: number; h: number } {
   const pins = pinsOf(part, resolve);
-  // Six pins on each side of the board.
-  if (part.type === 'arduino') return { w: 140, h: 6 * GRID + 40 };
+  // Twelve pins on the left (D2 to D7, A0 to A5) and six on the right.
+  if (part.type === 'arduino') return { w: 140, h: 12 * GRID + 40 };
   if (isBox(part)) {
     const longest = (names: string[]) => Math.max(0, ...names.map((n) => n.length));
     const text = Math.max((boxTitle(part)?.length ?? 1) * 7, (longest(pins.inputs) + longest(pins.outputs)) * 7 + 20);
@@ -45,6 +45,8 @@ export function pinPosition(part: Part, side: 'i' | 'o', index: number): Point {
   const count = side === 'i' ? pins.inputs.length : pins.outputs.length;
   const x = side === 'i' ? 0 : w;
   if (part.type === 'arduino') {
+    const analog = index - ARDUINO_INPUTS.length;
+    if (side === 'i' && analog >= 0) return { x: 0, y: 40 + (6 + analog) * GRID };
     const pin = (side === 'i' ? ARDUINO_INPUTS : ARDUINO_OUTPUTS)[index];
     return { x: pin < 8 ? 0 : w, y: 40 + ((pin - 2) % 6) * GRID };
   }
@@ -93,6 +95,12 @@ export function drawPart(part: Part, level: (side: 'i' | 'o', index: number) => 
       svg += `<text class="pin-name ${p.x ? 'end' : ''}" x="${p.x ? w - 9 : 9}" y="${p.y + 4}">D${pin}</text>`;
       svg += `<circle class="pin ${high ? 'high' : ''}" cx="${p.x}" cy="${p.y}" r="5" data-side="io" data-pin="${i}"/>`;
     });
+    ARDUINO_ANALOG.forEach((pin) => {
+      const index = ARDUINO_INPUTS.length + pin;
+      const p = pinPosition(part, 'i', index);
+      svg += `<text class="pin-name" x="9" y="${p.y + 4}">A${pin}</text>`;
+      svg += `<circle class="pin ${level('i', index) ? 'high' : ''}" cx="0" cy="${p.y}" r="5" data-side="i" data-pin="${index}"/>`;
+    });
     return svg;
   } else if (isBox(part)) {
     svg += `<rect class="body chip" width="${w}" height="${h}" rx="6"/>`;
@@ -119,6 +127,12 @@ export function drawPart(part: Part, level: (side: 'i' | 'o', index: number) => 
   } else if (part.type === 'led') {
     svg += `<circle class="body" cx="20" cy="20" r="18"/>`;
     svg += `<circle class="${level('i', 0) ? 'led-on' : 'unlit'}" cx="20" cy="20" r="12"/>`;
+  } else if (part.type === 'pot') {
+    // The needle sweeps 270 degrees.
+    const value = part.value ?? 512;
+    svg += `<circle class="body" cx="20" cy="20" r="18"/>`;
+    svg += `<path class="needle" d="M20 20 V6" transform="rotate(${(value / 1023) * 270 - 135} 20 20)"/>`;
+    svg += `<text class="value" x="20" y="-6">${value}</text>`;
   } else if (part.type === 'probe') {
     svg += `<rect class="body" width="40" height="40" rx="20"/>`;
     svg += `<path class="${level('i', 0) ? 'wave lit-stroke' : 'wave'}" d="M9 26 H16 V14 H26 V26 H32"/>`;

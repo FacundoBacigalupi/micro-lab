@@ -1,4 +1,4 @@
-import { Arduino, ARDUINO_INPUTS, ARDUINO_OUTPUTS } from './arduino';
+import { Arduino, ARDUINO_ANALOG, ARDUINO_INPUTS, ARDUINO_OUTPUTS } from './arduino';
 import { PROGRAMS, type ProgramName } from './programs';
 import { chipId, chipPorts, GATES, isGate, pinsOf } from './parts';
 import type { ChipResolver, Circuit, Part } from './types';
@@ -22,6 +22,7 @@ interface Board {
   arduino: Arduino;
   inputs: number[];
   outputs: number[];
+  analog: number[];
 }
 
 /** Arduinos are run in slices this long, so that they can talk to each other. */
@@ -40,6 +41,8 @@ export class Simulator {
   private boards: Board[] = [];
   private pendingBoards: { path: string; part: Part }[] = [];
   private onEvent?: () => void;
+  /** Potentiometer signal -> its level, 0 to 1023. */
+  private levels = new Map<number, number>();
   /** Signal 0 is the constant low used by unconnected inputs. */
   private keys: string[] = [''];
   private values: number[] = [0];
@@ -87,6 +90,12 @@ export class Simulator {
     for (const source of this.sources) {
       if (source.part.type === 'switch') this.values[source.signal] = source.part.on ? 1 : 0;
       else if (source.part.type === 'clock') this.values[source.signal] = this.clockLevel;
+      else if (source.part.type === 'pot') {
+        const level = source.part.value ?? 512;
+        this.levels.set(source.signal, level);
+        // For gates, a potentiometer is high from the middle up.
+        this.values[source.signal] = level >= 512 ? 1 : 0;
+      }
     }
     this.gates.forEach((_, i) => this.enqueue(i));
     this.propagate();
@@ -144,6 +153,7 @@ export class Simulator {
       arduino,
       inputs: ARDUINO_INPUTS.map((_, i) => this.pins.get(`${path}:i${i}`) ?? 0),
       outputs: ARDUINO_OUTPUTS.map((_, i) => this.pins.get(`${path}:o${i}`)!),
+      analog: ARDUINO_ANALOG.map((i) => this.pins.get(`${path}:i${ARDUINO_INPUTS.length + i}`) ?? 0),
     };
     this.boards.push(board);
     arduino.onChange = (time) => {
@@ -218,6 +228,9 @@ export class Simulator {
           }
         });
       }
+      for (const board of this.boards) {
+        board.analog.forEach((signal, pin) => board.arduino.setAnalog(pin, this.levels.get(signal) ?? this.values[signal] * 1023));
+      }
       if (!changed) return;
     }
     this.unstable = true;
@@ -262,6 +275,15 @@ export class Simulator {
   /** Jumps to the next clock edge. */
   step(onEdge?: () => void): void {
     this.advance(this.nextEdge - this.time, onEdge);
+  }
+
+  /** Turns the potentiometer at a path. */
+  setLevel(path: string, level: number): void {
+    const source = this.sources.find((s) => s.path === path);
+    if (!source) return;
+    this.levels.set(source.signal, level);
+    this.set(source.signal, level >= 512 ? 1 : 0);
+    this.propagate();
   }
 
   /** Flips every clock in the circuit. */

@@ -26,7 +26,7 @@ The simulation can be paused, stepped («Step», to the next clock edge) and set
 
 ## Arduino
 
-Place an «Arduino Uno»: pins D2 to D13 are inputs or outputs as the program says with `pinMode`, pull-ups included. Select it to choose its program: one of the built-in ones, or a `.hex` compiled elsewhere with «Load .hex». «Edit code» opens the sketch: «Compile and load» (Ctrl+Enter) compiles it and restarts the board with it, and the serial monitor shows what it prints; what you type below it reaches `Serial.read()`, followed by a newline. Compiling needs `arduino-cli` on your machine and only works with `npm run dev`. A pin set as output wins over whatever is wired into it, and between two boards a wire only carries from the pin where you started dragging.
+Place an «Arduino Uno»: pins D2 to D13 are inputs or outputs as the program says with `pinMode`, pull-ups included. Select it to choose its program: one of the built-in ones, or a `.hex` compiled elsewhere with «Load .hex». «Edit code» opens the sketch: «Compile and load» (Ctrl+Enter) compiles it and restarts the board with it, and the serial monitor shows what it prints; what you type below it reaches `Serial.read()`, followed by a newline. Compiling needs `arduino-cli` on your machine and only works with `npm run dev`. A0 to A5 only listen: `analogRead` gives 0 to 1023 from a «Potentiometer» (turn it with the slider when selected, or the wheel over it), and 0 or 1023 from a digital wire. A pin set as output wins over whatever is wired into it, and between two boards a wire only carries from the pin where you started dragging.
 
 ## Wave analyzer
 

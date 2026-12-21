@@ -273,6 +273,28 @@ describe.skipIf(!hasCompiler())('compiler', () => {
     expect(sim.serial('u')).toBe('<h><o><l><a>');
   }, 120_000);
 
+  it('reads a potentiometer on an analog pin', async () => {
+    const result = await compile(`
+      void setup() { Serial.begin(115200); }
+      void loop() { Serial.println(analogRead(A0)); delay(20); }
+    `);
+    if (!('hex' in result)) throw new Error(result.error);
+    const circuit: Circuit = {
+      parts: [
+        { id: 'u', type: 'arduino', x: 0, y: 0, program: 'custom', code: parseHex(result.hex) },
+        { id: 'p', type: 'pot', x: 0, y: 0, value: 300 },
+      ],
+      wires: [{ id: 'w', from: { part: 'p', pin: 0 }, to: { part: 'u', pin: 12 } }],
+    };
+    const sim = new Simulator(circuit, resolve);
+    const last = () => sim.serial('u').trim().split('\r\n').at(-1);
+    sim.advance(50);
+    expect(last()).toBe('300');
+    sim.setLevel('p', 1023);
+    sim.advance(50);
+    expect(last()).toBe('1023');
+  }, 120_000);
+
   it('reports the errors of a sketch', async () => {
     const result = await compile('void setup() { nope(); }\nvoid loop() {}');
     expect('error' in result && result.error).toContain('sketch.ino:1');

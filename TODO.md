@@ -28,7 +28,8 @@
 - [x] Simulated time and wave analyzer
 
 - [x] Arduino that runs precompiled programs, with `pinMode` on D2–D13
-- [ ] Analog inputs, pins 0 and 1
+- [x] Analog inputs A0–A5 and a potentiometer
+- [ ] Analog outputs (PWM shown as brightness), A0–A5 as digital outputs, pins 0 and 1
 - [x] Code editor and serial monitor
 - [x] Send text to the serial port
 - [ ] Syntax highlighting

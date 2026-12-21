@@ -1,4 +1,6 @@
 import {
+  adcConfig,
+  AVRADC,
   AVRIOPort,
   AVRTimer,
   AVRUSART,
@@ -23,6 +25,8 @@ const CYCLES_PER_MS = 16_000;
  */
 export const ARDUINO_INPUTS = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
 export const ARDUINO_OUTPUTS = [8, 9, 10, 11, 12, 13, 2, 3, 4, 5, 6, 7];
+/** A0 to A5 only listen; they are listed after the digital inputs of the part. */
+export const ARDUINO_ANALOG = [0, 1, 2, 3, 4, 5];
 
 /** An emulated Arduino Uno (ATmega328P at 16 MHz). */
 export class Arduino {
@@ -30,6 +34,8 @@ export class Arduino {
   private portB: AVRIOPort;
   private portD: AVRIOPort;
   private usart: AVRUSART;
+  private portC: AVRIOPort;
+  private adc: AVRADC;
   /** Characters typed into the serial monitor that the board has not received yet. */
   private incoming: number[] = [];
   /** Called when an output pin changes, with the time it happened. */
@@ -47,7 +53,8 @@ export class Arduino {
     this.cpu = new CPU(flash);
     this.portB = new AVRIOPort(this.cpu, portBConfig);
     this.portD = new AVRIOPort(this.cpu, portDConfig);
-    new AVRIOPort(this.cpu, portCConfig);
+    this.portC = new AVRIOPort(this.cpu, portCConfig);
+    this.adc = new AVRADC(this.cpu, adcConfig);
     // Arduino's delay() and serial functions need these to make progress.
     for (const config of [timer0Config, timer1Config, timer2Config]) new AVRTimer(this.cpu, config);
     this.usart = new AVRUSART(this.cpu, usart0Config, CYCLES_PER_MS * 1000);
@@ -76,6 +83,13 @@ export class Arduino {
       avrInstruction(this.cpu);
       this.cpu.tick();
     }
+  }
+
+  /** Puts a level from 0 to 1023 (0 to 5 V) on an analog pin. */
+  setAnalog(pin: number, level: number): void {
+    // The middle of the step, so that analogRead returns exactly `level`.
+    this.adc.channelValues[pin] = ((level + 0.5) / 1024) * 5;
+    this.portC.setPin(pin, level >= 512);
   }
 
   private port(pin: number): [AVRIOPort, number] {
