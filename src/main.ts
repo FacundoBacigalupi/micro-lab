@@ -561,6 +561,7 @@ function record(): void {
 function renderAnalyzer(): void {
   const channels = probes();
   $('#analyzer').hidden = !channels.length;
+  $('#split-analyzer').hidden = !channels.length;
   if (!channels.length) return;
   record();
   const chart = $<SVGSVGElement>('#waves');
@@ -611,6 +612,7 @@ function renderCodePanel(): void {
   const part = codingPart();
   const panel = $('#code-panel');
   panel.hidden = !part;
+  $('#split-code').hidden = !part;
   if (!part) {
     coding = null;
     return;
@@ -996,6 +998,53 @@ function quickSearch(at: Point | null = pointerAt, from?: PinEnd): void {
       ].map(([key, run]) => ({ label: t(key as Key).replace(/^[▶⏸] /, ''), group: t('groupAction'), run: run as () => void }));
   openQuick(from || !recents.length ? [...everything, ...actions] : [...recents, ...everything, ...actions], t('search'), t('noMatch'));
 }
+
+/** Makes a splitter drag the CSS variable `name` on the root; the size is remembered. */
+function makeSplitter(id: string, name: string, options: { target: string; vertical?: boolean; grow: 1 | -1; min: number; max: number }): void {
+  const bar = $(id);
+  const key = `micro-lab.size${name}`;
+  const saved = Number(localStorage.getItem(key));
+  const root = document.documentElement.style;
+  if (saved) root.setProperty(name, `${saved}px`);
+  const size = () => parseFloat(getComputedStyle(document.documentElement).getPropertyValue(name)) || 0;
+  let lastDown = 0;
+  // Pressing twice quickly goes back to the default size.
+  const reset = () => {
+    root.removeProperty(name);
+    localStorage.removeItem(key);
+    render();
+  };
+  bar.addEventListener('pointerdown', (event) => {
+    event.preventDefault();
+    if (performance.now() - lastDown < 350) {
+      lastDown = 0;
+      return reset();
+    }
+    lastDown = performance.now();
+    const start = options.vertical ? event.clientY : event.clientX;
+    const box = $(options.target).getBoundingClientRect();
+    const origin = options.vertical ? box.height : box.width;
+    bar.classList.add('dragging');
+    document.body.classList.add('resizing', ...(options.vertical ? ['row'] : []));
+    const move = (e: PointerEvent) => {
+      const delta = ((options.vertical ? e.clientY : e.clientX) - start) * options.grow;
+      root.setProperty(name, `${Math.round(Math.min(options.max, Math.max(options.min, origin + delta)))}px`);
+      render();
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      bar.classList.remove('dragging');
+      document.body.classList.remove('resizing', 'row');
+      localStorage.setItem(key, String(size()));
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  });
+}
+makeSplitter('#split-side', '--side-width', { target: '#palette', grow: 1, min: 160, max: 600 });
+makeSplitter('#split-code', '--code-width', { target: '#code-panel', grow: -1, min: 260, max: 1200 });
+makeSplitter('#split-analyzer', '--analyzer-height', { target: '#analyzer', vertical: true, grow: -1, min: 80, max: 600 });
 
 const NAMEABLE = ['switch', 'button', 'led', 'clock', 'probe', 'pot'];
 

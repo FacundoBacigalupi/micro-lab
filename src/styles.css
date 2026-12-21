@@ -91,7 +91,8 @@ button:not(:disabled):hover { border-color: var(--accent); }
 main { flex: 1; display: flex; min-height: 0; }
 
 aside {
-  width: 240px;
+  width: var(--side-width, 240px);
+  flex: none;
   overflow-y: auto;
   padding: 0 12px 12px;
   background: var(--panel);
@@ -178,7 +179,7 @@ section { flex: 1; position: relative; display: flex; flex-direction: column; mi
 .menu .submenu { display: none; position: absolute; top: -4px; left: 100%; }
 
 /* Code editor */
-#code-panel { width: 400px; display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-left: 1px solid var(--line); }
+#code-panel { width: var(--code-width, 400px); flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-left: 1px solid var(--line); }
 #code-panel .bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; font-size: 12px; }
 #code-panel .bar strong { margin-right: auto; }
 #source, #code-panel pre { margin: 0; font: 12px/1.5 ui-monospace, Consolas, monospace; }
@@ -247,7 +248,13 @@ svg text.value { fill: var(--muted); font-size: 11px; }
 .selection { fill: color-mix(in srgb, var(--accent) 12%, transparent); stroke: var(--accent); stroke-dasharray: 4 3; }
 
 /* Wave analyzer */
-#analyzer { max-height: 45%; overflow-y: auto; background: var(--panel); border-top: 1px solid var(--line); }
+.splitter { position: relative; flex: none; width: 5px; margin: 0 -2px; z-index: 5; cursor: col-resize; background: transparent; transition: background 0.1s; }
+.splitter.horizontal { width: auto; height: 5px; margin: -2px 0; cursor: row-resize; }
+.splitter:hover, .splitter.dragging { background: var(--accent); }
+body.resizing { cursor: col-resize; }
+body.resizing.row { cursor: row-resize; }
+body.resizing * { pointer-events: none; }
+#analyzer { height: var(--analyzer-height, auto); max-height: 70%; min-height: 0; overflow-y: auto; background: var(--panel); border-top: 1px solid var(--line); }
 #analyzer .bar { display: flex; align-items: center; gap: 8px; padding: 4px 10px; font-size: 12px; }
 #waves { display: block; width: 100%; }
 #waves text.channel { text-anchor: start; }
