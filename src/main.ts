@@ -351,7 +351,8 @@ function saveDraft(): void {
 
 /** Puts the current board away, keeping its memory, view and undo history. */
 function stash(): void {
-  tabs[active] = { doc, sim, view, history, analyzer, coding, codeTab, codeFull };
+  // The tab object stays the same, so that references to it (a tab about to be shown) keep working.
+  Object.assign(tabs[active], { doc, sim, view, history, analyzer, coding, codeTab, codeFull });
 }
 
 function show(index: number): void {
