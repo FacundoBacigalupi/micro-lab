@@ -1,0 +1,44 @@
+/**
+ * A microcontroller is a part with pins that runs a program. The simulator, the drawing and the
+ * palette only know this description, so a new chip is a new model and an emulator that follows `Mcu`.
+ */
+
+/** What a running emulator offers to the simulator. */
+export interface Mcu {
+  /** Simulated time, in milliseconds. */
+  readonly time: number;
+  /** What the program has written to its serial port, the latest part of it. */
+  readonly serial: string;
+  /** Called when an output pin changes, with the time it happened. */
+  onChange: (time: number) => void;
+  run(until: number): void;
+  send(text: string): void;
+  /** Puts a level from 0 to 1023 (0 to 5 V) on an analog pin. */
+  setAnalog(pin: number, level: number): void;
+  /** Connects what the circuit puts on a pin (`null` if nothing is wired) and returns the level it ends up at. */
+  drive(pin: number, external: number | null): number;
+  /** The level the program drives on an analog pin once it is an output; `null` while it is an input. */
+  analogOutput(pin: number): number | null;
+}
+
+export interface McuModel {
+  /** The type of the part in a circuit. */
+  type: string;
+  title: string;
+  /**
+   * Digital pins wired to the circuit. Each is both an input and an output of the part, listed in two
+   * orders so that wires saved when directions were fixed stay in place.
+   */
+  inputs: number[];
+  outputs: number[];
+  /** Analog pins: listed after the digital ones, as inputs and, in the same order, as outputs. */
+  analog: number[];
+  /** Rows the drawing needs, and where each pin goes: the right side or the left, and which row. */
+  rows: number;
+  place(pin: number, analog: boolean): { right: boolean; row: number };
+  /** Name of a pin on the part. */
+  pinName(pin: number, analog: boolean): string;
+  /** Board identifier that `arduino-cli` compiles for. */
+  fqbn: string;
+  create(program: number[], start: number): Mcu;
+}

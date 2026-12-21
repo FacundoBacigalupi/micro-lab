@@ -15,6 +15,7 @@ import {
   timer2Config,
   usart0Config,
 } from 'avr8js';
+import type { Mcu, McuModel } from './mcu';
 
 const CYCLES_PER_MS = 16_000;
 
@@ -28,8 +29,22 @@ export const ARDUINO_OUTPUTS = [8, 9, 10, 11, 12, 13, 2, 3, 4, 5, 6, 7];
 /** A0 to A5 are listed after the digital pins, as inputs and, in the same order, as outputs. */
 export const ARDUINO_ANALOG = [0, 1, 2, 3, 4, 5];
 
+/** The Arduino Uno: pins 2 to 13 on the sides, A0 to A5 on the left, listed after the digital pins. */
+export const UNO: McuModel = {
+  type: 'arduino',
+  title: 'Arduino Uno',
+  inputs: ARDUINO_INPUTS,
+  outputs: ARDUINO_OUTPUTS,
+  analog: ARDUINO_ANALOG,
+  rows: 12,
+  place: (pin, analog) => (analog ? { right: false, row: 6 + pin } : { right: pin >= 8, row: (pin - 2) % 6 }),
+  pinName: (pin, analog) => `${analog ? 'A' : 'D'}${pin}`,
+  fqbn: 'arduino:avr:uno',
+  create: (program, start) => new Arduino(program, start),
+};
+
 /** An emulated Arduino Uno (ATmega328P at 16 MHz). */
-export class Arduino {
+export class Arduino implements Mcu {
   private cpu: CPU;
   private portB: AVRIOPort;
   private portD: AVRIOPort;

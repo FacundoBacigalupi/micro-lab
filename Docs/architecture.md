@@ -8,7 +8,9 @@
 | `src/engine/examples.ts` | Built-in library and its layout |
 | `server/compile.ts` | `/api/compile` on the dev server, calling `arduino-cli` |
 | `src/ui/code.ts` | Default sketch and the compile request |
-| `src/engine/arduino.ts` | The emulated board, on top of avr8js |
+| `src/engine/mcu.ts` | What a microcontroller is: the `Mcu` an emulator offers and the `McuModel` that describes its pins, drawing and compiler target |
+| `src/engine/models.ts` | The list of known models (`MODELS`) and `modelOf(type)` |
+| `src/engine/arduino.ts` | The Arduino Uno model and its emulator, on top of avr8js |
 | `src/engine/programs.ts` | Built-in programs and the HEX reader |
 | `src/engine/matrix.ts`, `lcd.ts`, `servo.ts` | Devices that only listen to their pins |
 | `sketches/`, `src/engine/sketches.json` | Sketches of the examples and their compiled form |
@@ -37,7 +39,7 @@ When the circuit is edited, a new simulator takes the signal values of the previ
 
 ## Arduino
 
-An `arduino` part keeps an emulator across circuit rebuilds while its program stays the same. `advance` runs the boards in slices of 1 ms; when an output pin changes, the circuit is propagated at that instant and the inputs of every board are updated. Each board pin is listed both as an input and as an output of the part; gates and pins are settled together until nothing changes.
+A microcontroller part (today `arduino`, the Uno) keeps an emulator across circuit rebuilds while its program stays the same. `advance` runs the boards in slices of 1 ms; when an output pin changes, the circuit is propagated at that instant and the inputs of every board are updated. Each board pin is listed both as an input and as an output of the part; gates and pins are settled together until nothing changes.
 
 ## Chips
 
@@ -50,3 +52,7 @@ A* over a 10 px grid. Parts are obstacles, turns and crossings cost extra, wires
 ## Storage
 
 `localStorage`: `micro-lab.library` (own chips), `micro-lab.draft` (the board), `micro-lab.language` and `micro-lab.theme`. Exported files are `{ "format": "logic-lab", "version": 1, "chips": [...] }`.
+
+### Adding a microcontroller
+
+The simulator, the drawing and the palette only use `McuModel` (`src/engine/mcu.ts`): the digital and analog pins, where each is drawn, their names, the `arduino-cli` board and `create`, which builds an emulator that follows `Mcu` (`run`, `drive`, `setAnalog`, `analogOutput`, `send`, `serial`, `onChange`). A new chip is a model plus its emulator, added to `MODELS` in `models.ts`, with its type added to `BuiltinType`. Wires are connected by pin index, so keep each model's pin lists stable once circuits exist.

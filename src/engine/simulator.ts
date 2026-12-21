@@ -1,4 +1,5 @@
-import { Arduino, ARDUINO_ANALOG, ARDUINO_INPUTS, ARDUINO_OUTPUTS } from './arduino';
+import type { Mcu, McuModel } from './mcu';
+import { modelOf } from './models';
 import { Lcd } from './lcd';
 import { Matrix } from './matrix';
 import { Servo } from './servo';
@@ -41,7 +42,8 @@ const DEVICES = { matrix: Matrix, servo: Servo, lcd: Lcd };
 interface Board {
   key: string;
   path: string;
-  arduino: Arduino;
+  model: McuModel;
+  arduino: Mcu;
   inputs: number[];
   outputs: number[];
   analog: number[];
@@ -184,7 +186,7 @@ export class Simulator {
         this.build(chip.circuit, resolve, `${path}/`, pending, new Set(stack).add(id));
       } else if (part.type === 'matrix' || part.type === 'servo' || part.type === 'lcd') {
         this.pendingDevices.push({ path, type: part.type, pins: pins.inputs.length });
-      } else if (part.type === 'arduino') {
+      } else if (modelOf(part.type)) {
         this.pendingBoards.push({ path, part });
         pins.outputs.forEach((_, i) => this.signal(`${path}:o${i}`));
       } else if (isGate(part.type)) {
@@ -196,19 +198,21 @@ export class Simulator {
     }
   }
 
-  /** Creates the emulator of an Arduino part, or keeps the running one. */
+  /** Creates the emulator of a microcontroller part, or keeps the running one. */
   private boot(path: string, part: Part, previous?: Simulator): void {
     const program = part.program === 'custom' ? (part.code ?? []) : PROGRAMS[(part.program ?? 'blink') as ProgramName];
     const key = `${path} ${program.join()}`;
-    const arduino = previous?.boards.find((b) => b.key === key)?.arduino ?? new Arduino(program, this.time);
+    const model = modelOf(part.type)!;
+    const arduino = previous?.boards.find((b) => b.key === key)?.arduino ?? model.create(program, this.time);
     const board: Board = {
       key,
       path,
+      model,
       arduino,
-      inputs: ARDUINO_INPUTS.map((_, i) => this.pins.get(`${path}:i${i}`) ?? 0),
-      outputs: ARDUINO_OUTPUTS.map((_, i) => this.pins.get(`${path}:o${i}`)!),
-      analog: ARDUINO_ANALOG.map((i) => this.pins.get(`${path}:i${ARDUINO_INPUTS.length + i}`) ?? 0),
-      analogOut: ARDUINO_ANALOG.map((i) => this.pins.get(`${path}:o${ARDUINO_OUTPUTS.length + i}`)!),
+      inputs: model.inputs.map((_, i) => this.pins.get(`${path}:i${i}`) ?? 0),
+      outputs: model.outputs.map((_, i) => this.pins.get(`${path}:o${i}`)!),
+      analog: model.analog.map((_, i) => this.pins.get(`${path}:i${model.inputs.length + i}`) ?? 0),
+      analogOut: model.analog.map((_, i) => this.pins.get(`${path}:o${model.outputs.length + i}`)!),
     };
     this.boards.push(board);
     arduino.onChange = (time) => {
@@ -336,10 +340,10 @@ export class Simulator {
       this.settleGates();
       let changed = false;
       for (const board of this.boards) {
-        ARDUINO_INPUTS.forEach((pin, i) => {
+        board.model.inputs.forEach((pin, i) => {
           const wired = board.inputs[i];
           const level = board.arduino.drive(pin, wired ? this.values[wired] : null);
-          const output = board.outputs[ARDUINO_OUTPUTS.indexOf(pin)];
+          const output = board.outputs[board.model.outputs.indexOf(pin)];
           if (this.values[output] !== level) {
             this.set(output, level);
             changed = true;
@@ -347,15 +351,15 @@ export class Simulator {
         });
       }
       for (const board of this.boards) {
-        // A0 to A5 act as digital pins too: once a program makes one an output, the wire follows it.
-        board.analogOut.forEach((output, pin) => {
-          const level = board.arduino.analogOutput(pin) ?? (board.analog[pin] && this.values[board.analog[pin]] > 0.5 ? 1 : 0);
+        // Analog pins act as digital pins too: once a program makes one an output, the wire follows it.
+        board.analogOut.forEach((output, index) => {
+          const level = board.arduino.analogOutput(board.model.analog[index]) ?? (board.analog[index] && this.values[board.analog[index]] > 0.5 ? 1 : 0);
           if (this.values[output] !== level) {
             this.set(output, level);
             changed = true;
           }
         });
-        board.analog.forEach((signal, pin) => board.arduino.setAnalog(pin, this.levels.get(signal) ?? this.values[signal] * 1023));
+        board.analog.forEach((signal, index) => board.arduino.setAnalog(board.model.analog[index], this.levels.get(signal) ?? this.values[signal] * 1023));
       }
       if (!changed) {
         this.stepDevices();

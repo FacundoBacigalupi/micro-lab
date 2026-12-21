@@ -39,7 +39,8 @@
 ## Extensions
 
 - [x] Registry of extensions that choose what the panels offer (`src/ui/extensions.ts`)
-- [ ] Other microcontrollers (Pico, ESP32, ATtiny85): each would bring its own part, emulator and examples
+- [x] A microcontroller interface (`McuModel`, `Mcu`) with the Uno as its first model
+- [ ] Other microcontrollers (ATtiny85 first, then Pico, then ESP32): each brings its model, an emulator and examples
 - [x] Extensions made of circuits, loaded from a file or exported from your own (`Docs/extensions.md`)
 - [ ] Extensions that add parts, which needs code: decide how to run it safely, and ask before installing a toolchain
 

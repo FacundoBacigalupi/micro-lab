@@ -1,5 +1,5 @@
 import { Analyzer, duty } from './engine/analyzer';
-import { ARDUINO_INPUTS, ARDUINO_OUTPUTS } from './engine/arduino';
+import { modelOf } from './engine/models';
 import { EXAMPLES } from './engine/examples';
 import { chipId, chipPorts, chipUses, isGate, pinsOf } from './engine/parts';
 import { parseHex } from './engine/programs';
@@ -332,9 +332,10 @@ function connect(a: PinEnd, b: PinEnd): void {
   const forward = a.side === 'o' || b.side === 'i' || (a.side === 'io' && b.side === 'io');
   const [from, input] = forward ? [a, b] : [b, a];
   // A board pin has a different index as an output than as an input.
+  const mcu = from.side === 'io' ? modelOf(findPart(from.part)?.type ?? '') : undefined;
   const out =
-    from.side === 'io'
-      ? { part: from.part, pin: from.pin < ARDUINO_INPUTS.length ? ARDUINO_OUTPUTS.indexOf(ARDUINO_INPUTS[from.pin]) : from.pin - ARDUINO_INPUTS.length + ARDUINO_OUTPUTS.length }
+    from.side === 'io' && mcu
+      ? { part: from.part, pin: from.pin < mcu.inputs.length ? mcu.outputs.indexOf(mcu.inputs[from.pin]) : from.pin - mcu.inputs.length + mcu.outputs.length }
       : from;
   remember();
   // An input takes a single wire: the new one replaces the old one.
@@ -829,7 +830,7 @@ function renderInspector(): void {
 /** The selected part, if it is an Arduino. */
 function selectedBoard(): Part | undefined {
   const only = selected.size === 1 ? findPart([...selected][0]) : undefined;
-  return only?.type === 'arduino' ? only : undefined;
+  return only && modelOf(only.type) ? only : undefined;
 }
 
 function renderBoardOptions(): void {
@@ -841,7 +842,7 @@ function renderBoardOptions(): void {
   for (const selector of ['#program-label', '#load-hex']) $(selector).hidden = readOnly();
 }
 
-const codingPart = () => shownCircuit().parts.find((p) => p.id === coding && p.type === 'arduino');
+const codingPart = () => shownCircuit().parts.find((p) => p.id === coding && modelOf(p.type) !== undefined);
 
 function renderCodePanel(): void {
   const part = codingPart();
@@ -1412,7 +1413,7 @@ function boardMenu(x: number, y: number, hit?: string): void {
       fit();
       render();
     } });
-    if (part.type === 'arduino') {
+    if (modelOf(part.type)) {
       items.push(
         { label: t('editCode'), run: () => { coding = part.id; codeTab = codeFull = false; render(); fit(); render(); } },
         { label: t('editCodeTab'), run: () => editCodeInTab(part.id) },

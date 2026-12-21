@@ -1,4 +1,4 @@
-import { ARDUINO_ANALOG, ARDUINO_INPUTS, ARDUINO_OUTPUTS } from './arduino';
+import { modelOf } from './models';
 import type { ChipDef, ChipResolver, GateType, Part } from './types';
 
 export interface Pins {
@@ -43,6 +43,11 @@ export function chipPorts(chip: ChipDef): { inputs: Part[]; outputs: Part[] } {
 }
 
 export function pinsOf(part: Part, resolve: ChipResolver): Pins {
+  const mcu = modelOf(part.type);
+  if (mcu) {
+    const names = [...mcu.analog.map((n) => mcu.pinName(n, true))];
+    return { inputs: [...mcu.inputs.map((n) => mcu.pinName(n, false)), ...names], outputs: [...mcu.outputs.map((n) => mcu.pinName(n, false)), ...names] };
+  }
   const id = chipId(part.type);
   if (id !== undefined) {
     const chip = resolve(id);
@@ -61,8 +66,6 @@ export function pinsOf(part: Part, resolve: ChipResolver): Pins {
     case 'clock':
     case 'pot':
       return { inputs: [], outputs: [''] };
-    case 'arduino':
-      return { inputs: [...ARDUINO_INPUTS.map((n) => `D${n}`), ...ARDUINO_ANALOG.map((n) => `A${n}`)], outputs: [...ARDUINO_OUTPUTS.map((n) => `D${n}`), ...ARDUINO_ANALOG.map((n) => `A${n}`)] };
     case 'led':
     case 'probe':
       return { inputs: [''], outputs: [] };

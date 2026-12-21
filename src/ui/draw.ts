@@ -1,4 +1,4 @@
-import { ARDUINO_ANALOG, ARDUINO_INPUTS, ARDUINO_OUTPUTS } from '../engine/arduino';
+import { modelOf } from '../engine/models';
 import { chipId, isGate, pinsOf } from '../engine/parts';
 import type { BuiltinType, GateType, Part } from '../engine/types';
 import { t } from './i18n';
@@ -14,20 +14,25 @@ export interface Point {
 export const BUILTINS: BuiltinType[] = ['switch', 'button', 'clock', 'led', 'hex', 'probe', 'arduino', 'pot', 'matrix', 'servo', 'lcd', 'note', 'high', 'low', 'seg7', 'not', 'and', 'or', 'nand', 'nor', 'xor', 'xnor'];
 
 /** Gates are called the same in every language. */
-export const partName = (type: BuiltinType) => (type === 'arduino' ? 'Arduino Uno' : isGate(type) ? type.toUpperCase() : t(type));
+export function partName(type: BuiltinType): string {
+  const mcu = modelOf(type);
+  if (mcu) return mcu.title;
+  return isGate(type) ? type.toUpperCase() : t(type as Parameters<typeof t>[0]);
+}
 
 export const escapeHtml = (text: string) =>
   text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 /** Parts drawn as a box with named pins. */
-const isBox = (part: Part) => part.type === 'arduino' || chipId(part.type) !== undefined;
+const isBox = (part: Part) => modelOf(part.type) !== undefined || chipId(part.type) !== undefined;
 
-const boxTitle = (part: Part) => (part.type === 'arduino' ? 'Arduino Uno' : chipName(chipId(part.type)!));
+const boxTitle = (part: Part) => modelOf(part.type)?.title ?? chipName(chipId(part.type)!);
 
 export function size(part: Part): { w: number; h: number } {
   const pins = pinsOf(part, resolve);
-  // Twelve pins on the left (D2 to D7, A0 to A5) and six on the right.
-  if (part.type === 'arduino') return { w: 140, h: 12 * GRID + 40 };
+  // The Uno has twelve rows: D2 to D7 and A0 to A5 on the left, D8 to D13 on the right.
+  const mcu = modelOf(part.type);
+  if (mcu) return { w: 140, h: mcu.rows * GRID + 40 };
   if (isBox(part)) {
     const longest = (names: string[]) => Math.max(0, ...names.map((n) => n.length));
     const text = Math.max((boxTitle(part)?.length ?? 1) * 7, (longest(pins.inputs) + longest(pins.outputs)) * 7 + 20);
@@ -49,12 +54,14 @@ export function pinPosition(part: Part, side: 'i' | 'o', index: number): Point {
   const pins = pinsOf(part, resolve);
   const count = side === 'i' ? pins.inputs.length : pins.outputs.length;
   const x = side === 'i' ? 0 : w;
-  if (part.type === 'arduino') {
-    const analog = index - ARDUINO_INPUTS.length;
-    if (side === 'i' && analog >= 0) return { x: 0, y: 40 + (6 + analog) * GRID };
-    if (side === 'o' && index >= ARDUINO_OUTPUTS.length) return { x: 0, y: 40 + (6 + index - ARDUINO_OUTPUTS.length) * GRID };
-    const pin = (side === 'i' ? ARDUINO_INPUTS : ARDUINO_OUTPUTS)[index];
-    return { x: pin < 8 ? 0 : w, y: 40 + ((pin - 2) % 6) * GRID };
+  const mcu = modelOf(part.type);
+  if (mcu) {
+    // An analog pin has the same index as an input and as an output, counted after the digital ones.
+    const digital = side === 'i' ? mcu.inputs : mcu.outputs;
+    const analog = index >= digital.length;
+    const pin = analog ? mcu.analog[index - digital.length] : digital[index];
+    const spot = mcu.place(pin, analog);
+    return { x: spot.right ? w : 0, y: 40 + spot.row * GRID };
   }
   if (isBox(part)) return { x, y: 40 + index * GRID };
   if (part.type === 'hex' || part.type === 'seg7') return { x, y: 20 + index * GRID };
@@ -102,22 +109,19 @@ export function drawPart(part: Part, level: (side: 'i' | 'o', index: number) => 
   const pins = pinsOf(part, resolve);
   let svg = '';
 
-  if (part.type === 'arduino') {
+  const mcu = modelOf(part.type);
+  if (mcu) {
     // Every pin goes both ways, so it is drawn once.
-    svg += `<rect class="body chip arduino" width="${w}" height="${h}" rx="6"/><text class="title" x="${w / 2}" y="17">Arduino Uno</text>`;
-    ARDUINO_INPUTS.forEach((pin, i) => {
-      const p = pinPosition(part, 'i', i);
-      const high = level('o', ARDUINO_OUTPUTS.indexOf(pin));
-      svg += `<text class="pin-name ${p.x ? 'end' : ''}" x="${p.x ? w - 9 : 9}" y="${p.y + 4}">D${pin}</text>`;
-      svg += `<circle class="pin ${high ? 'high' : ''}" cx="${p.x}" cy="${p.y}" r="5" data-side="io" data-pin="${i}"/>`;
-    });
-    ARDUINO_ANALOG.forEach((pin) => {
-      const index = ARDUINO_INPUTS.length + pin;
+    svg += `<rect class="body chip arduino" width="${w}" height="${h}" rx="6"/><text class="title" x="${w / 2}" y="17">${mcu.title}</text>`;
+    const pin = (index: number, analog: boolean) => {
       const p = pinPosition(part, 'i', index);
-      svg += `<text class="pin-name" x="9" y="${p.y + 4}">A${pin}</text>`;
-      const high = level('i', index) || level('o', ARDUINO_OUTPUTS.length + pin);
-      svg += `<circle class="pin ${high ? 'high' : ''}" cx="0" cy="${p.y}" r="5" data-side="io" data-pin="${index}"/>`;
-    });
+      const number = analog ? mcu.analog[index - mcu.inputs.length] : mcu.inputs[index];
+      const high = analog ? level('i', index) || level('o', index - mcu.inputs.length + mcu.outputs.length) : level('o', mcu.outputs.indexOf(number));
+      svg += `<text class="pin-name ${p.x ? 'end' : ''}" x="${p.x ? w - 9 : 9}" y="${p.y + 4}">${mcu.pinName(number, analog)}</text>`;
+      svg += `<circle class="pin ${high ? 'high' : ''}" cx="${p.x}" cy="${p.y}" r="5" data-side="io" data-pin="${index}"/>`;
+    };
+    mcu.inputs.forEach((_, i) => pin(i, false));
+    mcu.analog.forEach((_, i) => pin(mcu.inputs.length + i, true));
     return svg;
   } else if (isBox(part)) {
     svg += `<rect class="body chip" width="${w}" height="${h}" rx="6"/>`;
