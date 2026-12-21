@@ -4,7 +4,7 @@ The interface is in Spanish or English, following the browser; the «English» /
 
 ## Lists
 
-Click a title on the left panel to fold or unfold its list; it is remembered. The first lists after «My circuits» hold what Micro Lab adds to Logic Lab.
+Click a title on the left panel to fold or unfold its list; it is remembered. The panel has «My circuits», «Parts» and «Examples», each split into smaller lists. In «My circuits», «+» makes a folder; drag a circuit onto a folder to file it, or onto the heading to take it out.
 
 ## Tabs
 

@@ -50,8 +50,44 @@ function persist(): void {
 export function saveChip(chip: ChipDef): void {
   const copy = structuredClone(chip);
   const index = library.findIndex((c) => c.id === chip.id);
-  if (index >= 0) library[index] = copy;
+  // Saving a chip again leaves it in its folder.
+  if (index >= 0) library[index] = { folder: library[index].folder, ...copy };
   else library.push(copy);
+  persist();
+}
+
+const FOLDERS_KEY = 'micro-lab.folders';
+const created = read<string[]>(FOLDERS_KEY, []);
+
+/** Folders of the library, the empty ones included. */
+export const folders = (): string[] =>
+  [...new Set([...created, ...library.flatMap((c) => c.folder ?? [])])].sort((a, b) => a.localeCompare(b));
+
+function persistFolders(): void {
+  localStorage.setItem(FOLDERS_KEY, JSON.stringify(created));
+}
+
+export function addFolder(name: string): void {
+  if (!folders().includes(name)) created.push(name);
+  persistFolders();
+}
+
+/** Renames a folder, or removes it when `to` is undefined; its chips are kept. */
+export function changeFolder(from: string, to?: string): void {
+  if (to) addFolder(to);
+  const index = created.indexOf(from);
+  if (index >= 0 && from !== to) created.splice(index, 1);
+  persistFolders();
+  for (const chip of library) if (chip.folder === from) chip.folder = to;
+  persist();
+}
+
+export function moveChip(id: string, folder?: string): void {
+  const chip = library.find((c) => c.id === id);
+  if (!chip) return;
+  // The folder left behind stays, even if it is now empty.
+  if (chip.folder) addFolder(chip.folder);
+  chip.folder = folder;
   persist();
 }
 

@@ -43,3 +43,14 @@
 - [x] Compile sketches with a local `arduino-cli`
 - [ ] A hosted compiler, to publish the site
 - [ ] Code editor, serial monitor and more simulated components
+
+## Editor comfort
+
+- [ ] Right-click menu on the board, on a part, on a wire, on a tab and on the side panel (a right drag still pans)
+- [ ] Quick search to add a part by typing its name
+- [ ] Recently used parts and circuits, plus pinned favourites
+- [ ] Drop a wire on empty board to add the part it should connect to
+- [ ] Insert a gate in the middle of a wire
+- [ ] Select several parts and move, copy, paste, align or turn them into a chip
+- [ ] Redo, and a list of keyboard shortcuts
+- [ ] Rename parts and add text notes on the board

@@ -1,6 +1,5 @@
 import { Analyzer, duty } from './engine/analyzer';
 import { ARDUINO_INPUTS, ARDUINO_OUTPUTS } from './engine/arduino';
-import { EXAMPLES } from './engine/examples';
 import { chipId, chipUses, isGate, pinsOf } from './engine/parts';
 import { parseHex } from './engine/programs';
 import { Simulator } from './engine/simulator';
@@ -584,24 +583,48 @@ function renderPalette(): void {
       `<button class="small" data-open="${escapeHtml(id)}" title="${t('openTitle')}">${t('open')}</button>` +
         (own ? `<button class="small" data-delete="${escapeHtml(id)}" title="${t('delete')}">✕</button>` : ''),
     );
-  const group = (id: string, title: string, items: string) =>
-    `<details data-group="${id}" ${closedGroups.has(id) ? '' : 'open'}><summary>${title}</summary><ul>${items}</ul></details>`;
-  const builtins = (types: BuiltinType[]) => types.map((type) => item(type, partName(type))).join('');
-  const examples = (list: typeof EXAMPLES) => list.map((c) => chipItem(c.id, store.chipName(c.id)!, false)).join('');
-  // What Micro Lab adds to Logic Lab goes first.
-  const isNew = (id: string) => ['ex-waves', 'ex-blink', 'ex-binary', 'ex-echo', 'ex-knob', 'ex-serial', 'ex-matrix', 'ex-fade', 'ex-servo', 'ex-lcd'].includes(id);
-  const mine = group(
-    'mine',
-    t('mine'),
-    store.library.map((c) => chipItem(c.id, c.name, true)).join('') || `<li class="hint">${t('none')}</li>`,
-  );
+  const group = (id: string, title: string, items: string, level = 'top', tools = '', extra = '') =>
+    `<details data-group="${escapeHtml(id)}" class="${level}" ${closedGroups.has(id) ? '' : 'open'} ${extra}><summary><span>${title}</span>${tools}</summary>${items}</details>`;
+  const list = (items: string) => `<ul>${items}</ul>`;
+  const builtins = (types: BuiltinType[]) => list(types.map((type) => item(type, partName(type))).join(''));
+  const examples = (ids: string[]) => list(ids.map((id) => chipItem(`ex-${id}`, store.chipName(`ex-${id}`)!, false)).join(''));
+  const own = (folder?: string) =>
+    list(store.library.filter((c) => c.folder === folder).map((c) => chipItem(c.id, c.name, true)).join(''));
+
+  const tool = (action: string, name: string, icon: string, title: string) =>
+    `<button class="tool" data-${action}="${escapeHtml(name)}" title="${title}">${icon}</button>`;
+  const folders = store
+    .folders()
+    .map((name) =>
+      group(
+        `folder:${name}`,
+        escapeHtml(name),
+        own(name),
+        'sub folder',
+        tool('rename', name, '✎', t('rename')) + tool('remove', name, '✕', t('delete')),
+        `data-folder="${escapeHtml(name)}"`,
+      ),
+    )
+    .join('');
+  const hint = store.library.length || store.folders().length ? '' : `<p class="hint">${t('none')}</p>`;
+
   $('#palette').innerHTML =
-    mine +
-    group('micro', t('micro'), builtins(['arduino', 'matrix', 'lcd', 'servo', 'pot', 'probe'])) +
-    group('micro-examples', t('microExamples'), examples(EXAMPLES.filter((c) => isNew(c.id)))) +
-    group('io', t('io'), builtins(BUILTINS.slice(0, 5))) +
-    group('gates', t('gates'), builtins(BUILTINS.filter(isGate))) +
-    group('examples', t('examples'), examples(EXAMPLES.filter((c) => !isNew(c.id))));
+    // Dropping a circuit on the heading takes it out of its folder.
+    group('mine', t('mine'), folders + own(undefined) + hint, 'top', tool('new-folder', '', '+', t('newFolder')), 'data-folder=""') +
+    group(
+      'parts',
+      t('parts'),
+      group('io', t('io'), builtins(BUILTINS.slice(0, 5)), 'sub') +
+        group('gates', t('gates'), builtins(BUILTINS.filter(isGate)), 'sub') +
+        group('micro', t('micro'), builtins(['arduino', 'matrix', 'lcd', 'servo', 'pot', 'probe']), 'sub'),
+    ) +
+    group(
+      'examples',
+      t('examples'),
+      group('ex-math', t('arithmetic'), examples(['half-adder', 'full-adder', 'adder-4', 'mux-4', 'alu-bit', 'alu-4']), 'sub') +
+        group('ex-memory', t('memory'), examples(['sr-latch', 'd-latch', 'd-flip-flop', 'register-4', 'counter-4', 'waves']), 'sub') +
+        group('ex-arduino', 'Arduino', examples(['blink', 'binary', 'echo', 'knob', 'serial', 'fade', 'servo', 'matrix', 'lcd']), 'sub'),
+    );
 }
 
 // ---------------------------------------------------------------- pointer
@@ -772,6 +795,21 @@ palette.addEventListener(
 palette.addEventListener('click', (event) => {
   const button = (event.target as HTMLElement).closest('button');
   if (!button) return;
+  const { newFolder, rename, remove } = button.dataset;
+  if (newFolder !== undefined || rename || remove) {
+    // A button in a heading must not fold the list.
+    event.preventDefault();
+    if (remove) {
+      if (confirm(t('confirmFolder', { name: remove }))) store.changeFolder(remove);
+    } else {
+      const name = prompt(t('folderName'), rename ?? '')?.trim();
+      if (!name) return;
+      if (rename) store.changeFolder(rename, name);
+      else store.addFolder(name);
+      closedGroups.delete('mine');
+    }
+    return renderPalette();
+  }
   const { type, open: toOpen, delete: toDelete } = button.dataset;
   if (toOpen) openChip(toOpen);
   else if (toDelete) removeChip(toDelete);
@@ -791,6 +829,22 @@ palette.addEventListener('dragstart', (event) => {
   const type = (event.target as HTMLElement).dataset.type;
   if (type) event.dataTransfer?.setData('text/plain', type);
 });
+/** The folder under the pointer, and the chip being dragged, when it is one of ours. */
+function folderDrop(event: DragEvent): HTMLElement | null {
+  return event.dataTransfer?.types.includes('text/plain') ? (event.target as HTMLElement).closest<HTMLElement>('[data-folder]') : null;
+}
+palette.addEventListener('dragover', (event) => {
+  if (folderDrop(event)) event.preventDefault();
+});
+palette.addEventListener('drop', (event) => {
+  const target = folderDrop(event);
+  const id = chipId((event.dataTransfer?.getData('text/plain') ?? '') as Part['type']);
+  if (!target || !id || !store.isOwn(id)) return;
+  event.preventDefault();
+  store.moveChip(id, target.dataset.folder || undefined);
+  renderPalette();
+});
+
 board.addEventListener('dragover', (event) => event.preventDefault());
 board.addEventListener('drop', (event) => {
   event.preventDefault();

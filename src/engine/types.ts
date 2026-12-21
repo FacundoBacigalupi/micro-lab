@@ -42,6 +42,8 @@ export interface ChipDef {
   id: string;
   name: string;
   circuit: Circuit;
+  /** Folder of the personal library it is filed in. */
+  folder?: string;
   /** Pin order by part id, when it must not depend on where the parts are. */
   ports?: { inputs: string[]; outputs: string[] };
 }
