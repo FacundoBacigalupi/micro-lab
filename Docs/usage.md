@@ -21,7 +21,7 @@ An extension is a pack of parts and examples: «Common logic gates», «Arduino 
 ## Building a circuit
 
 Drag parts from the left panel (or click them) and pull a wire from one pin to another. A wire goes from an output to an input, and an input takes a single wire: a new one replaces it. Unconnected inputs read 0.
-
+ Hovering a wire lights it up together with the other wires that leave the same output, so you can see where it goes without selecting it.
 | Action | How |
 |---|---|
 | Turn a switch on or off | Click |

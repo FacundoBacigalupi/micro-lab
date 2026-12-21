@@ -630,6 +630,18 @@ function wirePaths(circuit: Circuit): Map<string, Point[]> {
   return routed.paths;
 }
 
+/** Net under the pointer: all the wires that leave the same output pin light up together. */
+let hoverNet = '';
+
+function setHoverNet(net: string): void {
+  if (net === hoverNet) return;
+  hoverNet = net;
+  for (const g of board.querySelectorAll<SVGElement>('.wire')) g.classList.toggle('net', !!net && g.dataset.net === net);
+}
+
+board.addEventListener('pointerover', (e) => setHoverNet((e.target as Element).closest<SVGElement>('.wire')?.dataset.net ?? ''));
+board.addEventListener('pointerleave', () => setHoverNet(''));
+
 let drawnEdges = 0;
 
 /** Ten periods of Arduino's usual PWM. */
@@ -657,7 +669,8 @@ function render(): void {
   const wire = (w: Wire) => {
     const d = 'M' + paths.get(w.id)!.map((p) => `${p.x} ${p.y}`).join(' L');
     const high = sim.pin(pathOf(w.from.part), 'o', w.from.pin);
-    return `<g data-wire="${escapeHtml(w.id)}" class="wire ${high ? 'high' : ''} ${selected.has(w.id) ? 'selected' : ''}"><path class="grab" d="${d}"/><path class="line" d="${d}"/></g>`;
+    const net = `${w.from.part}:${w.from.pin}`;
+    return `<g data-wire="${escapeHtml(w.id)}" data-net="${escapeHtml(net)}" class="wire ${high ? 'high' : ''} ${net === hoverNet ? 'net' : ''} ${selected.has(w.id) ? 'selected' : ''}"><path class="grab" d="${d}"/><path class="line" d="${d}"/></g>`;
   };
   const part = (p: Part) =>
     `<g data-part="${escapeHtml(p.id)}" class="part ${selected.has(p.id) ? 'selected' : ''}" transform="translate(${p.x} ${p.y})">${drawPart(p, (side, i) => sim.pin(pathOf(p.id), side, i), extraOf(p))}</g>`;
