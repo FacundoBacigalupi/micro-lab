@@ -36,6 +36,10 @@ Place an «Arduino Uno»: pins D2 to D13 are inputs or outputs as the program sa
 
 An 8×8 matrix with a MAX7219: wire DIN, CS and CLK to any three pins and send it bytes with `shiftOut`, as in the «Arduino: matrix» example. Registers 1 to 8 are the rows and 12 turns it off and on; brightness is ignored.
 
+## Screen, servo and brightness
+
+The 16×2 screen is an HD44780 wired with four data lines, for the `LiquidCrystal` library (no custom characters or scrolling). The servo follows the pulses of the `Servo` library. Lights on the board show `analogWrite` as brightness. To compile sketches that use those libraries: `arduino-cli lib install Servo LiquidCrystal`.
+
 ## Wave analyzer
 
 Place «Probe» parts and connect them: the analyzer appears below the board with one channel per probe, ordered from top to bottom and named after it. The span can be 4, 10 or 30 seconds, and «Clear» empties it. Pausing stops simulated time, so nothing new is drawn until «Run» or «Step».

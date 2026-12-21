@@ -4,6 +4,18 @@ export interface Change {
   value: number;
 }
 
+/** Fraction of the last `window` milliseconds that a trace was high, as the eye sees PWM. */
+export function duty(trace: readonly Change[], now: number, window: number): number {
+  const start = now - window;
+  let high = 0;
+  for (let i = 0; i < trace.length; i++) {
+    const from = Math.max(start, trace[i].time);
+    const to = Math.min(now, trace[i + 1]?.time ?? now);
+    if (trace[i].value && to > from) high += to - from;
+  }
+  return high / Math.min(window, Math.max(now - (trace[0]?.time ?? now), 1e-9));
+}
+
 /** Records the history of the probed signals, like a logic analyzer. */
 export class Analyzer {
   private traces = new Map<string, Change[]>();

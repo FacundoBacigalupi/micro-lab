@@ -11,7 +11,7 @@ export interface Point {
   y: number;
 }
 
-export const BUILTINS: BuiltinType[] = ['switch', 'button', 'clock', 'led', 'hex', 'probe', 'arduino', 'pot', 'matrix', 'not', 'and', 'or', 'nand', 'nor', 'xor', 'xnor'];
+export const BUILTINS: BuiltinType[] = ['switch', 'button', 'clock', 'led', 'hex', 'probe', 'arduino', 'pot', 'matrix', 'servo', 'lcd', 'not', 'and', 'or', 'nand', 'nor', 'xor', 'xnor'];
 
 /** Gates are called the same in every language. */
 export const partName = (type: BuiltinType) => (type === 'arduino' ? 'Arduino Uno' : isGate(type) ? type.toUpperCase() : t(type));
@@ -35,6 +35,8 @@ export function size(part: Part): { w: number; h: number } {
   }
   if (part.type === 'hex') return { w: 60, h: 100 };
   if (part.type === 'matrix') return { w: 200, h: 160 };
+  if (part.type === 'servo') return { w: 100, h: 100 };
+  if (part.type === 'lcd') return { w: 300, h: 160 };
   if (isGate(part.type)) return { w: 60, h: 40 };
   return { w: 40, h: 40 };
 }
@@ -53,7 +55,7 @@ export function pinPosition(part: Part, side: 'i' | 'o', index: number): Point {
   }
   if (isBox(part)) return { x, y: 40 + index * GRID };
   if (part.type === 'hex') return { x, y: 20 + index * GRID };
-  if (part.type === 'matrix') return { x, y: 40 + index * GRID };
+  if (part.type === 'matrix' || part.type === 'servo' || part.type === 'lcd') return { x, y: 40 + index * GRID };
   return { x, y: count === 2 ? 10 + index * 20 : h / 2 };
 }
 
@@ -83,7 +85,16 @@ function gateShape(type: GateType): string {
 }
 
 /** Inner SVG of a part. `level` reads the live value of one of its pins. */
-export function drawPart(part: Part, level: (side: 'i' | 'o', index: number) => number, pixels: number[] = []): string {
+/** State that pins alone do not show. */
+export interface Extra {
+  pixels?: number[];
+  lines?: string[];
+  angle?: number;
+  /** 0 to 1, for a light driven with PWM. */
+  brightness?: number;
+}
+
+export function drawPart(part: Part, level: (side: 'i' | 'o', index: number) => number, extra: Extra = {}): string {
   const { w, h } = size(part);
   const pins = pinsOf(part, resolve);
   let svg = '';
@@ -128,7 +139,9 @@ export function drawPart(part: Part, level: (side: 'i' | 'o', index: number) => 
     svg += `<path class="${level('o', 0) ? 'wave lit-stroke' : 'wave'}" d="M8 27 V13 H20 V27 H32 V13"/>`;
   } else if (part.type === 'led') {
     svg += `<circle class="body" cx="20" cy="20" r="18"/>`;
-    svg += `<circle class="${level('i', 0) ? 'led-on' : 'unlit'}" cx="20" cy="20" r="12"/>`;
+    const brightness = extra.brightness ?? level('i', 0);
+    svg += `<circle class="unlit" cx="20" cy="20" r="12"/>`;
+    if (brightness > 0.01) svg += `<circle class="led-on" style="opacity:${brightness.toFixed(2)}" cx="20" cy="20" r="12"/>`;
   } else if (part.type === 'pot') {
     // The needle sweeps 270 degrees.
     const value = part.value ?? 512;
@@ -138,12 +151,24 @@ export function drawPart(part: Part, level: (side: 'i' | 'o', index: number) => 
   } else if (part.type === 'probe') {
     svg += `<rect class="body" width="40" height="40" rx="20"/>`;
     svg += `<path class="${level('i', 0) ? 'wave lit-stroke' : 'wave'}" d="M9 26 H16 V14 H26 V26 H32"/>`;
+  } else if (part.type === 'servo') {
+    const angle = extra.angle ?? 90;
+    svg += `<rect class="body" width="${w}" height="${h}" rx="6"/>`;
+    // 0 degrees points left, 180 right.
+    svg += `<circle class="unlit" cx="56" cy="56" r="14"/><path class="horn" d="M56 56 V18" transform="rotate(${angle - 90} 56 56)"/>`;
+    svg += `<text class="pin-name" x="9" y="44">SIG</text><text class="value" x="56" y="90">${angle}°</text>`;
+  } else if (part.type === 'lcd') {
+    svg += `<rect class="body" width="${w}" height="${h}" rx="6"/><rect class="screen" x="42" y="48" width="250" height="66" rx="4"/>`;
+    pins.inputs.forEach((name, i) => (svg += `<text class="pin-name" x="9" y="${44 + i * GRID}">${name}</text>`));
+    (extra.lines ?? []).forEach((line, row) => {
+      for (let i = 0; i < line.length; i++) svg += `<text class="lcd-char" x="${54 + i * 15}" y="${74 + row * 28}">${escapeHtml(line[i])}</text>`;
+    });
   } else if (part.type === 'matrix') {
     svg += `<rect class="body" width="${w}" height="${h}" rx="6"/>`;
     pins.inputs.forEach((name, i) => (svg += `<text class="pin-name" x="9" y="${44 + i * GRID}">${name}</text>`));
     for (let row = 0; row < 8; row++) {
       for (let column = 0; column < 8; column++) {
-        const lit = (pixels[row] ?? 0) & (0x80 >> column);
+        const lit = (extra.pixels?.[row] ?? 0) & (0x80 >> column);
         svg += `<circle class="${lit ? 'dot-on' : 'unlit'}" cx="${60 + column * 17}" cy="${21 + row * 17}" r="6.5"/>`;
       }
     }

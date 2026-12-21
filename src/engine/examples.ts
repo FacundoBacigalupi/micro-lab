@@ -252,6 +252,35 @@ const heart = sketch(
   ),
 );
 
+const fade = sketch(
+  'fade',
+  chip('ex-fade', 'Arduino: brillo (PWM)', [
+    ['u', 'arduino'],
+    ['D9', 'led', ['u', 1]],
+    ['pin9', 'probe', ['u', 1]],
+  ]),
+);
+
+const arm = sketch(
+  'servo',
+  toA0(
+    chip('ex-servo', 'Arduino: servo', [
+      ['P1', 'pot'],
+      ['u', 'arduino'],
+      ['s', 'servo', ['u', 1]],
+    ]),
+  ),
+);
+
+// Pins D12, D11, D5, D4, D3 and D2, as in the usual LiquidCrystal wiring.
+const screen = sketch(
+  'lcd',
+  chip('ex-lcd', 'Arduino: pantalla', [
+    ['u', 'arduino'],
+    ['l', 'lcd', ['u', 4], ['u', 3], ['u', 9], ['u', 8], ['u', 7], ['u', 6]],
+  ]),
+);
+
 const mux4 = chip('ex-mux-4', 'Multiplexor 4 a 1', [
   ['I0', 'switch'],
   ['I1', 'switch'],
@@ -340,6 +369,9 @@ place(typed, { u: [120, 40], D13: [420, 140] });
 place(heart, { P1: [60, 180], u: [260, 40], m: [560, 80] });
 // Room between the board and what it drives, so that the wires can be told apart.
 place(binary, { u: [80, 40], hex: [500, 40], D8: [380, 200], D9: [380, 280], D10: [380, 360] });
+place(fade, { u: [120, 40], D9: [460, 60], pin9: [460, 180] });
+place(arm, { P1: [60, 180], u: [260, 40], s: [540, 60] });
+place(screen, { u: [120, 40], l: [460, 60] });
 
 export const EXAMPLES: ChipDef[] = [
   halfAdder,
@@ -360,4 +392,7 @@ export const EXAMPLES: ChipDef[] = [
   knob,
   typed,
   heart,
+  fade,
+  arm,
+  screen,
 ];

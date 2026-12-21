@@ -186,6 +186,9 @@ svg text.digit { font: 600 44px ui-monospace, monospace; fill: var(--high); }
 .part.selected .body { stroke: var(--accent); stroke-width: 2.5; }
 .unlit { fill: var(--off); }
 .lit { fill: var(--high); }
+.horn { stroke: var(--accent); stroke-width: 7; stroke-linecap: round; }
+.screen { fill: #1b3d1b; }
+svg text.lcd-char { font: 600 18px ui-monospace, Consolas, monospace; fill: #b6ff9e; }
 .dot-on { fill: #ff4d4d; filter: drop-shadow(0 0 4px #ff4d4d); }
 .led-on { fill: #ffd23f; filter: drop-shadow(0 0 8px #ffd23f); }
 .knob { fill: #fff; }

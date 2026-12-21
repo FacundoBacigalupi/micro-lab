@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import { compile, findCli } from '../server/compile';
 import { DEFAULT_SKETCH } from '../src/ui/code';
-import { Analyzer } from '../src/engine/analyzer';
+import { Analyzer, duty } from '../src/engine/analyzer';
 import { EXAMPLES } from '../src/engine/examples';
 import { pinsOf } from '../src/engine/parts';
 import { parseHex } from '../src/engine/programs';
@@ -328,6 +328,32 @@ describe('led matrix', () => {
     const sim = new Simulator(resolve('ex-matrix')!.circuit, resolve);
     sim.advance(100);
     expect(sim.pixels('m')).toEqual([0x00, 0x66, 0xff, 0xff, 0x7e, 0x3c, 0x18, 0x00]);
+  });
+});
+
+describe('screen, servo and PWM', () => {
+  const run = (id: string, ms: number) => {
+    const sim = new Simulator(resolve(id)!.circuit, resolve);
+    sim.advance(ms);
+    return sim;
+  };
+
+  it('writes on the screen', { timeout: 60_000 }, () => {
+    const sim = run('ex-lcd', 1300);
+    expect(sim.lines('l')).toEqual(['Hello, Micro Lab', '1 seconds       ']);
+  });
+
+  it('turns the servo with the knob', { timeout: 30_000 }, () => {
+    const sim = run('ex-servo', 100);
+    expect(Math.abs(sim.angle('s') - 90)).toBeLessThanOrEqual(2);
+    sim.setLevel('P1', 1023);
+    sim.advance(100);
+    expect(sim.angle('s')).toBeGreaterThanOrEqual(178);
+  });
+
+  it('measures how much of the time a signal is high', () => {
+    const trace = [{ time: 0, value: 1 }, { time: 1, value: 0 }, { time: 4, value: 1 }, { time: 5, value: 0 }];
+    expect(duty(trace, 8, 8)).toBeCloseTo(0.25);
   });
 });
 

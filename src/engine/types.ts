@@ -1,7 +1,7 @@
 export type GateType = 'and' | 'or' | 'not' | 'nand' | 'nor' | 'xor' | 'xnor';
 
 /** Built-in part types. Chip instances use `chip:<id>`. */
-export type BuiltinType = GateType | 'switch' | 'button' | 'clock' | 'led' | 'hex' | 'probe' | 'arduino' | 'pot' | 'matrix';
+export type BuiltinType = GateType | 'switch' | 'button' | 'clock' | 'led' | 'hex' | 'probe' | 'arduino' | 'pot' | 'matrix' | 'servo' | 'lcd';
 
 export interface Part {
   id: string;

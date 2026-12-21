@@ -22,13 +22,13 @@ Circuits, signals and an Arduino in the browser: write the code, compile it and 
 
 - Everything in Logic Lab: gates, chips made from your own circuits, built-in examples
 - Simulated time, with clocks that flip at exact instants
-- An 8×8 LED matrix and a potentiometer to connect to it
+- An 8×8 LED matrix, a 16×2 screen, a servo and a potentiometer to connect to it, and PWM shown as brightness
 - Wave analyzer: connect probes and watch their signals
 - An emulated Arduino Uno wired to the circuit, with built-in programs, your own `.hex` or code written and compiled in the page, and a serial monitor you can write to
 
 ## Planned
 
-Screens, servos and analog outputs. See the [TODO](TODO.md).
+More components. See the [TODO](TODO.md).
 
 ## Running it
 
@@ -39,7 +39,7 @@ npm install
 npm run dev
 ```
 
-It opens on port 5180. To compile code, install [arduino-cli](https://arduino.github.io/arduino-cli/) and run `arduino-cli core install arduino:avr`; a static build cannot compile. `npm test` checks the engine and the examples; `npm run build` writes the static site to `dist/`.
+It opens on port 5180. To compile code, install [arduino-cli](https://arduino.github.io/arduino-cli/) and run `arduino-cli core install arduino:avr` and `arduino-cli lib install Servo LiquidCrystal`; a static build cannot compile. `npm test` checks the engine and the examples; `npm run build` writes the static site to `dist/`.
 
 ## Documentation
 

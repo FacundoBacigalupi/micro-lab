@@ -8,7 +8,8 @@
 ## Components
 
 - [x] 8×8 LED matrix (MAX7219) and potentiometer
-- [ ] LCD or OLED screen, servo, buzzer
+- [x] 16×2 LCD screen and servo
+- [ ] OLED screen, buzzer
 
 ## Gates
 
@@ -34,7 +35,8 @@
 
 - [x] Arduino that runs precompiled programs, with `pinMode` on D2–D13
 - [x] Analog inputs A0–A5 and a potentiometer
-- [ ] Analog outputs (PWM shown as brightness), A0–A5 as digital outputs, pins 0 and 1
+- [x] PWM shown as brightness
+- [ ] A0–A5 as digital outputs, pins 0 and 1
 - [x] Code editor and serial monitor
 - [x] Send text to the serial port
 - [ ] Syntax highlighting

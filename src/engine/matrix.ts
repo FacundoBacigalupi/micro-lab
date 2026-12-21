@@ -10,7 +10,7 @@ export class Matrix {
   private clk = 0;
   private cs = 1;
 
-  step(din: number, cs: number, clk: number): void {
+  step([din, cs, clk]: number[]): void {
     if (clk && !this.clk) this.shift = ((this.shift << 1) | din) & 0xffff;
     if (cs && !this.cs) this.store(this.shift >> 8, this.shift & 0xff);
     this.clk = clk;

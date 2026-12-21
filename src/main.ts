@@ -1,11 +1,11 @@
-import { Analyzer } from './engine/analyzer';
+import { Analyzer, duty } from './engine/analyzer';
 import { ARDUINO_INPUTS, ARDUINO_OUTPUTS } from './engine/arduino';
 import { EXAMPLES } from './engine/examples';
 import { chipId, chipUses, isGate, pinsOf } from './engine/parts';
 import { parseHex } from './engine/programs';
 import { Simulator } from './engine/simulator';
 import type { BuiltinType, Circuit, Part, PinRef, Wire } from './engine/types';
-import { BUILTINS, drawPart, escapeHtml, GRID, partName, pinPosition, size, wirePath, type Point } from './ui/draw';
+import { BUILTINS, drawPart, escapeHtml, GRID, partName, pinPosition, size, wirePath, type Extra, type Point } from './ui/draw';
 import { language, setLanguage, t, type Key } from './ui/i18n';
 import { elbow, junctions, route } from './ui/router';
 import { compileSketch, DEFAULT_SKETCH } from './ui/code';
@@ -40,6 +40,8 @@ let sim = new Simulator(doc.circuit, store.resolve);
 let history: string[] = [];
 let spaceHeld = false;
 let analyzer = tabs[active].analyzer;
+/** Recent history of the lights, to show PWM as brightness. */
+const glow = new Analyzer(100);
 /** The Arduino whose code is open. */
 let coding: string | null = null;
 
@@ -193,6 +195,7 @@ function show(index: number): void {
   sim = new Simulator(doc.circuit, store.resolve, tab.sim);
   sim.setFrequency(frequency());
   $('#compile-output').textContent = '';
+  glow.clear();
   saveDraft();
   render();
   if (tab.view) view = tab.view;
@@ -374,6 +377,20 @@ function wirePaths(circuit: Circuit): Map<string, Point[]> {
 
 let drawnEdges = 0;
 
+/** Ten periods of Arduino's usual PWM. */
+const GLOW_WINDOW = 20.4;
+
+function extraOf(part: Part): Extra {
+  const path = pathOf(part.id);
+  if (part.type === 'matrix') return { pixels: sim.pixels(path) };
+  if (part.type === 'servo') return { angle: sim.angle(path) };
+  if (part.type === 'lcd') return { lines: sim.lines(path) };
+  const trace = glow.trace(part.id);
+  // Only the lights of the board itself are recorded; a switch shows at once.
+  if (part.type === 'led' && !readOnly() && running && trace.length > 2) return { brightness: duty(trace, sim.time, GLOW_WINDOW) };
+  return {};
+}
+
 function render(): void {
   drawnEdges = sim.edges;
   const circuit = shownCircuit();
@@ -388,7 +405,7 @@ function render(): void {
     return `<g data-wire="${escapeHtml(w.id)}" class="wire ${high ? 'high' : ''} ${selected.has(w.id) ? 'selected' : ''}"><path class="grab" d="${d}"/><path class="line" d="${d}"/></g>`;
   };
   const part = (p: Part) =>
-    `<g data-part="${escapeHtml(p.id)}" class="part ${selected.has(p.id) ? 'selected' : ''}" transform="translate(${p.x} ${p.y})">${drawPart(p, (side, i) => sim.pin(pathOf(p.id), side, i), p.type === 'matrix' ? sim.pixels(pathOf(p.id)) : [])}</g>`;
+    `<g data-part="${escapeHtml(p.id)}" class="part ${selected.has(p.id) ? 'selected' : ''}" transform="translate(${p.x} ${p.y})">${drawPart(p, (side, i) => sim.pin(pathOf(p.id), side, i), extraOf(p))}</g>`;
 
   let overlay = '';
   if (drag?.kind === 'wire') {
@@ -441,6 +458,7 @@ function render(): void {
 const probes = () => doc.circuit.parts.filter((p) => p.type === 'probe').sort((a, b) => a.y - b.y || a.x - b.x);
 
 function record(): void {
+  for (const part of doc.circuit.parts) if (part.type === 'led') glow.sample(part.id, sim.time, sim.pin(part.id, 'i', 0));
   for (const probe of probes()) analyzer.sample(probe.id, sim.time, sim.pin(probe.id, 'i', 0));
 }
 
@@ -571,7 +589,7 @@ function renderPalette(): void {
   const builtins = (types: BuiltinType[]) => types.map((type) => item(type, partName(type))).join('');
   const examples = (list: typeof EXAMPLES) => list.map((c) => chipItem(c.id, store.chipName(c.id)!, false)).join('');
   // What Micro Lab adds to Logic Lab goes first and is marked as new.
-  const isNew = (id: string) => ['ex-waves', 'ex-blink', 'ex-binary', 'ex-echo', 'ex-knob', 'ex-serial', 'ex-matrix'].includes(id);
+  const isNew = (id: string) => ['ex-waves', 'ex-blink', 'ex-binary', 'ex-echo', 'ex-knob', 'ex-serial', 'ex-matrix', 'ex-fade', 'ex-servo', 'ex-lcd'].includes(id);
   const mine = group(
     'mine',
     t('mine'),
@@ -579,7 +597,7 @@ function renderPalette(): void {
   );
   $('#palette').innerHTML =
     mine +
-    group('micro', t('micro'), builtins(['arduino', 'matrix', 'pot', 'probe']), true) +
+    group('micro', t('micro'), builtins(['arduino', 'matrix', 'lcd', 'servo', 'pot', 'probe']), true) +
     group('micro-examples', t('microExamples'), examples(EXAMPLES.filter((c) => isNew(c.id))), true) +
     group('io', t('io'), builtins(BUILTINS.slice(0, 5))) +
     group('gates', t('gates'), builtins(BUILTINS.filter(isGate))) +

@@ -1,5 +1,7 @@
 import { Arduino, ARDUINO_ANALOG, ARDUINO_INPUTS, ARDUINO_OUTPUTS } from './arduino';
+import { Lcd } from './lcd';
 import { Matrix } from './matrix';
+import { Servo } from './servo';
 import { PROGRAMS, type ProgramName } from './programs';
 import { chipId, chipPorts, GATES, isGate, pinsOf } from './parts';
 import type { ChipResolver, Circuit, Part } from './types';
@@ -16,6 +18,11 @@ interface Source {
   part: Part;
   signal: number;
 }
+
+/** Something that only listens: it is told the levels of its pins when they may have changed. */
+type Device = Matrix | Servo | Lcd;
+
+const DEVICES = { matrix: Matrix, servo: Servo, lcd: Lcd };
 
 interface Board {
   key: string;
@@ -40,10 +47,10 @@ export class Simulator {
   private gates: Gate[] = [];
   private sources: Source[] = [];
   private boards: Board[] = [];
-  private matrices = new Map<string, { inputs: number[]; matrix: Matrix }>();
+  private devices = new Map<string, { inputs: number[]; device: Device }>();
   private pendingBoards: { path: string; part: Part }[] = [];
   private onEvent?: () => void;
-  private pendingMatrices: string[] = [];
+  private pendingDevices: { path: string; type: keyof typeof DEVICES; pins: number }[] = [];
   /** Potentiometer signal -> its level, 0 to 1023. */
   private levels = new Map<number, number>();
   /** Signal 0 is the constant low used by unconnected inputs. */
@@ -90,10 +97,10 @@ export class Simulator {
       }
     }
     for (const { path, part } of this.pendingBoards) this.boot(path, part, previous);
-    for (const path of this.pendingMatrices) {
-      // Like memories, a matrix keeps what it shows while the circuit is edited.
-      const matrix = previous?.matrices.get(path)?.matrix ?? new Matrix();
-      this.matrices.set(path, { inputs: [0, 1, 2].map((i) => this.pins.get(`${path}:i${i}`) ?? 0), matrix });
+    for (const { path, type, pins } of this.pendingDevices) {
+      // Like memories, a device keeps what it shows while the circuit is edited.
+      const device = previous?.devices.get(path)?.device ?? new DEVICES[type]();
+      this.devices.set(path, { inputs: Array.from({ length: pins }, (_, i) => this.pins.get(`${path}:i${i}`) ?? 0), device });
     }
     for (const source of this.sources) {
       if (source.part.type === 'switch') this.values[source.signal] = source.part.on ? 1 : 0;
@@ -138,8 +145,8 @@ export class Simulator {
         });
         for (const inner of ports.inputs) pending.push({ key: `${path}/${inner.id}:o0`, path });
         this.build(chip.circuit, resolve, `${path}/`, pending, new Set(stack).add(id));
-      } else if (part.type === 'matrix') {
-        this.pendingMatrices.push(path);
+      } else if (part.type === 'matrix' || part.type === 'servo' || part.type === 'lcd') {
+        this.pendingDevices.push({ path, type: part.type, pins: pins.inputs.length });
       } else if (part.type === 'arduino') {
         this.pendingBoards.push({ path, part });
         pins.outputs.forEach((_, i) => this.signal(`${path}:o${i}`));
@@ -242,23 +249,33 @@ export class Simulator {
         board.analog.forEach((signal, pin) => board.arduino.setAnalog(pin, this.levels.get(signal) ?? this.values[signal] * 1023));
       }
       if (!changed) {
-        this.stepMatrices();
+        this.stepDevices();
         return;
       }
     }
     this.unstable = true;
   }
 
-  private stepMatrices(): void {
-    for (const { inputs, matrix } of this.matrices.values()) {
-      const [din, cs, clk] = inputs.map((signal) => this.values[signal]);
-      matrix.step(din, cs, clk);
-    }
+  private stepDevices(): void {
+    for (const { inputs, device } of this.devices.values()) device.step(inputs.map((signal) => this.values[signal]), this.time);
   }
 
   /** Rows lit on the LED matrix at a path. */
   pixels(path: string): number[] {
-    return this.matrices.get(path)?.matrix.pixels() ?? [];
+    const device = this.devices.get(path)?.device;
+    return device instanceof Matrix ? device.pixels() : [];
+  }
+
+  /** Angle of the servo at a path. */
+  angle(path: string): number {
+    const device = this.devices.get(path)?.device;
+    return device instanceof Servo ? device.angle : 90;
+  }
+
+  /** Text on the screen at a path. */
+  lines(path: string): string[] {
+    const device = this.devices.get(path)?.device;
+    return device instanceof Lcd ? device.lines() : [];
   }
 
   /** Sets the output of a switch or button, addressed by its path. */

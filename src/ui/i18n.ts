@@ -29,6 +29,8 @@ const es = {
   probe: 'Sonda',
   pot: 'Potenciómetro',
   matrix: 'Matriz LED 8×8',
+  servo: 'Servo',
+  lcd: 'Pantalla LCD 16×2',
   analyzer: 'Analizador de ondas',
   clear: 'Limpiar',
   program: 'Programa',
@@ -93,6 +95,9 @@ const es = {
   'ex-knob': 'Arduino: perilla',
   'ex-serial': 'Arduino: órdenes',
   'ex-matrix': 'Arduino: matriz',
+  'ex-fade': 'Arduino: brillo (PWM)',
+  'ex-servo': 'Arduino: servo',
+  'ex-lcd': 'Arduino: pantalla',
 };
 
 export type Key = keyof typeof es;
@@ -126,6 +131,8 @@ const en: Record<Key, string> = {
   probe: 'Probe',
   pot: 'Potentiometer',
   matrix: '8×8 LED matrix',
+  servo: 'Servo',
+  lcd: '16×2 LCD screen',
   analyzer: 'Wave analyzer',
   clear: 'Clear',
   program: 'Program',
@@ -190,6 +197,9 @@ const en: Record<Key, string> = {
   'ex-knob': 'Arduino: knob',
   'ex-serial': 'Arduino: commands',
   'ex-matrix': 'Arduino: matrix',
+  'ex-fade': 'Arduino: brightness (PWM)',
+  'ex-servo': 'Arduino: servo',
+  'ex-lcd': 'Arduino: screen',
 };
 
 export type Language = 'es' | 'en';
