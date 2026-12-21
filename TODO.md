@@ -17,7 +17,7 @@
 - [x] Keep wires in place when a chip in use is saved again (existing pins keep their index, new ones go last; deleting a pin still shifts the ones after it)
 - [x] Route the wires of the parts being dragged (at most every 40 ms; the rest keep their route)
 - [x] Tidier layout for the multiplexer
-- [ ] Tidier layout for the other busy examples (1-bit ALU)
+- [x] Tidier layout for the 1-bit ALU
 - [ ] More examples: decoder, shift register, RAM, a small CPU
 - [x] Seven-segment display and constants (high and low)
 - [ ] Buses

@@ -328,6 +328,12 @@ const aluBit = chip('ex-alu-bit', 'ALU de 1 bit', [
   ['Cout', 'led', ['sum', 1]],
 ]);
 
+place(aluBit, {
+  A: [40, 60], B: [40, 200], Cin: [40, 320], OP0: [40, 440], OP1: [40, 540],
+  inv: [200, 220], sum: [380, 100], and: [380, 360], or: [380, 460],
+  mux: [600, 240], Y: [800, 280], Cout: [600, 60],
+});
+
 // OP0 doubles as the carry in, which turns "A + not B" into "A - B".
 const alu4 = chip('ex-alu-4', 'ALU de 4 bits', [
   ['A0', 'switch'],
