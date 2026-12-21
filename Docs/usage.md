@@ -74,7 +74,7 @@ Place «Probe» parts and connect them: the analyzer appears below the board wit
 
 «Save» adds the board to «My circuits». Its switches and buttons become the inputs and its lights the outputs, ordered from top to bottom and named after them.
 
-- «open» loads a chip on the board to see or edit it. Saving it again changes every circuit that uses it.
+- «open» loads a chip on the board to see or edit it. Saving it again changes every circuit that uses it. Pins that already existed keep their position in the chip, and new ones are added last, so the wires of the circuits that use it stay connected.
 - Saving an example makes your own copy.
 - A chip cannot be placed inside itself, and cannot be deleted while another one uses it.
 - Double click a chip on the board to see its insides live (read only, including the code and serial monitor of an Arduino in it). The names at the top go back.

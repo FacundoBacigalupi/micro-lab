@@ -14,7 +14,7 @@
 ## Gates
 
 - [x] Make a chip from a selection (right click)
-- [ ] Keep wires in place when the pins of a chip in use change (they are connected by index)
+- [x] Keep wires in place when a chip in use is saved again (existing pins keep their index, new ones go last; deleting a pin still shifts the ones after it)
 - [ ] Route wires while dragging (they are drawn as simple elbows until released)
 - [ ] Tidier layout for the busiest examples, such as the multiplexer
 - [ ] More examples: decoder, shift register, RAM, a small CPU

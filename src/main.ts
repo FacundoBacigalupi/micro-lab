@@ -1,10 +1,10 @@
 import { Analyzer, duty } from './engine/analyzer';
 import { ARDUINO_INPUTS, ARDUINO_OUTPUTS } from './engine/arduino';
 import { EXAMPLES } from './engine/examples';
-import { chipId, chipUses, isGate, pinsOf } from './engine/parts';
+import { chipId, chipPorts, chipUses, isGate, pinsOf } from './engine/parts';
 import { parseHex } from './engine/programs';
 import { Simulator } from './engine/simulator';
-import type { BuiltinType, Circuit, Part, PinRef, Wire } from './engine/types';
+import type { BuiltinType, ChipDef, Circuit, Part, PinRef, Wire } from './engine/types';
 import { BUILTINS, drawPart, escapeHtml, GRID, partName, pinPosition, size, wirePath, type Extra, type Point } from './ui/draw';
 import { language, setLanguage, t, type Key } from './ui/i18n';
 import { elbow, junctions, route } from './ui/router';
@@ -508,13 +508,29 @@ function nameOf(it: store.Doc): string {
 
 const docName = () => nameOf(doc);
 
+/**
+ * Pins that already existed keep their index when a chip is saved again, and new ones go last,
+ * so wires that use the chip in other circuits (connected by index) stay in place.
+ */
+function keepPinOrder(id: string, circuit: Circuit): ChipDef['ports'] {
+  const old = store.resolve(id);
+  const now = chipPorts({ id, name: '', circuit });
+  const order = (before: Part[], after: Part[]) => {
+    const kept = before.filter((p) => after.some((q) => q.id === p.id)).map((p) => p.id);
+    return [...kept, ...after.filter((p) => !kept.includes(p.id)).map((p) => p.id)];
+  };
+  if (!old) return undefined;
+  const was = chipPorts(old);
+  return { inputs: order(was.inputs, now.inputs), outputs: order(was.outputs, now.outputs) };
+}
+
 function save(asNew: boolean): void {
   if (!doc.circuit.parts.length) return notify(t('emptyCircuit'), 'error');
   const fresh = asNew || !doc.chipId || !store.isOwn(doc.chipId);
   // A new circuit is named by typing in the panel, where it appears.
   const id = fresh ? store.newId('chip') : doc.chipId!;
   const name = fresh ? docName() || `${t('circuitWord')} ${store.library.length + 1}` : doc.name;
-  store.saveChip({ id, name, circuit: doc.circuit });
+  store.saveChip({ id, name, circuit: doc.circuit, ports: fresh ? undefined : keepPinOrder(id, doc.circuit) });
   doc = { ...doc, chipId: id, name, dirty: false, preview: false };
   saveDraft();
   rebuild();
