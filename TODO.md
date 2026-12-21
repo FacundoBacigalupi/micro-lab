@@ -30,6 +30,12 @@
 - [ ] Try export, import and deleting a library chip by hand
 - [ ] Vitest fails with "no tests" when started from a path with a lowercase drive letter (`c:\`): use `C:\`
 
+## Signal
+
+- [x] Optional gate delay (instant or slow-motion real propagation)
+- [ ] Delay in wires, and a pulse travelling along them
+- [ ] A delay per kind of gate
+
 ## Microcontroller
 
 - [x] Simulated time and wave analyzer

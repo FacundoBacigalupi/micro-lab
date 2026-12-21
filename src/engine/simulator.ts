@@ -10,6 +10,18 @@ interface Gate {
   inputs: number[];
   output: number;
   fn: (inputs: number[]) => number;
+  /** With a propagation delay: the output this gate is heading to. Undefined while it is where it should be. */
+  planned?: number;
+  /** Tells an output change that is on its way from one that was cancelled. */
+  token: number;
+}
+
+/** An output that will change when simulated time gets to `time`. */
+interface Pending {
+  time: number;
+  gate: number;
+  value: number;
+  token: number;
 }
 
 /** A switch, button or clock on the top level of the circuit or inside a chip. */
@@ -66,6 +78,9 @@ export class Simulator {
   /** True when the last propagation hit the step limit (the circuit oscillates). */
   unstable = false;
 
+  /** Milliseconds a gate takes to answer; 0 means the signal gets everywhere at once. */
+  private gateDelay = 0;
+  private events: Pending[] = [];
   private clockLevel = 0;
   /** Simulated time in milliseconds. */
   time = 0;
@@ -90,6 +105,7 @@ export class Simulator {
       this.time = previous.time;
       this.edges = previous.edges;
       this.halfPeriod = previous.halfPeriod;
+      this.gateDelay = previous.gateDelay;
       this.nextEdge = previous.nextEdge;
       for (let s = 1; s < this.keys.length; s++) {
         const old = previous.signalOf.get(this.keys[s]);
@@ -113,8 +129,12 @@ export class Simulator {
         this.values[source.signal] = level >= 512 ? 1 : 0;
       }
     }
+    // The circuit starts settled, with no delays, so that latches do not begin by oscillating.
+    const delay = this.gateDelay;
+    this.gateDelay = 0;
     this.gates.forEach((_, i) => this.enqueue(i));
     this.propagate();
+    this.gateDelay = delay;
   }
 
   private gatePaths: string[] = [];
@@ -153,7 +173,7 @@ export class Simulator {
         pins.outputs.forEach((_, i) => this.signal(`${path}:o${i}`));
       } else if (isGate(part.type)) {
         this.gatePaths.push(path);
-        this.gates.push({ inputs: pins.inputs.map(() => 0), output: this.signal(`${path}:o0`), fn: GATES[part.type] });
+        this.gates.push({ inputs: pins.inputs.map(() => 0), output: this.signal(`${path}:o0`), fn: GATES[part.type], token: 0 });
       } else if (pins.outputs.length && !this.alias.has(`${path}:o0`)) {
         this.sources.push({ path, part, signal: this.signal(`${path}:o0`) });
       }
@@ -216,7 +236,55 @@ export class Simulator {
     for (const gate of this.fanout[signal] ?? []) this.enqueue(gate);
   }
 
+  /** With a delay, a gate that disagrees with its output only plans the change. */
+  private scheduleGates(): void {
+    for (const index of this.queue) {
+      const gate = this.gates[index];
+      const value = gate.fn(gate.inputs.map((s) => this.values[s]));
+      if (value === (gate.planned ?? this.values[gate.output])) continue;
+      gate.planned = value;
+      // A newer plan replaces an older one: a pulse shorter than the delay does not get through.
+      const event = { time: this.time + this.gateDelay, gate: index, value, token: ++gate.token };
+      let at = this.events.length;
+      while (at > 0 && this.events[at - 1].time > event.time) at--;
+      this.events.splice(at, 0, event);
+    }
+    this.queue = [];
+    this.queued.clear();
+    this.unstable = false;
+  }
+
+  /** Applies the output changes that are due; true if there was any. */
+  private flushEvents(now: number): boolean {
+    let any = false;
+    while (this.events.length && this.events[0].time <= now + 1e-9) {
+      const event = this.events.shift()!;
+      const gate = this.gates[event.gate];
+      if (event.token !== gate.token) continue;
+      this.set(gate.output, event.value);
+      any = true;
+    }
+    if (!any) return false;
+    this.edges++;
+    this.propagate();
+    return true;
+  }
+
+  /** Sets how long gates take to answer, in milliseconds of simulated time (0: instantly). */
+  setGateDelay(ms: number): void {
+    if (ms === this.gateDelay) return;
+    this.gateDelay = ms;
+    this.events = [];
+    for (const gate of this.gates) {
+      gate.planned = undefined;
+      gate.token++;
+    }
+    this.gates.forEach((_, i) => this.enqueue(i));
+    this.propagate();
+  }
+
   private settleGates(): void {
+    if (this.gateDelay > 0) return this.scheduleGates();
     const limit = this.gates.length * 50 + 100;
     let head = 0;
     while (head < this.queue.length && head < limit) {
@@ -302,9 +370,11 @@ export class Simulator {
     this.onEvent = onEdge;
     let now = this.time;
     while (now < end) {
-      now = Math.min(end, this.nextEdge, this.boards.length ? now + SLICE : end);
+      const due = this.events.length ? Math.max(now, this.events[0].time) : Infinity;
+      now = Math.min(end, this.nextEdge, due, this.boards.length ? now + SLICE : end);
       for (const board of this.boards) board.arduino.run(now);
       this.time = now;
+      if (this.flushEvents(now)) onEdge?.();
       if (now === this.nextEdge) {
         this.nextEdge += this.halfPeriod;
         this.tick();

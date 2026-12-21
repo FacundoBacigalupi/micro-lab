@@ -54,6 +54,10 @@ An 8×8 matrix with a MAX7219: wire DIN, CS and CLK to any three pins and send i
 
 The 16×2 screen is an HD44780 wired with four data lines, for the `LiquidCrystal` library (no custom characters or scrolling). The servo follows the pulses of the `Servo` library. Lights on the board show `analogWrite` as brightness. To compile sketches that use those libraries: `arduino-cli lib install Servo LiquidCrystal`.
 
+## Signal propagation
+
+By default a change reaches everything at once. In ⚙ → «Signal propagation» you can give each gate a delay (5 to 300 ms of simulated time, in slow motion: real gates take nanoseconds). Changes then travel gate by gate, a pulse shorter than the delay does not get through, and a clock faster than the circuit can follow gives wrong results, as in hardware. Watch it on the wave analyzer. The circuit starts already settled, and the choice is remembered.
+
 ## More parts
 
 The «Inputs and outputs» list also has «High (1)» and «Low (0)» constants and a seven-segment display with pins a to g (top, top right, bottom right, bottom, bottom left, top left, middle).

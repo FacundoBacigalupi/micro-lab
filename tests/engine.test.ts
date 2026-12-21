@@ -10,6 +10,61 @@ import { Simulator } from '../src/engine/simulator';
 import { route } from '../src/ui/router';
 import type { ChipDef, Circuit } from '../src/engine/types';
 
+describe('propagation delay', () => {
+  const chain: Circuit = {
+    parts: [
+      { id: 's', type: 'switch', x: 0, y: 0 },
+      { id: 'n1', type: 'not', x: 0, y: 0 },
+      { id: 'n2', type: 'not', x: 0, y: 0 },
+      { id: 'l', type: 'led', x: 0, y: 0 },
+    ],
+    wires: [
+      { id: 'a', from: { part: 's', pin: 0 }, to: { part: 'n1', pin: 0 } },
+      { id: 'b', from: { part: 'n1', pin: 0 }, to: { part: 'n2', pin: 0 } },
+      { id: 'c', from: { part: 'n2', pin: 0 }, to: { part: 'l', pin: 0 } },
+    ],
+  };
+
+  it('is instant by default', () => {
+    const sim = new Simulator(structuredClone(chain), () => undefined);
+    sim.setSource('s', true);
+    expect(sim.pin('l', 'i', 0)).toBe(1);
+  });
+
+  it('passes the change through one gate at a time', () => {
+    const sim = new Simulator(structuredClone(chain), () => undefined);
+    sim.setGateDelay(20);
+    sim.setSource('s', true);
+    sim.advance(10);
+    expect(sim.pin('n1', 'o', 0)).toBe(1);
+    expect(sim.pin('l', 'i', 0)).toBe(0);
+    sim.advance(15); // 25 ms: the first gate has answered
+    expect(sim.pin('n1', 'o', 0)).toBe(0);
+    expect(sim.pin('l', 'i', 0)).toBe(0);
+    sim.advance(20); // 45 ms: so has the second
+    expect(sim.pin('l', 'i', 0)).toBe(1);
+  });
+
+  it('swallows a pulse shorter than the delay', () => {
+    const sim = new Simulator(structuredClone(chain), () => undefined);
+    sim.setGateDelay(20);
+    sim.setSource('s', true);
+    sim.advance(5);
+    sim.setSource('s', false);
+    sim.advance(100);
+    expect(sim.pin('l', 'i', 0)).toBe(0);
+    expect(sim.pin('n1', 'o', 0)).toBe(1);
+  });
+
+  it('goes back to instant, keeping the state', () => {
+    const sim = new Simulator(structuredClone(chain), () => undefined);
+    sim.setGateDelay(20);
+    sim.setSource('s', true);
+    sim.setGateDelay(0);
+    expect(sim.pin('l', 'i', 0)).toBe(1);
+  });
+});
+
 describe('constants and the seven-segment display', () => {
   it('feeds a constant into a segment', () => {
     const circuit: Circuit = {

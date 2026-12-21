@@ -33,6 +33,9 @@ interface Tab {
   codeFull: boolean;
 }
 
+/** Milliseconds a gate takes to answer; 0 is the instant signal. Kept between visits. */
+let gateDelay = Number(localStorage.getItem('micro-lab.gate-delay')) || 0;
+
 const stored = store.loadTabs();
 const tabs: Tab[] = stored.docs.map((it) => ({ doc: it, history: [], analyzer: new Analyzer(), coding: null, codeTab: false, codeFull: false }));
 let active = stored.active;
@@ -360,6 +363,7 @@ function show(index: number): void {
   // Rebuilt from the previous one, since the chips it uses may have changed.
   sim = new Simulator(doc.circuit, store.resolve, tab.sim);
   sim.setFrequency(frequency());
+  sim.setGateDelay(gateDelay);
   $('#compile-output').textContent = '';
   glow.clear();
   saveDraft();
@@ -1646,6 +1650,18 @@ $('#settings').addEventListener('click', (event) => {
         { label: mark(theme === 'light', t('themeLight')), run: () => switchTheme('light') },
       ],
     },
+    {
+      label: t('propagation'),
+      items: [0, 5, 20, 100, 300].map((ms) => ({
+        label: mark(gateDelay === ms, ms ? t('delayed', { ms }) : t('instant')),
+        run: () => {
+          gateDelay = ms;
+          localStorage.setItem('micro-lab.gate-delay', String(ms));
+          sim.setGateDelay(ms);
+          render();
+        },
+      })),
+    },
     'separator',
     { label: t('shortcuts'), hint: '?', run: showShortcuts },
   ]);
@@ -1805,6 +1821,7 @@ translate();
 renderPalette();
 fit();
 sim.setFrequency(frequency());
+sim.setGateDelay(gateDelay);
 render();
 fit();
 render();

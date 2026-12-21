@@ -190,6 +190,9 @@ const es = {
   'seg7': 'Display 7 segmentos',
   minimize: 'Minimizar',
   showSerial: 'Monitor serie',
+  propagation: 'Propagación de la señal',
+  instant: 'Instantánea',
+  delayed: '{ms} ms por compuerta',
 };
 
 export type Key = keyof typeof es;
@@ -384,6 +387,9 @@ const en: Record<Key, string> = {
   'seg7': '7-segment display',
   minimize: 'Minimize',
   showSerial: 'Serial monitor',
+  propagation: 'Signal propagation',
+  instant: 'Instant',
+  delayed: '{ms} ms per gate',
 };
 
 export type Language = 'es' | 'en';
