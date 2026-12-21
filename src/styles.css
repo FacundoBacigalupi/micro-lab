@@ -208,6 +208,16 @@ section { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .quick-box.help td:first-child { padding-right: 20px; white-space: nowrap; }
 kbd { padding: 1px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); font: 12px ui-monospace, Consolas, monospace; }
 
+/* Notices and questions */
+.toasts { position: fixed; right: 16px; bottom: 36px; z-index: 80; display: flex; flex-direction: column; gap: 8px; }
+.toast { max-width: 360px; padding: 10px 14px; border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 8px; background: var(--panel); box-shadow: 0 8px 24px #0006; cursor: pointer; }
+.toast.error { border-left-color: var(--warning); }
+.quick-box.ask { padding: 18px 20px 14px; }
+.quick-box.ask p { margin: 0 0 16px; user-select: text; }
+.quick-box.ask .buttons { display: flex; justify-content: flex-end; gap: 8px; }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent, #fff); }
+button.danger { background: #c0392b; border-color: #c0392b; color: #fff; }
+
 /* Code editor */
 #code-panel { width: var(--code-width, 400px); flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-left: 1px solid var(--line); }
 #code-panel .bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; font-size: 12px; }

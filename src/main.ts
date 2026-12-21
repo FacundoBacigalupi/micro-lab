@@ -13,6 +13,7 @@ import * as store from './ui/store';
 import { drawWaves, snapToEdge, timeAt } from './ui/waves';
 import { icon, type IconName } from './ui/icons';
 import { closeMenu, showMenu, type MenuItem } from './ui/menu';
+import { ask, notify } from './ui/notify';
 import { openQuick, type Entry } from './ui/quick';
 import { setTheme, theme } from './ui/theme';
 import './styles.css';
@@ -113,7 +114,7 @@ function addPart(type: Part['type'], at: Point): void {
   if (readOnly()) return;
   const inner = chipId(type);
   if (inner && doc.chipId && chipUses(inner, doc.chipId, store.resolve)) {
-    alert(t('recursion'));
+    notify(t('recursion'), 'error');
     return;
   }
   remember();
@@ -403,22 +404,26 @@ function open(next: store.Doc): void {
   show(tabs.indexOf(tab));
 }
 
-function closeTab(index: number): void {
+async function closeTab(at: number): Promise<void> {
   stash();
-  const { doc: closing } = tabs[index];
-  if (closing.dirty && closing.circuit.parts.length && !confirm(t('discard'))) return;
+  const tab = tabs[at];
+  const { doc: closing } = tab;
+  if (closing.dirty && closing.circuit.parts.length && !(await ask(t('discard'), t('discardButton'), t('cancel'), true))) return;
+  // Tabs may have moved while the question was open.
+  const index = tabs.indexOf(tab);
+  if (index < 0) return;
   tabs.splice(index, 1);
   if (!tabs.length) tabs.push(newTab(blank()));
   show(index < active || active >= tabs.length ? Math.max(0, active - 1) : active);
 }
 
 /** Closes the tabs besides this one, or only those to its right. */
-function closeOthers(index: number, which: 'others' | 'right'): void {
+async function closeOthers(index: number, which: 'others' | 'right'): Promise<void> {
   stash();
   const keep = tabs[index];
   for (let i = tabs.length - 1; i >= 0; i--) {
     if (tabs[i] === keep || (which === 'right' && i < index)) continue;
-    closeTab(i);
+    await closeTab(i);
   }
 }
 
@@ -502,7 +507,7 @@ function nameOf(it: store.Doc): string {
 const docName = () => nameOf(doc);
 
 function save(asNew: boolean): void {
-  if (!doc.circuit.parts.length) return alert(t('emptyCircuit'));
+  if (!doc.circuit.parts.length) return notify(t('emptyCircuit'), 'error');
   const fresh = asNew || !doc.chipId || !store.isOwn(doc.chipId);
   // A new circuit is named by typing in the panel, where it appears.
   const id = fresh ? store.newId('chip') : doc.chipId!;
@@ -516,12 +521,12 @@ function save(asNew: boolean): void {
   if (fresh) startEditing({ kind: 'chip', id });
 }
 
-function removeChip(id: string): void {
+async function removeChip(id: string): Promise<void> {
   const users = store.usersOf(id);
-  if (users.length) return alert(t('usedBy', { names: users.map((c) => c.name).join(', ') }));
+  if (users.length) return notify(t('usedBy', { names: users.map((c) => c.name).join(', ') }), 'error');
   stash();
-  if (tabs.some((tab) => tab.doc.circuit.parts.some((p) => chipId(p.type) === id))) return alert(t('onBoard'));
-  if (!confirm(t('confirmDelete', { name: store.chipName(id) ?? '' }))) return;
+  if (tabs.some((tab) => tab.doc.circuit.parts.some((p) => chipId(p.type) === id))) return notify(t('onBoard'), 'error');
+  if (!(await ask(t('confirmDelete', { name: store.chipName(id) ?? '' }), t('delete'), t('cancel'), true))) return;
   store.deleteChip(id);
   for (const tab of tabs) if (tab.doc.chipId === id) tab.doc = { ...tab.doc, chipId: null, dirty: true };
   doc = tabs[active].doc;
@@ -675,11 +680,35 @@ function render(): void {
 }
 
 /** Probes on the top level of the board, top to bottom: the analyzer's channels. */
-const probes = () => doc.circuit.parts.filter((p) => p.type === 'probe').sort((a, b) => a.y - b.y || a.x - b.x);
+/** A probe on the board or inside a chip: where the simulation finds it, and the name of its channel. */
+interface Channel {
+  path: string;
+  name: string;
+}
+
+/** The analyzer's channels, top to bottom; the probes inside a chip come where the chip is, named after it. */
+function probeChannels(): Channel[] {
+  const seen = new Map<string, number>();
+  const walk = (circuit: Circuit, prefix: string, owner: string, depth: number): Channel[] =>
+    [...circuit.parts]
+      .sort((a, b) => a.y - b.y || a.x - b.x)
+      .flatMap((part) => {
+        if (part.type === 'probe') return [{ path: prefix + part.id, name: owner + (part.label ?? '') }];
+        const inner = chipId(part.type);
+        const chip = inner ? store.resolve(inner) : undefined;
+        if (!inner || !chip || depth > 8) return [];
+        // Two copies of one chip are told apart by a number.
+        const name = store.chipName(inner) ?? '?';
+        const count = (seen.get(prefix + name) ?? 0) + 1;
+        seen.set(prefix + name, count);
+        return walk(chip.circuit, `${prefix}${part.id}/`, `${owner}${name}${count > 1 ? `#${count}` : ''}.`, depth + 1);
+      });
+  return walk(doc.circuit, '', '', 0);
+}
 
 function record(): void {
   for (const part of doc.circuit.parts) if (part.type === 'led') glow.sample(part.id, sim.time, sim.pin(part.id, 'i', 0));
-  for (const probe of probes()) analyzer.sample(probe.id, sim.time, sim.pin(probe.id, 'i', 0));
+  for (const { path } of probeChannels()) analyzer.sample(path, sim.time, sim.pin(path, 'i', 0));
 }
 
 /** The two cursors of the analyzer, in simulated milliseconds. */
@@ -690,14 +719,14 @@ function formatTime(ms: number): string {
 }
 
 function renderAnalyzer(): void {
-  const channels = probes();
+  const channels = probeChannels();
   $('#analyzer').hidden = !channels.length;
   $('#split-analyzer').hidden = !channels.length;
   if (!channels.length) return;
   record();
   const chart = $<SVGSVGElement>('#waves');
   const { svg, height } = drawWaves(
-    channels.map((p) => ({ name: p.label ?? '', changes: analyzer.trace(p.id) })),
+    channels.map(({ path, name }) => ({ name, changes: analyzer.trace(path) })),
     sim.time,
     Number($<HTMLSelectElement>('#span').value),
     chart.clientWidth,
@@ -1384,7 +1413,7 @@ palette.addEventListener('click', (event) => {
 function placeFromPanel(type: Part['type']): void {
   const inner = chipId(type);
   const pins = pinsOf({ id: '', type, x: 0, y: 0 }, store.resolve);
-  if (inner && !pins.inputs.length && !pins.outputs.length) return openChip(inner);
+  if (inner && !store.isOwn(inner) && !pins.inputs.length && !pins.outputs.length) return openChip(inner);
   const box = board.getBoundingClientRect();
   const offset = (cascade++ % 6) * GRID;
   const center = toWorld({ clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 });
@@ -1554,7 +1583,7 @@ $<HTMLInputElement>('#hex-file').addEventListener('change', async (event) => {
   try {
     setProgram(part, 'custom', parseHex(await file.text()));
   } catch (error) {
-    alert(t('hexFailed', { error: (error as Error).message }));
+    notify(t('hexFailed', { error: (error as Error).message }), 'error');
   }
   input.value = '';
 });
@@ -1797,9 +1826,9 @@ $<HTMLInputElement>('#file').addEventListener('change', async (event) => {
     rebuild();
     render();
     renderPalette();
-    alert(t('imported', { count }));
+    notify(t('imported', { count }));
   } catch (error) {
-    alert(t('importFailed', { error: (error as Error).message }));
+    notify(t('importFailed', { error: (error as Error).message }), 'error');
   }
   input.value = '';
 });
@@ -1890,7 +1919,7 @@ $('#span').addEventListener('change', renderAnalyzer);
 $('#waves').addEventListener('click', (event) => {
   const chart = $<SVGSVGElement>('#waves');
   const span = Number($<HTMLSelectElement>('#span').value);
-  const channels = probes().map((p) => ({ name: p.label ?? '', changes: analyzer.trace(p.id) }));
+  const channels = probeChannels().map(({ path, name }) => ({ name, changes: analyzer.trace(path) }));
   // Nothing has happened to the right of "now".
   const raw = Math.min(sim.time, timeAt(event.clientX - chart.getBoundingClientRect().left, sim.time, span, chart.clientWidth));
   // Near an edge, the cursor sticks to it.

@@ -205,6 +205,8 @@ const es = {
   gateDelayLabel: 'Retardo (ms)',
   gateDelayTip: 'Vacío: usa el retardo general',
   variation: 'Variación entre compuertas',
+  cancel: 'Cancelar',
+  discardButton: 'Descartar',
 };
 
 export type Key = keyof typeof es;
@@ -414,6 +416,8 @@ const en: Record<Key, string> = {
   gateDelayLabel: 'Delay (ms)',
   gateDelayTip: 'Empty: uses the general delay',
   variation: 'Variation between gates',
+  cancel: 'Cancel',
+  discardButton: 'Discard',
 };
 
 export type Language = 'es' | 'en';
