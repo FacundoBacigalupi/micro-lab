@@ -338,6 +338,8 @@ place(waves, {
 place(knob, { P1: [60, 180], u: [260, 40], D13: [540, 120], pin13: [540, 240] });
 place(typed, { u: [120, 40], D13: [420, 140] });
 place(heart, { P1: [60, 180], u: [260, 40], m: [560, 80] });
+// Room between the board and what it drives, so that the wires can be told apart.
+place(binary, { u: [80, 40], hex: [500, 40], D8: [380, 200], D9: [380, 280], D10: [380, 360] });
 
 export const EXAMPLES: ChipDef[] = [
   halfAdder,

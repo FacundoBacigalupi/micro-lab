@@ -2,13 +2,21 @@
 
 > 📚 Educational project, built with the help of AI.
 
-Circuits, signals and, next, a microcontroller in the browser. It grows out of [Logic Lab](https://github.com/FacundoBacigalupi/logic-lab), a simpler simulator of logic gates that stays as its own project. The interface is available in Spanish and English, with dark and light themes.
+Circuits, signals and an Arduino in the browser: write the code, compile it and watch it drive what you wired to it. It grows out of [Logic Lab](https://github.com/FacundoBacigalupi/logic-lab), a simpler simulator of logic gates that stays as its own project. The interface is available in Spanish and English, with dark and light themes.
 
-![Writing the Arduino code next to the circuit, with the serial monitor](Docs/img/code.png)
+![8×8 LED matrix driven by an Arduino, with its code next to it](Docs/img/matrix.png)
 
-![Arduino counting on a hex display, with its pins on the wave analyzer](Docs/img/arduino.png)
+## Screenshots
 
-![Wave analyzer showing a counter](Docs/img/waves.png)
+<table>
+<tr>
+<td align="center"><img src="Docs/img/knob.png" alt="A potentiometer changing the speed of a blinking light, with serial monitor and wave analyzer" width="420"><br>Potentiometer, serial monitor and analyzer</td>
+<td align="center"><img src="Docs/img/arduino.png" alt="Arduino counting on a hex display" width="420"><br>Counter</td>
+</tr>
+<tr>
+<td align="center" colspan="2"><img src="Docs/img/waves.png" alt="A counter made of flip-flops on the wave analyzer" width="420"><br>Gates on the wave analyzer</td>
+</tr>
+</table>
 
 ## Features
 
@@ -20,7 +28,7 @@ Circuits, signals and, next, a microcontroller in the browser. It grows out of [
 
 ## Planned
 
-More components and analog signals. See the [TODO](TODO.md).
+Screens, servos and analog outputs. See the [TODO](TODO.md).
 
 ## Running it
 
