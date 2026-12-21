@@ -12,7 +12,7 @@ Drag the thin bars between the side panel, the board and the code (and above the
 
 ## Tabs
 
-«File → New circuit» and «+» open a tab, so what you had stays where it was. «open» on an example or a chip shows it in a preview tab (title in italics) that closes when you leave it; changing the circuit or double clicking the tab keeps it. Close a tab with its ✕ or a middle click, drag it to put it somewhere else, and right click it for «Close others», «Keep open» and «Duplicate». Only the visible tab runs. The code of an Arduino can live in a tab of its own (⧉ in the code panel, or «Edit code in a tab» in the part's menu); ⇥ puts it back beside the board.
+«File → New circuit» and «+» open a tab, so what you had stays where it was. «open» on an example or a chip shows it in the preview tab (title in italics), a single one that the next «open» replaces and that closes when you leave it, so your own tabs are never overwritten; changing the circuit or double clicking the tab keeps it. Close a tab with its ✕ or a middle click, drag it to put it somewhere else, and right click it for «Close others», «Keep open» and «Duplicate». Only the visible tab runs. The code of an Arduino can live in a tab of its own (⧉ in the code panel, or «Edit code in a tab» in the part's menu); ⇥ puts it back beside the board.
 
 ## Building a circuit
 

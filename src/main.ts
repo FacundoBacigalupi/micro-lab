@@ -394,9 +394,11 @@ function open(next: store.Doc): void {
   const same = next.chipId ? tabs.find((tab) => tab.doc.chipId === next.chipId) : undefined;
   if (same) return switchTo(same);
   const tab = newTab(next);
-  // A preview or an untouched empty tab is replaced.
-  if (doc.preview || (!doc.chipId && !doc.circuit.parts.length)) tabs[active] = tab;
-  else tabs.push(tab);
+  // Something to look at goes into the preview tab, wherever it is; the rest into a new tab beside this one.
+  const preview = next.preview ? tabs.findIndex((it) => it.doc.preview) : -1;
+  if (preview >= 0) tabs[preview] = tab;
+  else if (!doc.chipId && !doc.circuit.parts.length && !doc.preview) tabs[active] = tab;
+  else tabs.splice(active + 1, 0, tab);
   show(tabs.indexOf(tab));
 }
 
