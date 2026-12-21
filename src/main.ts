@@ -745,6 +745,12 @@ function renderCodePanel(): void {
   panel.hidden = !shown;
   $('#split-code').hidden = !shown;
   $('#work').classList.toggle('code-full', shown && codeTab);
+  const monitor = $('#monitor');
+  monitor.hidden = serialHidden;
+  $('#show-serial').hidden = !serialHidden;
+  const hide = $('#hide-serial');
+  hide.textContent = codeTab ? '✕' : '–';
+  hide.title = t(codeTab ? 'close' : 'minimize');
   const place = $('#code-place');
   place.textContent = codeTab ? '⇥' : '⧉';
   place.title = t(codeTab ? 'codeBeside' : 'codeInTab');
@@ -773,6 +779,17 @@ function renderSerial(): void {
     serial.scrollTop = serial.scrollHeight;
   }
 }
+
+/** The serial monitor can be closed (code in a tab) or minimized (code beside the board). */
+let serialHidden = localStorage.getItem('micro-lab.serial-hidden') === '1';
+
+function setSerialHidden(hidden: boolean): void {
+  serialHidden = hidden;
+  localStorage.setItem('micro-lab.serial-hidden', hidden ? '1' : '0');
+  render();
+}
+$('#hide-serial').addEventListener('click', () => setSerialHidden(true));
+$('#show-serial').addEventListener('click', () => setSerialHidden(false));
 
 async function compileCode(): Promise<void> {
   const part = codingPart();

@@ -77,18 +77,21 @@
           <div class="bar">
             <strong data-text="code"></strong>
             <button id="compile" title="Ctrl+Enter" data-text="compile"></button>
+            <button id="show-serial" data-text="showSerial" hidden></button>
             <button id="code-place" class="icon"></button>
             <button id="close-code" data-text="close"></button>
           </div>
           <textarea id="source" spellcheck="false" wrap="off"></textarea>
           <pre id="compile-output"></pre>
-          <div class="bar"><strong data-text="serial"></strong></div>
-          <div class="splitter horizontal" id="split-serial" role="separator" aria-orientation="horizontal"></div>
-          <pre id="serial"></pre>
-          <form id="serial-form" class="bar">
-            <input id="serial-input" autocomplete="off" />
-            <button data-text="send"></button>
-          </form>
+          <div id="monitor">
+            <div class="bar"><strong data-text="serial"></strong><button id="hide-serial" class="icon"></button></div>
+            <div class="splitter horizontal" id="split-serial" role="separator" aria-orientation="horizontal"></div>
+            <pre id="serial"></pre>
+            <form id="serial-form" class="bar">
+              <input id="serial-input" autocomplete="off" />
+              <button data-text="send"></button>
+            </form>
+          </div>
         </div>
         </div>
       </section>

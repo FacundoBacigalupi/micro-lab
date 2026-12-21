@@ -188,6 +188,8 @@ const es = {
   high: 'Alto (1)',
   low: 'Bajo (0)',
   'seg7': 'Display 7 segmentos',
+  minimize: 'Minimizar',
+  showSerial: 'Monitor serie',
 };
 
 export type Key = keyof typeof es;
@@ -380,6 +382,8 @@ const en: Record<Key, string> = {
   high: 'High (1)',
   low: 'Low (0)',
   'seg7': '7-segment display',
+  minimize: 'Minimize',
+  showSerial: 'Serial monitor',
 };
 
 export type Language = 'es' | 'en';
