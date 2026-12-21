@@ -262,6 +262,8 @@ svg text.value { fill: var(--muted); font-size: 11px; }
 .wire .line { stroke: var(--wire); stroke-width: 2; pointer-events: none; }
 .wire.high .line { stroke: var(--high); }
 .wire.selected .line { stroke: var(--accent); stroke-width: 3.5; }
+.wire:hover .line { stroke: var(--accent); stroke-width: 3.5; filter: drop-shadow(0 0 3px var(--accent)); }
+.wire.selected:hover .line { stroke-width: 4; }
 .ghost { fill: none; stroke: var(--accent); stroke-width: 2; stroke-dasharray: 5 4; pointer-events: none; }
 .selection { fill: color-mix(in srgb, var(--accent) 12%, transparent); stroke: var(--accent); stroke-dasharray: 4 3; }
 
