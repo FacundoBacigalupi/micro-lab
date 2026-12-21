@@ -260,6 +260,19 @@ describe.skipIf(!hasCompiler())('compiler', () => {
     expect(level('D13')).toBe(1);
   }, 120_000);
 
+  it('receives what is typed in the serial monitor', async () => {
+    const result = await compile(`
+      void setup() { Serial.begin(9600); }
+      void loop() { if (Serial.available()) { Serial.print('<'); Serial.print((char)Serial.read()); Serial.print('>'); } }
+    `);
+    if (!('hex' in result)) throw new Error(result.error);
+    const sim = new Simulator({ parts: [{ id: 'u', type: 'arduino', x: 0, y: 0, program: 'custom', code: parseHex(result.hex) }], wires: [] }, resolve);
+    sim.advance(5);
+    sim.send('u', 'hola');
+    sim.advance(50);
+    expect(sim.serial('u')).toBe('<h><o><l><a>');
+  }, 120_000);
+
   it('reports the errors of a sketch', async () => {
     const result = await compile('void setup() { nope(); }\nvoid loop() {}');
     expect('error' in result && result.error).toContain('sketch.ino:1');

@@ -29,6 +29,9 @@ export class Arduino {
   private cpu: CPU;
   private portB: AVRIOPort;
   private portD: AVRIOPort;
+  private usart: AVRUSART;
+  /** Characters typed into the serial monitor that the board has not received yet. */
+  private incoming: number[] = [];
   /** Called when an output pin changes, with the time it happened. */
   onChange: (time: number) => void = () => {};
   /** What the program has written to the serial port, the latest part of it. */
@@ -47,8 +50,8 @@ export class Arduino {
     new AVRIOPort(this.cpu, portCConfig);
     // Arduino's delay() and serial functions need these to make progress.
     for (const config of [timer0Config, timer1Config, timer2Config]) new AVRTimer(this.cpu, config);
-    const usart = new AVRUSART(this.cpu, usart0Config, CYCLES_PER_MS * 1000);
-    usart.onByteTransmit = (byte) => {
+    this.usart = new AVRUSART(this.cpu, usart0Config, CYCLES_PER_MS * 1000);
+    this.usart.onByteTransmit = (byte) => {
       this.serial = (this.serial + String.fromCharCode(byte)).slice(-4000);
     };
     for (const port of [this.portB, this.portD]) port.addListener(() => this.onChange(this.time));
@@ -58,7 +61,16 @@ export class Arduino {
     return this.start + this.cpu.cycles / CYCLES_PER_MS;
   }
 
+  /** Queues text for the serial port, as if typed in the serial monitor. */
+  send(text: string): void {
+    this.incoming.push(...new TextEncoder().encode(text));
+    // A sketch that never reads must not make the queue grow forever.
+    this.incoming.splice(256);
+  }
+
   run(until: number): void {
+    // One character per slice; the port refuses it while the previous one is arriving.
+    if (this.incoming.length && this.usart.writeByte(this.incoming[0])) this.incoming.shift();
     const cycles = (until - this.start) * CYCLES_PER_MS;
     while (this.cpu.cycles < cycles) {
       avrInstruction(this.cpu);

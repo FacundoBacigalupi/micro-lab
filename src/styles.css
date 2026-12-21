@@ -144,6 +144,7 @@ section { flex: 1; position: relative; display: flex; flex-direction: column; mi
 #source, #code-panel pre { margin: 0; font: 12px/1.5 ui-monospace, Consolas, monospace; }
 #source { flex: 1; min-height: 0; resize: none; padding: 8px 10px; background: var(--bg); border: 0; border-block: 1px solid var(--line); border-radius: 0; user-select: text; tab-size: 2; }
 #code-panel pre { overflow: auto; padding: 4px 10px; white-space: pre-wrap; user-select: text; }
+#serial-input { flex: 1; min-width: 0; }
 #compile-output { max-height: 25%; color: var(--warning); }
 #serial { height: 22%; background: var(--bg); border-top: 1px solid var(--line); }
 .arduino ~ text, .arduino ~ text.pin-name { fill: #fff; }

@@ -30,7 +30,7 @@
 - [x] Arduino that runs precompiled programs, with `pinMode` on D2–D13
 - [ ] Analog inputs, pins 0 and 1
 - [x] Code editor and serial monitor
-- [ ] Send text to the serial port
+- [x] Send text to the serial port
 - [ ] Syntax highlighting
 - [x] Compile sketches with a local `arduino-cli`
 - [ ] A hosted compiler, to publish the site

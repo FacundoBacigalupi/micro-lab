@@ -711,6 +711,12 @@ $('#close-code').addEventListener('click', () => {
   render();
 });
 $('#compile').addEventListener('click', compileCode);
+$('#serial-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const input = $<HTMLInputElement>('#serial-input');
+  if (coding) sim.send(coding, input.value + '\n');
+  input.value = '';
+});
 $<HTMLTextAreaElement>('#source').addEventListener('input', (event) => {
   const part = codingPart();
   if (!part) return;

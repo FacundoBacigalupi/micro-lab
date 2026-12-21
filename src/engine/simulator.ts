@@ -274,6 +274,11 @@ export class Simulator {
     this.propagate();
   }
 
+  /** Types text into the serial port of the Arduino at a path. */
+  send(path: string, text: string): void {
+    this.boards.find((b) => b.path === path)?.arduino.send(text);
+  }
+
   /** Serial output of the Arduino at a path. */
   serial(path: string): string {
     return this.boards.find((b) => b.path === path)?.arduino.serial ?? '';
