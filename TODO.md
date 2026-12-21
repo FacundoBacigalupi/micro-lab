@@ -25,7 +25,8 @@
 - [ ] Buses
 - [ ] Challenges: build each piece starting from NAND
 - [x] Touch: hold for the right-click menu, pinch to zoom, one finger on the background pans
-- [ ] Touch: a way to delete a selection and to select several parts without a keyboard
+- [x] Touch: delete and select all are in the hold menu
+- [ ] Touch: select several parts without a keyboard
 
 ## Project
 
@@ -57,7 +58,7 @@
 - [ ] A0–A5 as digital outputs, pins 0 and 1
 - [x] Code editor and serial monitor
 - [x] Send text to the serial port
-- [ ] Syntax highlighting
+- [x] Syntax highlighting (comments, strings, numbers, keywords, types, Arduino constants and functions)
 - [x] Compile sketches with a local `arduino-cli`
 - [ ] A hosted compiler, to publish the site
 - [ ] Code editor, serial monitor and more simulated components

@@ -8,7 +8,7 @@ import type { BuiltinType, ChipDef, Circuit, Part, PinRef, Wire } from './engine
 import { BUILTINS, drawPart, escapeHtml, GRID, partName, pinPosition, size, wirePath, type Extra, type Point } from './ui/draw';
 import { language, setLanguage, t, type Key } from './ui/i18n';
 import { elbow, junctions, route } from './ui/router';
-import { compileSketch, DEFAULT_SKETCH } from './ui/code';
+import { compileSketch, DEFAULT_SKETCH, highlight } from './ui/code';
 import * as store from './ui/store';
 import { drawWaves, snapToEdge, timeAt } from './ui/waves';
 import { icon, type IconName } from './ui/icons';
@@ -867,6 +867,7 @@ function renderCodePanel(): void {
     source.dataset.part = part.id;
     const text = part.source ?? DEFAULT_SKETCH;
     if (source.value !== text) source.value = text;
+    paintCode();
   }
   renderSerial();
 }
@@ -1681,7 +1682,20 @@ $('#serial-form').addEventListener('submit', (event) => {
   if (coding) sim.send(pathOf(coding), input.value + '\n');
   input.value = '';
 });
+/** Repaints the colours under the textarea and keeps them scrolled with it. */
+function paintCode(): void {
+  const source = $<HTMLTextAreaElement>('#source');
+  const shown = $('#highlight');
+  shown.innerHTML = highlight(source.value) + '\n';
+  shown.scrollTop = source.scrollTop;
+  shown.scrollLeft = source.scrollLeft;
+}
+$<HTMLTextAreaElement>('#source').addEventListener('scroll', () => {
+  $('#highlight').scrollTop = $<HTMLTextAreaElement>('#source').scrollTop;
+  $('#highlight').scrollLeft = $<HTMLTextAreaElement>('#source').scrollLeft;
+});
 $<HTMLTextAreaElement>('#source').addEventListener('input', (event) => {
+  paintCode();
   const part = codingPart();
   if (!part || readOnly()) return;
   part.source = (event.target as HTMLTextAreaElement).value;

@@ -550,3 +550,19 @@ describe('simulator', () => {
     expect(second.pin('q', 'o', 0)).toBe(1);
   });
 });
+
+describe('syntax highlighting', () => {
+  it('marks comments, strings, numbers and words, and escapes the rest', async () => {
+    const { highlight } = await import('../src/ui/code');
+    const html = highlight('int x = 0x1F; // a < b\nSerial.println("hi"); #define X');
+    expect(html).toContain('<span class="tk-ty">int</span>');
+    expect(html).toContain('<span class="tk-nu">0x1F</span>');
+    expect(html).toContain('<span class="tk-cm">// a &lt; b</span>');
+    expect(html).toContain('<span class="tk-st">"hi"</span>');
+    expect(html).toContain('<span class="tk-fn">Serial</span>');
+    // A word inside a comment or a string is not coloured as code.
+    expect(highlight('// if "x"')).toBe('<span class="tk-cm">// if "x"</span>');
+    // Unfinished comments and strings still paint, and nothing is lost.
+    expect(highlight('/* open').replace(/<[^>]+>/g, '')).toBe('/* open');
+  });
+});

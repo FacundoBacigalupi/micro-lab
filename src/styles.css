@@ -205,8 +205,20 @@ button.danger { background: #c0392b; border-color: #c0392b; color: #fff; }
 #code-panel { width: var(--code-width, 400px); flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-left: 1px solid var(--line); }
 #code-panel .bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; font-size: 12px; }
 #code-panel .bar strong { margin-right: auto; }
-#source, #code-panel pre { margin: 0; font: 12px/1.5 ui-monospace, Consolas, monospace; }
-#source { flex: 1; min-height: 0; resize: none; padding: 8px 10px; background: var(--bg); border: 0; border-block: 1px solid var(--line); border-radius: 0; user-select: text; tab-size: 2; }
+#source, #highlight, #code-panel pre { margin: 0; font: 12px/1.5 ui-monospace, Consolas, monospace; }
+/* The text is painted in #highlight, under a see-through textarea that only keeps the caret and the selection. */
+#editor { position: relative; flex: 1; min-height: 0; background: var(--bg); border-block: 1px solid var(--line); }
+#source, #code-panel #highlight { position: absolute; inset: 0; padding: 8px 10px; border: 0; border-radius: 0; tab-size: 2; white-space: pre; overflow: auto; }
+#source { resize: none; background: transparent; color: transparent; caret-color: var(--text); user-select: text; }
+#source::selection { background: color-mix(in srgb, var(--accent) 35%, transparent); }
+#code-panel #highlight { overflow: hidden; pointer-events: none; color: var(--text); }
+.tk-cm { color: var(--muted); font-style: italic; }
+.tk-st { color: var(--high); }
+.tk-nu, .tk-pp { color: var(--warning); }
+.tk-kw { color: var(--accent); }
+.tk-ty { color: color-mix(in srgb, var(--accent) 60%, var(--text)); }
+.tk-co { color: color-mix(in srgb, var(--warning) 60%, var(--text)); }
+.tk-fn { color: color-mix(in srgb, var(--high) 50%, var(--text)); }
 #code-panel pre { overflow: auto; padding: 4px 10px; white-space: pre-wrap; user-select: text; }
 #monitor { display: flex; flex-direction: column; flex: none; }
 #serial-input { flex: 1; min-width: 0; }
