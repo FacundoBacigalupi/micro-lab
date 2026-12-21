@@ -147,6 +147,26 @@ const register4 = chip('ex-register-4', 'Registro de 4 bits', [
   ['Q3', 'led', 'f3'],
 ]);
 
+// Data enters at IN and moves one flip-flop along on every rising clock edge.
+const shift4 = chip('ex-shift-4', 'Registro de desplazamiento', [
+  ['IN', 'switch'],
+  ['CLK', 'button'],
+  ['f0', 'chip:ex-d-flip-flop', 'IN', 'CLK'],
+  ['f1', 'chip:ex-d-flip-flop', 'f0', 'CLK'],
+  ['f2', 'chip:ex-d-flip-flop', 'f1', 'CLK'],
+  ['f3', 'chip:ex-d-flip-flop', 'f2', 'CLK'],
+  ['Q0', 'led', 'f0'],
+  ['Q1', 'led', 'f1'],
+  ['Q2', 'led', 'f2'],
+  ['Q3', 'led', 'f3'],
+]);
+
+place(shift4, {
+  IN: [40, 60], CLK: [40, 160],
+  f0: [160, 40], f1: [340, 40], f2: [520, 40], f3: [700, 40],
+  Q0: [200, 200], Q1: [380, 200], Q2: [560, 200], Q3: [740, 200],
+});
+
 // Ripple counter: each stage toggles when the previous one falls.
 const counter4 = chip('ex-counter-4', 'Contador de 4 bits', [
   ['CLK', 'clock'],
@@ -312,6 +332,22 @@ place(mux4, {
   o0: [620, 120], o1: [620, 360], o: [760, 240], Y: [900, 250],
 });
 
+// Turns a two-bit number into one active line out of four.
+const decoder = chip('ex-decoder-2', 'Decodificador 2 a 4', [
+  ['A0', 'switch'],
+  ['A1', 'switch'],
+  ['n0', 'not', 'A0'],
+  ['n1', 'not', 'A1'],
+  ['d0', 'and', 'n0', 'n1'],
+  ['d1', 'and', 'A0', 'n1'],
+  ['d2', 'and', 'n0', 'A1'],
+  ['d3', 'and', 'A0', 'A1'],
+  ['Y0', 'led', 'd0'],
+  ['Y1', 'led', 'd1'],
+  ['Y2', 'led', 'd2'],
+  ['Y3', 'led', 'd3'],
+]);
+
 // One bit of the ALU: op 00 = add, 01 = subtract, 10 = AND, 11 = OR.
 const aluBit = chip('ex-alu-bit', 'ALU de 1 bit', [
   ['A', 'switch'],
@@ -392,12 +428,14 @@ export const EXAMPLES: ChipDef[] = [
   fullAdder,
   adder4,
   mux4,
+  decoder,
   aluBit,
   alu4,
   srLatch,
   dLatch,
   dFlipFlop,
   register4,
+  shift4,
   counter4,
   waves,
   blink,

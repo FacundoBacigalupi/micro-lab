@@ -28,8 +28,8 @@ export const EXTENSIONS: Extension[] = [
     description: 'extGatesText',
     parts: ['not', 'and', 'or', 'nand', 'nor', 'xor', 'xnor'],
     examples: [
-      { id: 'math', title: 'arithmetic', ids: ['half-adder', 'full-adder', 'adder-4', 'mux-4', 'alu-bit', 'alu-4'] },
-      { id: 'memory', title: 'memory', ids: ['sr-latch', 'd-latch', 'd-flip-flop', 'register-4', 'counter-4', 'waves'] },
+      { id: 'math', title: 'arithmetic', ids: ['half-adder', 'full-adder', 'adder-4', 'mux-4', 'decoder-2', 'alu-bit', 'alu-4'] },
+      { id: 'memory', title: 'memory', ids: ['sr-latch', 'd-latch', 'd-flip-flop', 'register-4', 'shift-4', 'counter-4', 'waves'] },
     ],
   },
   { id: 'displays', name: 'extDisplays', description: 'extDisplaysText', parts: ['hex', 'seg7', 'matrix', 'lcd'], examples: [] },

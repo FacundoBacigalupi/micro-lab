@@ -219,6 +219,24 @@ describe('library', () => {
     }
   });
 
+  it('shifts bits along the register', () => {
+    const t = bench('ex-shift-4');
+    for (const bit of [1, 0, 1, 1]) {
+      t.set('IN', bit);
+      t.set('CLK', 1);
+      t.set('CLK', 0);
+    }
+    expect([0, 1, 2, 3].map((i) => t.get(`Q${i}`))).toEqual([1, 1, 0, 1]);
+  });
+
+  it('decodes two bits into one line', () => {
+    const t = bench('ex-decoder-2');
+    for (let n = 0; n < 4; n++) {
+      t.write('A', n);
+      expect(t.read('Y')).toBe(1 << n);
+    }
+  });
+
   it('counts clock cycles', () => {
     const t = bench('ex-counter-4');
     const start = t.read('Q');

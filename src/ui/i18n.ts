@@ -246,6 +246,8 @@ const es = {
   extAttiny: 'ATtiny85',
   extAttinyText: 'Microcontrolador AVR de 8 pines, el hermano chico del Arduino.',
   extNone: 'No hay extensiones activas: encendé alguna en «Extensiones».',
+  'ex-shift-4': 'Registro de desplazamiento',
+  'ex-decoder-2': 'Decodificador 2 a 4',
 };
 
 export type Key = keyof typeof es;
@@ -496,6 +498,8 @@ const en: Record<Key, string> = {
   extAttiny: 'ATtiny85',
   extAttinyText: 'The 8-pin AVR microcontroller, the Arduino\'s little brother.',
   extNone: 'No extensions are on: turn some on in «Extensions».',
+  'ex-shift-4': '4-bit shift register',
+  'ex-decoder-2': '2-to-4 decoder',
 };
 
 export type Language = 'es' | 'en';
