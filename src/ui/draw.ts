@@ -11,7 +11,7 @@ export interface Point {
   y: number;
 }
 
-export const BUILTINS: BuiltinType[] = ['switch', 'button', 'clock', 'led', 'hex', 'probe', 'arduino', 'pot', 'matrix', 'servo', 'lcd', 'not', 'and', 'or', 'nand', 'nor', 'xor', 'xnor'];
+export const BUILTINS: BuiltinType[] = ['switch', 'button', 'clock', 'led', 'hex', 'probe', 'arduino', 'pot', 'matrix', 'servo', 'lcd', 'note', 'not', 'and', 'or', 'nand', 'nor', 'xor', 'xnor'];
 
 /** Gates are called the same in every language. */
 export const partName = (type: BuiltinType) => (type === 'arduino' ? 'Arduino Uno' : isGate(type) ? type.toUpperCase() : t(type));
@@ -37,6 +37,7 @@ export function size(part: Part): { w: number; h: number } {
   if (part.type === 'matrix') return { w: 200, h: 160 };
   if (part.type === 'servo') return { w: 100, h: 100 };
   if (part.type === 'lcd') return { w: 300, h: 160 };
+  if (part.type === 'note') return { w: Math.max(80, Math.ceil(((part.label?.length ?? 4) * 7.5 + 24) / GRID) * GRID), h: 40 };
   if (isGate(part.type)) return { w: 60, h: 40 };
   return { w: 40, h: 40 };
 }
@@ -151,6 +152,9 @@ export function drawPart(part: Part, level: (side: 'i' | 'o', index: number) => 
   } else if (part.type === 'probe') {
     svg += `<rect class="body" width="40" height="40" rx="20"/>`;
     svg += `<path class="${level('i', 0) ? 'wave lit-stroke' : 'wave'}" d="M9 26 H16 V14 H26 V26 H32"/>`;
+  } else if (part.type === 'note') {
+    svg += `<rect class="body note" width="${w}" height="${h}" rx="4"/><text class="note-text" x="10" y="25">${escapeHtml(part.label ?? '')}</text>`;
+    return svg;
   } else if (part.type === 'servo') {
     const angle = extra.angle ?? 90;
     svg += `<rect class="body" width="${w}" height="${h}" rx="6"/>`;

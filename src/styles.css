@@ -187,6 +187,20 @@ section { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .menu-item small { margin-left: auto; color: var(--muted); font-size: 11px; }
 .menu .submenu { display: none; position: absolute; top: -4px; left: 100%; }
 
+/* Quick search and shortcuts */
+.quick { position: fixed; inset: 0; z-index: 60; display: flex; justify-content: center; align-items: flex-start; padding-top: 12vh; background: #0005; }
+.quick-box { width: min(560px, 92vw); max-height: 70vh; overflow: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 12px 40px #0008; }
+.quick-box input { width: 100%; padding: 10px 14px; font-size: 15px; border: 0; border-bottom: 1px solid var(--line); border-radius: 10px 10px 0 0; background: transparent; outline: none; }
+.quick-box ul { margin: 0; padding: 4px; list-style: none; }
+.quick-box li { display: flex; justify-content: space-between; gap: 16px; padding: 6px 10px; border-radius: 6px; cursor: pointer; }
+.quick-box li.on { background: color-mix(in srgb, var(--accent) 26%, transparent); }
+.quick-box li small, .quick-box li.none { color: var(--muted); }
+.quick-box.help { padding: 6px 18px 14px; user-select: text; }
+.quick-box.help h2 { margin: 10px 0; font-size: 15px; }
+.quick-box.help table { border-spacing: 0 5px; }
+.quick-box.help td:first-child { padding-right: 20px; white-space: nowrap; }
+kbd { padding: 1px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); font: 12px ui-monospace, Consolas, monospace; }
+
 /* Code editor */
 #code-panel { width: var(--code-width, 400px); flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-left: 1px solid var(--line); }
 #code-panel .bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; font-size: 12px; }
@@ -226,6 +240,8 @@ svg text.digit { font: 600 44px ui-monospace, monospace; fill: var(--high); }
 .part { cursor: move; }
 .body { fill: var(--surface); stroke: var(--outline); stroke-width: 1.5; }
 .body.chip { fill: var(--chip); }
+.body.note { fill: color-mix(in srgb, var(--warning) 22%, var(--surface)); stroke: var(--warning); stroke-dasharray: 4 3; }
+svg text.note-text { text-anchor: start; font-size: 13px; }
 .stroke { fill: none; stroke: var(--outline); stroke-width: 1.5; }
 .hit { fill: transparent; }
 .part.selected .body { stroke: var(--accent); stroke-width: 2.5; }

@@ -112,6 +112,7 @@ function addPart(type: Part['type'], at: Point): void {
   }
   remember();
   const part: Part = { id: store.newId('p'), type, x: 0, y: 0 };
+  if (type === 'note') part.label = t('noteText');
   if (type === 'switch' || type === 'button' || type === 'led' || type === 'probe' || type === 'pot') {
     // Inputs and outputs get a name, since it becomes the pin name of a chip.
     const prefix = type === 'probe' ? 'CH' : type === 'pot' ? 'P' : t(type === 'led' ? 'outputPrefix' : 'inputPrefix');
@@ -198,6 +199,33 @@ function paste(at?: Point): void {
   selected = new Set(ids.values());
   // Pasting again puts the next copy further along.
   if (!at) clipboard = structuredClone({ parts: clipboard.parts.map((p) => ({ ...p, x: p.x + dx, y: p.y + dy })), wires: clipboard.wires });
+  changed();
+}
+
+function alignSelected(mode: 'left' | 'right' | 'top' | 'bottom' | 'spread'): void {
+  const parts = doc.circuit.parts.filter((p) => selected.has(p.id));
+  if (readOnly() || parts.length < 2) return;
+  remember();
+  const box = (p: Part) => ({ ...size(p), x: p.x, y: p.y });
+  if (mode === 'left') for (const p of parts) p.x = Math.min(...parts.map((q) => q.x));
+  else if (mode === 'top') for (const p of parts) p.y = Math.min(...parts.map((q) => q.y));
+  else if (mode === 'right') {
+    const edge = Math.max(...parts.map((q) => box(q).x + box(q).w));
+    for (const p of parts) p.x = snap(edge - box(p).w);
+  } else if (mode === 'bottom') {
+    const edge = Math.max(...parts.map((q) => box(q).y + box(q).h));
+    for (const p of parts) p.y = snap(edge - box(p).h);
+  } else {
+    // The same gap between neighbours, from the first to the last.
+    const row = [...parts].sort((a, b) => a.x - b.x);
+    const span = box(row[row.length - 1]).x + box(row[row.length - 1]).w - row[0].x;
+    const gap = (span - row.reduce((sum, p) => sum + box(p).w, 0)) / (row.length - 1);
+    let x = row[0].x;
+    for (const p of row) {
+      p.x = snap(x);
+      x += box(p).w + gap;
+    }
+  }
   changed();
 }
 
@@ -605,13 +633,15 @@ function renderAnalyzer(): void {
 function renderInspector(): void {
   const inspector = $('#inspector');
   const only = selected.size === 1 ? findPart([...selected][0]) : undefined;
-  const nameable = only && ['switch', 'button', 'led', 'clock', 'probe', 'pot'].includes(only.type) && !readOnly();
+  const nameable = only && NAMEABLE.includes(only.type) && !readOnly();
   inspector.hidden = !nameable;
   if (!nameable) return;
   const knob = $<HTMLInputElement>('#knob');
   knob.hidden = only.type !== 'pot';
   knob.value = String(only.value ?? 512);
   const input = $<HTMLInputElement>('#label');
+  // A note is a sentence; the names of pins are short.
+  input.maxLength = only.type === 'note' ? 80 : 12;
   if (input.dataset.part !== only.id) {
     input.dataset.part = only.id;
     input.value = only.label ?? '';
@@ -799,7 +829,8 @@ function renderPalette(): void {
       t('parts'),
       group('io', t('io'), builtins(IO), 'sub') +
         group('gates', t('gates'), builtins(GATES), 'sub') +
-        group('micro', t('micro'), builtins(MICRO), 'sub'),
+        group('micro', t('micro'), builtins(MICRO), 'sub') +
+        group('other', t('notes'), builtins(OTHER), 'sub'),
     ) +
     group(
       'examples',
@@ -941,6 +972,11 @@ function click(part: Part): void {
     coding = null;
     selected.clear();
     fit();
+  } else if (part.type === 'note' && double && !readOnly()) {
+    selected = new Set([part.id]);
+    render();
+    $<HTMLInputElement>('#label').focus();
+    $<HTMLInputElement>('#label').select();
   } else if (part.type === 'switch' && !readOnly()) {
     part.on = !part.on;
     sim.setSource(part.id, part.on);
@@ -957,6 +993,7 @@ board.addEventListener('dblclick', (event) => {
 const IO = BUILTINS.slice(0, 5);
 const GATES = BUILTINS.filter(isGate);
 const MICRO: BuiltinType[] = ['arduino', 'matrix', 'lcd', 'servo', 'pot', 'probe'];
+const OTHER: BuiltinType[] = ['note'];
 
 /** Submenu that adds a part at `at`; used by the board menu and the quick search. */
 function addMenu(at: Point): MenuItem[] {
@@ -972,6 +1009,7 @@ function addMenu(at: Point): MenuItem[] {
     group(t('io'), IO),
     group(t('gates'), GATES),
     group(t('micro'), MICRO),
+    group(t('notes'), OTHER),
     { label: t('mine'), items: [...store.folders().map((name) => group(name, own(name))), ...own(undefined).map(entry)] },
   ];
 }
@@ -980,6 +1018,26 @@ function addMenu(at: Point): MenuItem[] {
 function isKnown(type: string): boolean {
   const inner = chipId(type as Part['type']);
   return inner ? !!store.resolve(inner) : (BUILTINS as string[]).includes(type);
+}
+
+const SHORTCUT_ROWS = 16;
+
+function showShortcuts(): void {
+  const rows = Array.from({ length: SHORTCUT_ROWS }, (_, i) => `<tr><td><kbd>${escapeHtml(t(`scKeys${i}` as Key))}</kbd></td><td>${escapeHtml(t(`scText${i}` as Key))}</td></tr>`);
+  const dialog = document.createElement('div');
+  dialog.className = 'quick';
+  dialog.innerHTML = `<div class="quick-box help"><h2>${t('shortcuts')}</h2><table>${rows.join('')}</table></div>`;
+  const close = () => {
+    dialog.remove();
+    window.removeEventListener('keydown', onKey, true);
+  };
+  const onKey = (event: KeyboardEvent) => {
+    event.stopPropagation();
+    if (event.key === 'Escape' || event.key === '?') close();
+  };
+  dialog.addEventListener('pointerdown', (event) => event.target === dialog && close());
+  window.addEventListener('keydown', onKey, true);
+  document.body.append(dialog);
 }
 
 /** Where the pointer was last over the board, for parts added with a key. */
@@ -1025,6 +1083,7 @@ function quickSearch(at: Point | null = pointerAt, from?: PinEnd): void {
         ['fit', () => (fit(), render())],
         ['pause2', () => $('#play').click()],
         ['step', () => $('#step').click()],
+        ['shortcuts', showShortcuts],
         ['export', () => $('#export').click()],
         ['import', () => $('#import').click()],
         ['toLight', () => $('#theme').click()],
@@ -1080,7 +1139,7 @@ makeSplitter('#split-side', '--side-width', { target: '#palette', grow: 1, min: 
 makeSplitter('#split-code', '--code-width', { target: '#code-panel', grow: -1, min: 260, max: 1200 });
 makeSplitter('#split-analyzer', '--analyzer-height', { target: '#analyzer', vertical: true, grow: -1, min: 80, max: 600 });
 
-const NAMEABLE = ['switch', 'button', 'led', 'clock', 'probe', 'pot'];
+const NAMEABLE = ['switch', 'button', 'led', 'clock', 'probe', 'pot', 'note'];
 
 function boardMenu(x: number, y: number, hit?: string): void {
   const at = toWorld({ clientX: x, clientY: y });
@@ -1103,6 +1162,19 @@ function boardMenu(x: number, y: number, hit?: string): void {
       );
     }
     if (NAMEABLE.includes(part.type) && !locked) items.push({ label: t('rename'), run: () => { $<HTMLInputElement>('#label').focus(); $<HTMLInputElement>('#label').select(); } });
+    if (selected.size > 1 && !locked) {
+      items.push({
+        label: t('alignMenu'),
+        items: [
+          { label: t('alignLeft'), run: () => alignSelected('left') },
+          { label: t('alignRight'), run: () => alignSelected('right') },
+          { label: t('alignTop'), run: () => alignSelected('top') },
+          { label: t('alignBottom'), run: () => alignSelected('bottom') },
+          'separator',
+          { label: t('spread'), run: () => alignSelected('spread') },
+        ],
+      });
+    }
     items.push(
       'separator',
       { label: t('duplicate'), hint: 'Ctrl+D', disabled: locked, run: duplicateSelected },
@@ -1465,6 +1537,7 @@ $('#tabs').addEventListener('dblclick', (event) => {
 $('#save').addEventListener('click', () => save(false));
 $('#save-as').addEventListener('click', () => save(true));
 $('#search').addEventListener('click', () => quickSearch(null));
+$('#shortcuts').addEventListener('click', showShortcuts);
 $('#undo').addEventListener('click', undo);
 $('#redo').addEventListener('click', redo);
 $('#fit').addEventListener('click', () => {
@@ -1505,6 +1578,7 @@ window.addEventListener('keydown', (event) => {
   if (codeFull && !command) return;
   if (key === ' ') spaceHeld = true;
   else if (key === 'delete' || key === 'backspace') removeSelected();
+  else if (key === '?') showShortcuts();
   else if (command && key === 'k') quickSearch();
   else if (command && event.shiftKey && key === 'p') quickSearch();
   else if (!command && !event.altKey && HOTKEYS[key] && !readOnly()) {
