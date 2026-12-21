@@ -10,6 +10,7 @@ import { elbow, junctions, route } from './ui/router';
 import { compileSketch, DEFAULT_SKETCH } from './ui/code';
 import * as store from './ui/store';
 import { drawWaves } from './ui/waves';
+import { showMenu, type MenuItem } from './ui/menu';
 import { theme, toggleTheme } from './ui/theme';
 import './styles.css';
 
@@ -233,6 +234,29 @@ function closeTab(index: number): void {
   tabs.splice(index, 1);
   if (!tabs.length) tabs.push(newTab(blank()));
   show(index < active || active >= tabs.length ? Math.max(0, active - 1) : active);
+}
+
+/** Closes the tabs besides this one, or only those to its right. */
+function closeOthers(index: number, which: 'others' | 'right'): void {
+  stash();
+  const keep = tabs[index];
+  for (let i = tabs.length - 1; i >= 0; i--) {
+    if (tabs[i] === keep || (which === 'right' && i < index)) continue;
+    closeTab(i);
+  }
+}
+
+function keepOpen(index: number): void {
+  if (index === active) doc.preview = false;
+  else tabs[index].doc.preview = false;
+  saveDraft();
+  render();
+}
+
+function duplicateTab(index: number): void {
+  stash();
+  const from = tabs[index].doc;
+  open({ chipId: null, name: nameOf(from), circuit: structuredClone(from.circuit), dirty: true });
 }
 
 function openChip(id: string): void {
@@ -844,16 +868,54 @@ palette.addEventListener('click', (event) => {
   const { type, open: toOpen, delete: toDelete } = button.dataset;
   if (toOpen) openChip(toOpen);
   else if (toDelete) removeChip(toDelete);
-  else if (type) {
-    const inner = chipId(type as Part['type']);
-    const probe: Part = { id: '', type: type as Part['type'], x: 0, y: 0 };
-    const pins = pinsOf(probe, store.resolve);
-    if (inner && !pins.inputs.length && !pins.outputs.length) return openChip(inner);
-    const box = board.getBoundingClientRect();
-    const offset = (cascade++ % 6) * GRID;
-    const center = toWorld({ clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 });
-    addPart(type as Part['type'], { x: center.x + offset, y: center.y + offset });
+  else if (type) placeFromPanel(type as Part['type']);
+});
+
+/** Adds a part at the centre of the board; an example without pins opens in a tab instead. */
+function placeFromPanel(type: Part['type']): void {
+  const inner = chipId(type);
+  const pins = pinsOf({ id: '', type, x: 0, y: 0 }, store.resolve);
+  if (inner && !pins.inputs.length && !pins.outputs.length) return openChip(inner);
+  const box = board.getBoundingClientRect();
+  const offset = (cascade++ % 6) * GRID;
+  const center = toWorld({ clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 });
+  addPart(type, { x: center.x + offset, y: center.y + offset });
+}
+
+palette.addEventListener('contextmenu', (event) => {
+  event.preventDefault();
+  const target = event.target as HTMLElement;
+  if (target.matches('input.inline')) return;
+  const type = target.closest<HTMLElement>('[data-type]')?.dataset.type as Part['type'] | undefined;
+  const folder = target.closest<HTMLElement>('[data-folder]');
+  const inner = type ? chipId(type) : null;
+  const items: MenuItem[] = [];
+  if (type) {
+    items.push({ label: t('addToBoard'), run: () => placeFromPanel(type) });
+    if (inner) items.push({ label: t('openInTab'), run: () => openChip(inner) });
+    if (inner && store.isOwn(inner)) {
+      const current = store.library.find((c) => c.id === inner)?.folder;
+      const targets = ['', ...store.folders()].filter((name) => (name || undefined) !== current);
+      items.push(
+        'separator',
+        { label: t('rename'), run: () => startEditing({ kind: 'chip', id: inner }) },
+        { label: t('moveTo'), items: targets.map((name) => ({ label: name || t('noFolder'), run: () => (store.moveChip(inner, name || undefined), renderPalette()) })) },
+        { label: t('delete'), run: () => removeChip(inner) },
+      );
+    }
+  } else if (folder && folder.dataset.folder) {
+    const name = folder.dataset.folder;
+    items.push(
+      { label: t('rename'), run: () => startEditing({ kind: 'folder', name }) },
+      { label: t('deleteFolder'), run: () => (store.changeFolder(name), renderPalette()) },
+    );
+  } else if (target.closest('[data-group="mine"]') || !target.closest('[data-group]')) {
+    items.push(
+      { label: t('newCircuit'), run: () => open(blank()) },
+      { label: t('newFolder'), run: () => startEditing({ kind: 'new-folder' }) },
+    );
   }
+  if (items.length) showMenu(event.clientX, event.clientY, items);
 });
 
 palette.addEventListener('keydown', (event) => {
@@ -997,6 +1059,21 @@ $('#tabs').addEventListener('mousedown', (event) => {
 $('#tabs').addEventListener('auxclick', (event) => {
   const tab = (event.target as HTMLElement).closest<HTMLElement>('[data-index]');
   if (event.button === 1 && tab) closeTab(Number(tab.dataset.index));
+});
+$('#tabs').addEventListener('contextmenu', (event) => {
+  event.preventDefault();
+  const index = Number((event.target as HTMLElement).closest<HTMLElement>('[data-index]')?.dataset.index ?? -1);
+  if (index < 0) return showMenu(event.clientX, event.clientY, [{ label: t('newCircuit'), run: () => open(blank()) }]);
+  const tab = tabs[index];
+  const it = index === active ? doc : tab.doc;
+  showMenu(event.clientX, event.clientY, [
+    { label: t('close'), run: () => closeTab(index) },
+    { label: t('closeOthers'), disabled: tabs.length < 2, run: () => closeOthers(index, 'others') },
+    { label: t('closeRight'), disabled: index === tabs.length - 1, run: () => closeOthers(index, 'right') },
+    'separator',
+    { label: t('keepOpen'), disabled: !it.preview, run: () => keepOpen(index) },
+    { label: t('duplicateTab'), run: () => duplicateTab(index) },
+  ]);
 });
 $('#tabs').addEventListener('dblclick', (event) => {
   if ((event.target as HTMLElement).dataset.tab === undefined || !doc.preview) return;

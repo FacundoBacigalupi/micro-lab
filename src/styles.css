@@ -168,6 +168,15 @@ section { flex: 1; position: relative; display: flex; flex-direction: column; mi
 #board-options select { margin-left: 6px; }
 .body.chip.arduino { fill: #4a3a8c; }
 
+/* Context menu */
+.menu { position: fixed; z-index: 50; min-width: 180px; padding: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 28px #0007; font-size: 13px; }
+.menu hr { margin: 4px 2px; border: 0; border-top: 1px solid var(--line); }
+.menu-item { position: relative; display: flex; align-items: center; gap: 24px; padding: 5px 10px; border-radius: 5px; cursor: default; white-space: nowrap; }
+.menu-item:hover:not(.disabled) { background: color-mix(in srgb, var(--accent) 24%, transparent); }
+.menu-item.disabled { color: var(--muted); opacity: 0.6; }
+.menu-item small { margin-left: auto; color: var(--muted); font-size: 11px; }
+.menu .submenu { display: none; position: absolute; top: -4px; left: 100%; }
+
 /* Code editor */
 #code-panel { width: 400px; display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-left: 1px solid var(--line); }
 #code-panel .bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; font-size: 12px; }

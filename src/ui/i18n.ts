@@ -104,6 +104,15 @@ const es = {
   circuitWord: 'Circuito',
   folderWord: 'Carpeta',
   newCircuit: 'Nuevo circuito',
+  addToBoard: 'Agregar al tablero',
+  openInTab: 'Abrir en una pestaña',
+  moveTo: 'Mover a…',
+  noFolder: 'Sin carpeta',
+  deleteFolder: 'Borrar carpeta',
+  closeOthers: 'Cerrar las otras',
+  closeRight: 'Cerrar las de la derecha',
+  keepOpen: 'Mantener abierta',
+  duplicateTab: 'Duplicar pestaña',
 };
 
 export type Key = keyof typeof es;
@@ -212,6 +221,15 @@ const en: Record<Key, string> = {
   circuitWord: 'Circuit',
   folderWord: 'Folder',
   newCircuit: 'New circuit',
+  addToBoard: 'Add to board',
+  openInTab: 'Open in a tab',
+  moveTo: 'Move to…',
+  noFolder: 'No folder',
+  deleteFolder: 'Delete folder',
+  closeOthers: 'Close others',
+  closeRight: 'Close to the right',
+  keepOpen: 'Keep open',
+  duplicateTab: 'Duplicate tab',
 };
 
 export type Language = 'es' | 'en';
