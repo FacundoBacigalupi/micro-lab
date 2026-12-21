@@ -42,6 +42,21 @@
 - [ ] Other microcontrollers (Pico, ESP32, ATtiny85): each would bring its own part, emulator and examples
 - [ ] Extensions that add parts and examples written by someone else (loaded from a file)
 
+## Learning and showing off
+
+- [ ] Challenges, several kinds (build each piece from NAND, hit a target truth table, fix a broken circuit…)
+- [ ] A tutorial in steps, each one continuing the last, that ends in something cool that was built along the way
+- [ ] A mega build that shows what the page can do and gives ideas (Doom itself will not fit an ATmega328P, so something in that spirit)
+- [ ] A tutorial on how to add and write your own extensions
+
+## Running it locally
+
+Everyone hosts it on their own machine, so it has to be easy to install and open.
+
+- [ ] One command, or a double click, that installs what is missing, builds and opens the page
+- [ ] If compiling needs something that is not there (`arduino-cli` and the AVR core), ask before installing it
+- [ ] An extension that needs a compiler or a toolchain asks before installing it, and says what it is and where it goes
+
 ## Signal
 
 - [x] Optional gate delay (instant or slow-motion real propagation)
