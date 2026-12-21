@@ -189,6 +189,8 @@ kbd { padding: 1px 6px; border: 1px solid var(--line); border-radius: 4px; backg
 .ext-card .ext-contents { font-size: 12px; color: var(--text); opacity: 0.7; }
 .ext-card small { margin-left: 8px; padding: 1px 7px; border-radius: 8px; background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--accent); font-size: 11px; }
 .ext-card button { flex: none; }
+.ext-actions { display: flex; flex-direction: column; gap: 6px; }
+.quick-box.ext footer { display: flex; justify-content: flex-end; padding: 10px 12px; border-top: 1px solid var(--line); }
 .ext-none { margin: 8px; color: var(--muted); }
 
 /* Notices and questions */
@@ -197,6 +199,7 @@ kbd { padding: 1px 6px; border: 1px solid var(--line); border-radius: 4px; backg
 .toast.error { border-left-color: var(--warning); }
 .quick-box.ask { padding: 18px 20px 14px; }
 .quick-box.ask p { margin: 0 0 16px; user-select: text; }
+.quick-box.ask input { width: 100%; margin: 0 0 16px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); }
 .quick-box.ask .buttons { display: flex; justify-content: flex-end; gap: 8px; }
 button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent, #fff); }
 button.danger { background: #c0392b; border-color: #c0392b; color: #fff; }

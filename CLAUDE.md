@@ -17,6 +17,7 @@ Extends Logic Lab (`../logic-lab`, kept simple and separate): a web logic circui
 | Document | Contents |
 |---|---|
 | [Docs/usage.md](Docs/usage.md) | Controls and behaviour, from the user's side |
+| [Docs/extensions.md](Docs/extensions.md) | How to make and share extensions (circuit packs) |
 | [Docs/architecture.md](Docs/architecture.md) | Modules, simulation, chips, routing and storage |
 | [Docs/development.md](Docs/development.md) | Commands, tests and how to add parts or examples |
 | [TODO.md](TODO.md) | Pending work and what has not been verified |

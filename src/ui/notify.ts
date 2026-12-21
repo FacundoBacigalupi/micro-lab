@@ -48,3 +48,37 @@ export function ask(text: string, accept: string, cancel: string, danger = false
     yes.focus();
   });
 }
+
+/** A question answered with a line of text; `null` when cancelled. */
+export function promptText(text: string, initial: string, accept: string, cancel: string): Promise<string | null> {
+  return new Promise((resolve) => {
+    const overlay = document.createElement('div');
+    overlay.className = 'quick';
+    overlay.innerHTML = `<div class="quick-box ask" role="dialog"><p></p><input autocomplete="off" spellcheck="false" /><div class="buttons"><button class="cancel"></button><button class="accept primary"></button></div></div>`;
+    overlay.querySelector('p')!.textContent = text;
+    const input = overlay.querySelector('input')!;
+    input.value = initial;
+    const yes = overlay.querySelector<HTMLButtonElement>('.accept')!;
+    const no = overlay.querySelector<HTMLButtonElement>('.cancel')!;
+    yes.textContent = accept;
+    no.textContent = cancel;
+    const done = (answer: string | null) => {
+      window.removeEventListener('keydown', onKey, true);
+      overlay.remove();
+      resolve(answer);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Enter' && event.key !== 'Escape') return;
+      event.stopPropagation();
+      event.preventDefault();
+      done(event.key === 'Enter' ? input.value.trim() : null);
+    };
+    yes.addEventListener('click', () => done(input.value.trim()));
+    no.addEventListener('click', () => done(null));
+    overlay.addEventListener('pointerdown', (event) => event.target === overlay && done(null));
+    window.addEventListener('keydown', onKey, true);
+    document.body.append(overlay);
+    input.focus();
+    input.select();
+  });
+}

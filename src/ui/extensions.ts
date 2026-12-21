@@ -1,6 +1,8 @@
 import type { BuiltinType } from '../engine/types';
 import { partName } from './draw';
 import { t, type Key } from './i18n';
+import { notify } from './notify';
+import * as store from './store';
 
 /**
  * An extension is a pack of parts and examples. The ones that are turned on are what the side panel,
@@ -9,18 +11,25 @@ import { t, type Key } from './i18n';
  */
 export interface Extension {
   id: string;
-  name: Key;
-  description: Key;
+  /** A text key for the built-in ones; the plain text for those that came from a file. */
+  name: Key | string;
+  description: Key | string;
+  /** Installed from a file by the user, so it can be removed. */
+  custom?: boolean;
   /** Cannot be turned off: the program is not much without it. */
   core?: boolean;
   /** Not available yet; listed to show where the program is going. */
   planned?: boolean;
   parts: BuiltinType[];
   /** Built-in examples, in lists with a title; the ids are the ones in the examples, without the `ex-`. */
-  examples: { id: string; title: Key; ids: string[] }[];
+  examples: { id: string; title: Key | string; ids: string[] }[];
 }
 
-export const EXTENSIONS: Extension[] = [
+export const extName = (e: Extension): string => (e.custom ? e.name : t(e.name as Key));
+export const extAbout = (e: Extension): string => (e.custom ? e.description : t(e.description as Key));
+export const groupTitle = (e: Extension, title: string): string => (e.custom ? title : t(title as Key));
+
+const BUILT_IN: Extension[] = [
   { id: 'io', name: 'extIo', description: 'extIoText', core: true, parts: ['switch', 'button', 'clock', 'led', 'high', 'low'], examples: [] },
   {
     id: 'gates',
@@ -47,6 +56,19 @@ export const EXTENSIONS: Extension[] = [
   { id: 'attiny', name: 'extAttiny', description: 'extAttinyText', planned: true, parts: [], examples: [] },
 ];
 
+/** The built-in extensions, then the ones installed from files. */
+export const allExtensions = (): Extension[] => [
+  ...BUILT_IN,
+  ...store.userExtensions.map((u): Extension => ({
+    id: `user.${u.id}`,
+    name: u.name,
+    description: u.description,
+    custom: true,
+    parts: [],
+    examples: u.groups.map((g) => ({ id: g.id, title: g.title, ids: g.chips.map((c) => c.id.replace(/^ex-/, '')) })),
+  })),
+];
+
 const KEY = 'micro-lab.extensions-off';
 
 /** The ones turned off, so that an extension added later starts turned on. */
@@ -59,17 +81,17 @@ export function toggle(id: string): void {
   localStorage.setItem(KEY, JSON.stringify([...off]));
 }
 
-export const active = (): Extension[] => EXTENSIONS.filter(isOn);
+export const active = (): Extension[] => allExtensions().filter(isOn);
 
 /** Whether the part can be offered: any extension that has it is on, or none has it. */
 export function partOffered(type: string): boolean {
-  const owners = EXTENSIONS.filter((e) => (e.parts as string[]).includes(type));
+  const owners = allExtensions().filter((e) => (e.parts as string[]).includes(type));
   return !owners.length || owners.some(isOn);
 }
 
 /** Same for a built-in example, by its id with the `ex-`. */
 export function exampleOffered(id: string): boolean {
-  const owners = EXTENSIONS.filter((e) => e.examples.some((group) => group.ids.includes(id.replace(/^ex-/, ''))));
+  const owners = allExtensions().filter((e) => e.examples.some((group) => group.ids.includes(id.replace(/^ex-/, ''))));
   return !owners.length || owners.some(isOn);
 }
 
@@ -80,11 +102,28 @@ export function openExtensions(changed: () => void): void {
   dialog?.remove();
   dialog = document.createElement('div');
   dialog.className = 'quick';
-  dialog.innerHTML = `<div class="quick-box ext"><header><strong></strong><button class="icon close"></button></header><input autocomplete="off" spellcheck="false" /><div class="ext-list"></div></div>`;
+  dialog.innerHTML = `<div class="quick-box ext"><header><strong></strong><button class="icon close"></button></header><input autocomplete="off" spellcheck="false" /><div class="ext-list"></div><footer><button class="add-file"></button><input type="file" accept=".json,application/json" hidden /></footer></div>`;
   const box = dialog;
   const input = box.querySelector('input')!;
   const list = box.querySelector<HTMLElement>('.ext-list')!;
   box.querySelector('strong')!.textContent = t('extensions');
+  const pick = box.querySelector<HTMLInputElement>('input[type=file]')!;
+  const addFile = box.querySelector<HTMLButtonElement>('.add-file')!;
+  addFile.textContent = t('extAddFile');
+  addFile.addEventListener('click', () => pick.click());
+  pick.addEventListener('change', async () => {
+    const file = pick.files?.[0];
+    pick.value = '';
+    if (!file) return;
+    try {
+      const installed = store.installExtension(await file.text());
+      notify(t('extInstalled', { name: installed.name }));
+      changed();
+      draw();
+    } catch (error) {
+      notify(t('extInstallFailed', { error: (error as Error).message }), 'error');
+    }
+  });
   input.placeholder = t('extSearch');
   const close = () => {
     window.removeEventListener('keydown', onKey, true);
@@ -104,8 +143,8 @@ export function openExtensions(changed: () => void): void {
 
   function draw(): void {
     const query = input.value.trim().toLowerCase();
-    const shown = EXTENSIONS.filter((e) => {
-      const text = [t(e.name), t(e.description), ...e.parts.map(partName)].join(' ').toLowerCase();
+    const shown = allExtensions().filter((e) => {
+      const text = [extName(e), extAbout(e), ...e.parts.map(partName)].join(' ').toLowerCase();
       return !query || text.includes(query);
     });
     list.replaceChildren(
@@ -114,11 +153,11 @@ export function openExtensions(changed: () => void): void {
         card.className = 'ext-card' + (isOn(extension) ? ' on' : '');
         const info = document.createElement('div');
         const title = document.createElement('strong');
-        title.textContent = t(extension.name);
+        title.textContent = extName(extension);
         const badge = document.createElement('small');
-        badge.textContent = extension.planned ? t('extPlanned') : extension.core ? t('extCore') : isOn(extension) ? t('extEnabled') : '';
+        badge.textContent = extension.planned ? t('extPlanned') : extension.core ? t('extCore') : extension.custom ? t('extFromFile') : isOn(extension) ? t('extEnabled') : '';
         const about = document.createElement('p');
-        about.textContent = t(extension.description);
+        about.textContent = extAbout(extension);
         const contents = document.createElement('p');
         contents.className = 'ext-contents';
         const examples = extension.examples.reduce((sum, group) => sum + group.ids.length, 0);
@@ -133,7 +172,20 @@ export function openExtensions(changed: () => void): void {
           changed();
           draw();
         });
-        card.append(info, button);
+        const actions = document.createElement('div');
+        actions.className = 'ext-actions';
+        actions.append(button);
+        if (extension.custom) {
+          const remove = document.createElement('button');
+          remove.textContent = t('extRemove');
+          remove.addEventListener('click', () => {
+            store.removeExtension(extension.id.replace(/^user\./, ''));
+            changed();
+            draw();
+          });
+          actions.append(remove);
+        }
+        card.append(info, actions);
         return card;
       }),
     );

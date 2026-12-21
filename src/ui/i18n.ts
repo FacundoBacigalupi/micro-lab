@@ -252,6 +252,16 @@ const es = {
   selectSeveral: 'Seleccionar varias',
   selectSeveralOn: 'Tocá las piezas para sumarlas o sacarlas de la selección.',
   selectingSeveral: 'Seleccionando varias: {n}',
+  badExtension: 'El archivo no es una extensión de Micro Lab.',
+  extAddFile: 'Agregar desde un archivo…',
+  extInstalled: 'Extensión «{name}» instalada.',
+  extInstallFailed: 'No se pudo instalar: {error}',
+  extFromFile: 'Desde un archivo',
+  extRemove: 'Quitar',
+  extExportMenu: 'Exportar mis circuitos como extensión…',
+  extExportAsk: 'Nombre de la extensión (se exportan todos tus circuitos; las carpetas pasan a ser listas):',
+  extExport: 'Exportar',
+  nothingToExport: 'Todavía no guardaste ningún circuito.',
 };
 
 export type Key = keyof typeof es;
@@ -508,6 +518,16 @@ const en: Record<Key, string> = {
   selectSeveral: 'Select several',
   selectSeveralOn: 'Tap parts to add them to the selection or take them out.',
   selectingSeveral: 'Selecting several: {n}',
+  badExtension: 'The file is not a Micro Lab extension.',
+  extAddFile: 'Add from a file…',
+  extInstalled: 'Extension “{name}” installed.',
+  extInstallFailed: 'Could not install: {error}',
+  extFromFile: 'From a file',
+  extRemove: 'Remove',
+  extExportMenu: 'Export my circuits as an extension…',
+  extExportAsk: 'Name of the extension (all your circuits are exported; folders become lists):',
+  extExport: 'Export',
+  nothingToExport: 'You have not saved any circuit yet.',
 };
 
 export type Language = 'es' | 'en';

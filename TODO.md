@@ -40,14 +40,15 @@
 
 - [x] Registry of extensions that choose what the panels offer (`src/ui/extensions.ts`)
 - [ ] Other microcontrollers (Pico, ESP32, ATtiny85): each would bring its own part, emulator and examples
-- [ ] Extensions that add parts and examples written by someone else (loaded from a file)
+- [x] Extensions made of circuits, loaded from a file or exported from your own (`Docs/extensions.md`)
+- [ ] Extensions that add parts, which needs code: decide how to run it safely, and ask before installing a toolchain
 
 ## Learning and showing off
 
 - [ ] Challenges, several kinds (build each piece from NAND, hit a target truth table, fix a broken circuit…)
 - [ ] A tutorial in steps, each one continuing the last, that ends in something cool that was built along the way
 - [ ] A mega build that shows what the page can do and gives ideas (Doom itself will not fit an ATmega328P, so something in that spirit)
-- [ ] A tutorial on how to add and write your own extensions
+- [x] A tutorial on how to add and write your own extensions (`Docs/extensions.md`; covers circuit packs only)
 
 ## Running it locally
 

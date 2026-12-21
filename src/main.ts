@@ -13,8 +13,8 @@ import * as store from './ui/store';
 import { drawWaves, snapToEdge, timeAt } from './ui/waves';
 import { icon, type IconName } from './ui/icons';
 import { closeMenu, showMenu, type MenuItem } from './ui/menu';
-import { ask, notify } from './ui/notify';
-import { active as activeExtensions, exampleOffered, openExtensions, partOffered } from './ui/extensions';
+import { ask, notify, promptText } from './ui/notify';
+import { active as activeExtensions, exampleOffered, extName, groupTitle, openExtensions, partOffered } from './ui/extensions';
 import { openQuick, type Entry } from './ui/quick';
 import { setTheme, theme, THEMES, type Theme } from './ui/theme';
 import './themes.css';
@@ -1016,11 +1016,10 @@ function renderPalette(): void {
   // What the extensions that are on offer.
   const partGroups = activeExtensions()
     .filter((e) => e.parts.length)
-    .map((e) => group(`x-${e.id}`, t(e.name), builtins(e.parts), 'sub'))
+    .map((e) => group(`x-${e.id}`, extName(e), builtins(e.parts), 'sub'))
     .join('');
   const exampleGroups = activeExtensions()
-    .flatMap((e) => e.examples)
-    .map((g) => group(`ex-${g.id}`, t(g.title), examples(g.ids), 'sub'))
+    .flatMap((e) => e.examples.map((g) => group(`ex-${g.id}`, groupTitle(e, g.title), examples(g.ids), 'sub')))
     .join('');
 
   $('#palette').innerHTML =
@@ -1266,7 +1265,7 @@ function addMenu(at: Point): MenuItem[] {
   const recents = store.recent.filter(isKnown);
   return [
     ...(recents.length ? [...recents.slice(0, 4).map(entry), 'separator' as const] : []),
-    ...activeExtensions().filter((e) => e.parts.length).map((e) => group(t(e.name), e.parts)),
+    ...activeExtensions().filter((e) => e.parts.length).map((e) => group(extName(e), e.parts)),
     { label: t('mine'), items: [...store.folders().map((name) => group(name, own(name))), ...own(undefined).map(entry)] },
   ];
 }
@@ -1327,7 +1326,7 @@ function quickSearch(at: Point | null = pointerAt, from?: PinEnd): void {
   const everything = [
     ...BUILTINS.filter(partOffered).map((type) => part(type, t('groupPart'))),
     ...store.library.map((c) => part(`chip:${c.id}`, t('groupCircuit'))),
-    ...EXAMPLES.filter((c) => exampleOffered(c.id)).map((c) => part(`chip:${c.id}`, t('groupExample'))),
+    ...[...EXAMPLES, ...store.extensionChips()].filter((c) => exampleOffered(c.id)).map((c) => part(`chip:${c.id}`, t('groupExample'))),
   ];
   const actions: Entry[] = from
     ? []
@@ -1877,6 +1876,7 @@ function topMenu(name: string): MenuItem[] {
       { label: t('saveAs'), run: () => save(true) },
       'separator',
       { label: t('exportLibrary'), run: exportLibrary },
+      { label: t('extExportMenu'), run: exportAsExtension },
       { label: t('importLibrary'), run: () => $('#file').click() },
     ];
   }
@@ -1963,6 +1963,17 @@ for (const button of document.querySelectorAll<HTMLElement>('[data-menu-top]')) 
   // With a menu open, moving over another title opens that one, as in VS Code.
   button.addEventListener('pointerenter', () => openTop && openTop !== button.dataset.menuTop && openTopMenu(button));
 }
+async function exportAsExtension(): Promise<void> {
+  if (!store.library.length) return notify(t('nothingToExport'), 'error');
+  const name = await promptText(t('extExportAsk'), '', t('extExport'), t('cancel'));
+  if (!name) return;
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([store.exportExtension(name, '')], { type: 'application/json' }));
+  link.download = `${name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'pack'}.micro-lab-extension.json`;
+  link.click();
+  URL.revokeObjectURL(link.href);
+}
+
 function exportLibrary(): void {
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob([store.exportLibrary()], { type: 'application/json' }));

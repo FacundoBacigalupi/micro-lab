@@ -1,6 +1,6 @@
 import { EXAMPLES } from '../engine/examples';
 import { chipId } from '../engine/parts';
-import type { ChipDef, Circuit } from '../engine/types';
+import type { ChipDef, Circuit, Part } from '../engine/types';
 import { t, type Key } from './i18n';
 
 const LIBRARY_KEY = 'micro-lab.library';
@@ -28,15 +28,33 @@ function read<T>(key: string, fallback: T): T {
 
 export const library: ChipDef[] = read<ChipDef[]>(LIBRARY_KEY, []);
 
+/**
+ * A pack of circuits that someone shared as a file. It is plain data, with no code, so installing
+ * one cannot run anything: its circuits show up as examples under the extension's name.
+ */
+export interface UserExtension {
+  format: 'micro-lab-extension';
+  version: 1;
+  id: string;
+  name: string;
+  description: string;
+  groups: { id: string; title: string; chips: ChipDef[] }[];
+}
+
+const USER_EXTENSIONS_KEY = 'micro-lab.user-extensions';
+export const userExtensions: UserExtension[] = read<UserExtension[]>(USER_EXTENSIONS_KEY, []);
+export const extensionChips = (): ChipDef[] => userExtensions.flatMap((e) => e.groups.flatMap((g) => g.chips));
+const saveExtensions = () => localStorage.setItem(USER_EXTENSIONS_KEY, JSON.stringify(userExtensions));
+
 export const resolve = (id: string): ChipDef | undefined =>
-  library.find((c) => c.id === id) ?? EXAMPLES.find((c) => c.id === id);
+  library.find((c) => c.id === id) ?? EXAMPLES.find((c) => c.id === id) ?? extensionChips().find((c) => c.id === id);
 
 export const isOwn = (id: string | null): boolean => library.some((c) => c.id === id);
 
 /** Name to show: examples are translated, own chips keep the name given. */
 export function chipName(id: string): string | undefined {
   const chip = resolve(id);
-  return chip && (isOwn(id) ? chip.name : t(id as Key));
+  return chip && (isOwn(id) || extensionChips().includes(chip) ? chip.name : t(id as Key));
 }
 
 export function newId(prefix: string): string {
@@ -153,4 +171,76 @@ export function importLibrary(text: string): number {
   if (!valid) throw new Error(t('badFile'));
   data.chips!.forEach(saveChip);
   return data.chips!.length;
+}
+
+const validChip = (c: ChipDef) => typeof c?.id === 'string' && typeof c.name === 'string' && Array.isArray(c.circuit?.parts) && Array.isArray(c.circuit?.wires);
+
+/** Reads an extension file and installs it, replacing an older one with the same id. Returns it. */
+export function installExtension(text: string): UserExtension {
+  const data = JSON.parse(text) as Partial<UserExtension>;
+  const valid =
+    data.format === 'micro-lab-extension' &&
+    typeof data.id === 'string' &&
+    /^[a-z0-9-]{1,40}$/.test(data.id) &&
+    typeof data.name === 'string' &&
+    Array.isArray(data.groups) &&
+    data.groups.every((g) => typeof g?.title === 'string' && Array.isArray(g.chips) && g.chips.every(validChip));
+  if (!valid) throw new Error(t('badExtension'));
+  // Chip ids get the extension's name in front, so that they never collide with the user's own.
+  const renamed = new Map<string, string>();
+  for (const g of data.groups!) for (const c of g.chips) renamed.set(c.id, `ex-x.${data.id}.${c.id}`);
+  const extension: UserExtension = {
+    format: 'micro-lab-extension',
+    version: 1,
+    id: data.id!,
+    name: data.name!,
+    description: typeof data.description === 'string' ? data.description : '',
+    groups: data.groups!.map((g, i) => ({
+      id: `x.${data.id}.${i}`,
+      title: g.title,
+      chips: g.chips.map((c) => ({
+        id: renamed.get(c.id)!,
+        name: c.name,
+        ports: c.ports,
+        circuit: {
+          wires: c.circuit.wires,
+          parts: c.circuit.parts.map((p) => {
+            const inner = chipId(p.type);
+            return inner && renamed.has(inner) ? { ...p, type: `chip:${renamed.get(inner)}` as Part['type'] } : p;
+          }),
+        },
+      })),
+    })),
+  };
+  const at = userExtensions.findIndex((e) => e.id === extension.id);
+  if (at >= 0) userExtensions.splice(at, 1, extension);
+  else userExtensions.push(extension);
+  saveExtensions();
+  return extension;
+}
+
+export function removeExtension(id: string): void {
+  const at = userExtensions.findIndex((e) => e.id === id);
+  if (at >= 0) userExtensions.splice(at, 1);
+  saveExtensions();
+}
+
+/** The user's own circuits as an extension file; the folders become its lists. */
+export function exportExtension(name: string, description: string): string {
+  const groups = new Map<string, ChipDef[]>();
+  for (const c of library) {
+    const list = groups.get(c.folder ?? name) ?? [];
+    list.push({ id: c.id, name: c.name, ports: c.ports, circuit: c.circuit });
+    groups.set(c.folder ?? name, list);
+  }
+  const slug = name.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'pack';
+  const pack: UserExtension = {
+    format: 'micro-lab-extension',
+    version: 1,
+    id: slug,
+    name,
+    description,
+    groups: [...groups].map(([title, chips], i) => ({ id: String(i), title, chips })),
+  };
+  return JSON.stringify(pack, null, 2);
 }

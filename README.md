@@ -48,7 +48,7 @@ For development: `npm run dev`, `npm test` (engine, examples and router) and `np
 
 ## Documentation
 
-[Usage](Docs/usage.md) · [Architecture](Docs/architecture.md) · [Development](Docs/development.md) · [TODO](TODO.md)
+[Usage](Docs/usage.md) · [Extensions](Docs/extensions.md) · [Architecture](Docs/architecture.md) · [Development](Docs/development.md) · [TODO](TODO.md)
 
 ## License
 

@@ -584,3 +584,42 @@ describe('analog pins as outputs', () => {
     expect(sim.pin('u', 'o', 13)).toBe(0);
   });
 });
+
+describe('extension files', () => {
+  const chip = (id: string, inner?: string) => ({
+    id,
+    name: id,
+    circuit: {
+      parts: [
+        { id: 'a', type: 'switch', x: 0, y: 0 },
+        inner ? { id: 'u', type: `chip:${inner}`, x: 100, y: 0 } : { id: 'u', type: 'not', x: 100, y: 0 },
+        { id: 'y', type: 'led', x: 200, y: 0 },
+      ],
+      wires: [
+        { id: 'w1', from: { part: 'a', pin: 0 }, to: { part: 'u', pin: 0 } },
+        { id: 'w2', from: { part: 'u', pin: 0 }, to: { part: 'y', pin: 0 } },
+      ],
+    },
+  });
+
+  it('namespaces the chips, keeps the circuits inside working and refuses wrong files', async () => {
+    const saved = new Map<string, string>();
+    (globalThis as { localStorage?: unknown }).localStorage = { getItem: (k: string) => saved.get(k) ?? null, setItem: (k: string, v: string) => void saved.set(k, v) };
+    const store = await import('../src/ui/store');
+    const file = JSON.stringify({ format: 'micro-lab-extension', version: 1, id: 'pack', name: 'Pack', groups: [{ title: 'List', chips: [chip('inner'), chip('outer', 'inner')] }] });
+    const installed = store.installExtension(file);
+    const [inner, outer] = installed.groups[0].chips;
+    expect(inner.id).toBe('ex-x.pack.inner');
+    expect(outer.circuit.parts[1].type).toBe('chip:ex-x.pack.inner');
+    expect(store.resolve(outer.id)).toBe(outer);
+    // The outer chip holds the inner one, which inverts.
+    const sim = new Simulator({ parts: [{ id: 'b', type: 'switch', x: 0, y: 0 }, { id: 'c', type: `chip:${outer.id}`, x: 0, y: 0 }, { id: 'l', type: 'led', x: 0, y: 0 }], wires: [{ id: 'x', from: { part: 'b', pin: 0 }, to: { part: 'c', pin: 0 } }, { id: 'z', from: { part: 'c', pin: 0 }, to: { part: 'l', pin: 0 } }] }, store.resolve);
+    sim.setSource('b', true);
+    expect(sim.pin('l', 'i', 0)).toBe(0);
+    sim.setSource('b', false);
+    expect(sim.pin('l', 'i', 0)).toBe(1);
+    expect(() => store.installExtension('{"format":"nope"}')).toThrow();
+    store.removeExtension('pack');
+    expect(store.resolve(outer.id)).toBeUndefined();
+  });
+});
