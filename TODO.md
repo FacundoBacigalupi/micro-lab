@@ -5,6 +5,11 @@
 - [ ] Probes inside chips are not recorded
 - [ ] Cursor to measure times and periods
 
+## Components
+
+- [x] 8×8 LED matrix (MAX7219) and potentiometer
+- [ ] LCD or OLED screen, servo, buzzer
+
 ## Gates
 
 - [ ] Make a chip from a selection, not only from the whole board

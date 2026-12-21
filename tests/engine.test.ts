@@ -301,6 +301,36 @@ describe.skipIf(!hasCompiler())('compiler', () => {
   }, 120_000);
 });
 
+describe('led matrix', () => {
+  it('stores a row shifted in by hand', () => {
+    const circuit: Circuit = {
+      parts: [
+        { id: 'din', type: 'switch', x: 0, y: 0 },
+        { id: 'cs', type: 'switch', x: 0, y: 1 },
+        { id: 'clk', type: 'switch', x: 0, y: 2 },
+        { id: 'm', type: 'matrix', x: 0, y: 3 },
+      ],
+      wires: ['din', 'cs', 'clk'].map((id, i) => ({ id, from: { part: id, pin: 0 }, to: { part: 'm', pin: i } })),
+    };
+    const sim = new Simulator(circuit, resolve);
+    // Register 3 (third row), data 0b10100101.
+    for (const bit of '0000001110100101') {
+      sim.setSource('din', bit === '1');
+      sim.setSource('clk', true);
+      sim.setSource('clk', false);
+    }
+    expect(sim.pixels('m')[2]).toBe(0);
+    sim.setSource('cs', true);
+    expect(sim.pixels('m')[2]).toBe(0b10100101);
+  });
+
+  it('shows what the example sketch sends', { timeout: 30_000 }, () => {
+    const sim = new Simulator(resolve('ex-matrix')!.circuit, resolve);
+    sim.advance(100);
+    expect(sim.pixels('m')).toEqual([0x00, 0x66, 0xff, 0xff, 0x7e, 0x3c, 0x18, 0x00]);
+  });
+});
+
 describe('router', () => {
   it('goes around a part with straight segments', () => {
     const box = { x: 100, y: 0, w: 60, h: 100 };

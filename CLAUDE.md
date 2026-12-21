@@ -27,6 +27,7 @@ Extends Logic Lab (`../logic-lab`, kept simple and separate): a web logic circui
 npm run dev       # dev server
 npm test          # engine, examples and router
 npm run build     # type check and static build
+npm run sketches  # recompile sketches/*.ino for the examples (needs arduino-cli)
 ```
 
 ## When changing something

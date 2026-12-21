@@ -180,6 +180,7 @@ svg text.digit { font: 600 44px ui-monospace, monospace; fill: var(--high); }
 .part.selected .body { stroke: var(--accent); stroke-width: 2.5; }
 .unlit { fill: var(--off); }
 .lit { fill: var(--high); }
+.dot-on { fill: #ff4d4d; filter: drop-shadow(0 0 4px #ff4d4d); }
 .led-on { fill: #ffd23f; filter: drop-shadow(0 0 8px #ffd23f); }
 .knob { fill: #fff; }
 .wave { fill: none; stroke: var(--muted); stroke-width: 2; }

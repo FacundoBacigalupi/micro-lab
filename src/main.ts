@@ -177,6 +177,13 @@ function openChip(id: string): void {
   const chip = store.resolve(id);
   if (!chip) return;
   open({ chipId: id, name: chip.name, circuit: structuredClone(chip.circuit), dirty: false });
+  // Examples written as sketches open with their code and serial monitor in view.
+  const board = store.isOwn(id) ? undefined : doc.circuit.parts.find((p) => p.source);
+  coding = board && doc.chipId === id ? board.id : null;
+  $('#compile-output').textContent = '';
+  render();
+  fit();
+  render();
 }
 
 /** Name of the board; empty while it has none. Examples are translated. */
@@ -297,7 +304,7 @@ function render(): void {
     return `<g data-wire="${escapeHtml(w.id)}" class="wire ${high ? 'high' : ''} ${selected.has(w.id) ? 'selected' : ''}"><path class="grab" d="${d}"/><path class="line" d="${d}"/></g>`;
   };
   const part = (p: Part) =>
-    `<g data-part="${escapeHtml(p.id)}" class="part ${selected.has(p.id) ? 'selected' : ''}" transform="translate(${p.x} ${p.y})">${drawPart(p, (side, i) => sim.pin(pathOf(p.id), side, i))}</g>`;
+    `<g data-part="${escapeHtml(p.id)}" class="part ${selected.has(p.id) ? 'selected' : ''}" transform="translate(${p.x} ${p.y})">${drawPart(p, (side, i) => sim.pin(pathOf(p.id), side, i), p.type === 'matrix' ? sim.pixels(pathOf(p.id)) : [])}</g>`;
 
   let overlay = '';
   if (drag?.kind === 'wire') {
@@ -474,9 +481,9 @@ function renderPalette(): void {
   const builtins = (types: BuiltinType[]) => types.map((type) => item(type, partName(type))).join('');
   const examples = (list: typeof EXAMPLES) => list.map((c) => chipItem(c.id, store.chipName(c.id)!, false)).join('');
   // What Micro Lab adds to Logic Lab goes first and is marked as new.
-  const isNew = (id: string) => ['ex-waves', 'ex-blink', 'ex-binary', 'ex-echo'].includes(id);
+  const isNew = (id: string) => ['ex-waves', 'ex-blink', 'ex-binary', 'ex-echo', 'ex-knob', 'ex-serial', 'ex-matrix'].includes(id);
   $('#palette').innerHTML =
-    group('micro', t('micro'), builtins(['arduino', 'pot', 'probe']), true) +
+    group('micro', t('micro'), builtins(['arduino', 'matrix', 'pot', 'probe']), true) +
     group('micro-examples', t('microExamples'), examples(EXAMPLES.filter((c) => isNew(c.id))), true) +
     group('io', t('io'), builtins(BUILTINS.slice(0, 5))) +
     group('gates', t('gates'), builtins(BUILTINS.filter(isGate))) +

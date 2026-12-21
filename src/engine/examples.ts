@@ -1,3 +1,5 @@
+import { parseHex } from './programs';
+import sketches from './sketches.json';
 import type { BuiltinType, ChipDef, Circuit, Part } from './types';
 
 /** `'part'` or `['part', outputPin]`. */
@@ -31,7 +33,7 @@ function chip(id: string, name: string, parts: [string, BuiltinType | `chip:${st
     const y = bottoms.get(column) ?? 40;
     bottoms.set(column, y + Math.max(60, type === 'arduino' ? 280 : refs.length * 20 + 20) + 40);
     const part: Part = { id: key, type, x: 60 + column * 180, y };
-    if (type === 'switch' || type === 'button' || type === 'led' || type === 'clock' || type === 'probe') part.label = key;
+    if (type === 'switch' || type === 'button' || type === 'led' || type === 'clock' || type === 'probe' || type === 'pot') part.label = key;
     circuit.parts.push(part);
     inputs.get(key)!.forEach(([from, pin], i) => {
       circuit.wires.push({ id: `${key}.${i}`, from: { part: from, pin }, to: { part: key, pin: i } });
@@ -206,6 +208,50 @@ const echo = board(
   ]),
 );
 
+/** An example whose Arduino runs one of the sketches in `sketches/`. */
+function sketch(name: keyof typeof sketches, def: ChipDef): ChipDef {
+  const part = def.circuit.parts.find((p) => p.type === 'arduino')!;
+  Object.assign(part, { program: 'custom', source: sketches[name].source, code: parseHex(sketches[name].hex) });
+  return def;
+}
+
+/** Wires a potentiometer to A0, the first pin after the twelve digital ones. */
+function toA0(def: ChipDef): ChipDef {
+  def.circuit.wires.push({ id: 'a0', from: { part: 'P1', pin: 0 }, to: { part: 'u', pin: 12 } });
+  return def;
+}
+
+const knob = sketch(
+  'knob',
+  toA0(
+    chip('ex-knob', 'Arduino: perilla', [
+      ['P1', 'pot'],
+      ['u', 'arduino'],
+      ['D13', 'led', ['u', 5]],
+      ['pin13', 'probe', ['u', 5]],
+    ]),
+  ),
+);
+
+const typed = sketch(
+  'serial',
+  chip('ex-serial', 'Arduino: órdenes', [
+    ['u', 'arduino'],
+    ['D13', 'led', ['u', 5]],
+  ]),
+);
+
+const heart = sketch(
+  'matrix',
+  toA0(
+    chip('ex-matrix', 'Arduino: matriz', [
+      ['P1', 'pot'],
+      ['u', 'arduino'],
+      ['m', 'matrix', ['u', 3], ['u', 2], ['u', 5]],
+    ]),
+  ),
+);
+
 const mux4 = chip('ex-mux-4', 'Multiplexor 4 a 1', [
   ['I0', 'switch'],
   ['I1', 'switch'],
@@ -289,6 +335,9 @@ place(waves, {
   Q1: [480, 180],
   Q2: [480, 280],
 });
+place(knob, { P1: [60, 180], u: [260, 40], D13: [540, 120], pin13: [540, 240] });
+place(typed, { u: [120, 40], D13: [420, 140] });
+place(heart, { P1: [60, 180], u: [260, 40], m: [560, 80] });
 
 export const EXAMPLES: ChipDef[] = [
   halfAdder,
@@ -306,4 +355,7 @@ export const EXAMPLES: ChipDef[] = [
   blink,
   binary,
   echo,
+  knob,
+  typed,
+  heart,
 ];

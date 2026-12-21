@@ -1,4 +1,5 @@
 import { Arduino, ARDUINO_ANALOG, ARDUINO_INPUTS, ARDUINO_OUTPUTS } from './arduino';
+import { Matrix } from './matrix';
 import { PROGRAMS, type ProgramName } from './programs';
 import { chipId, chipPorts, GATES, isGate, pinsOf } from './parts';
 import type { ChipResolver, Circuit, Part } from './types';
@@ -39,8 +40,10 @@ export class Simulator {
   private gates: Gate[] = [];
   private sources: Source[] = [];
   private boards: Board[] = [];
+  private matrices = new Map<string, { inputs: number[]; matrix: Matrix }>();
   private pendingBoards: { path: string; part: Part }[] = [];
   private onEvent?: () => void;
+  private pendingMatrices: string[] = [];
   /** Potentiometer signal -> its level, 0 to 1023. */
   private levels = new Map<number, number>();
   /** Signal 0 is the constant low used by unconnected inputs. */
@@ -87,6 +90,11 @@ export class Simulator {
       }
     }
     for (const { path, part } of this.pendingBoards) this.boot(path, part, previous);
+    for (const path of this.pendingMatrices) {
+      // Like memories, a matrix keeps what it shows while the circuit is edited.
+      const matrix = previous?.matrices.get(path)?.matrix ?? new Matrix();
+      this.matrices.set(path, { inputs: [0, 1, 2].map((i) => this.pins.get(`${path}:i${i}`) ?? 0), matrix });
+    }
     for (const source of this.sources) {
       if (source.part.type === 'switch') this.values[source.signal] = source.part.on ? 1 : 0;
       else if (source.part.type === 'clock') this.values[source.signal] = this.clockLevel;
@@ -130,6 +138,8 @@ export class Simulator {
         });
         for (const inner of ports.inputs) pending.push({ key: `${path}/${inner.id}:o0`, path });
         this.build(chip.circuit, resolve, `${path}/`, pending, new Set(stack).add(id));
+      } else if (part.type === 'matrix') {
+        this.pendingMatrices.push(path);
       } else if (part.type === 'arduino') {
         this.pendingBoards.push({ path, part });
         pins.outputs.forEach((_, i) => this.signal(`${path}:o${i}`));
@@ -231,9 +241,24 @@ export class Simulator {
       for (const board of this.boards) {
         board.analog.forEach((signal, pin) => board.arduino.setAnalog(pin, this.levels.get(signal) ?? this.values[signal] * 1023));
       }
-      if (!changed) return;
+      if (!changed) {
+        this.stepMatrices();
+        return;
+      }
     }
     this.unstable = true;
+  }
+
+  private stepMatrices(): void {
+    for (const { inputs, matrix } of this.matrices.values()) {
+      const [din, cs, clk] = inputs.map((signal) => this.values[signal]);
+      matrix.step(din, cs, clk);
+    }
+  }
+
+  /** Rows lit on the LED matrix at a path. */
+  pixels(path: string): number[] {
+    return this.matrices.get(path)?.matrix.pixels() ?? [];
   }
 
   /** Sets the output of a switch or button, addressed by its path. */

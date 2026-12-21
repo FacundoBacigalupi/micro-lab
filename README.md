@@ -14,6 +14,7 @@ Circuits, signals and, next, a microcontroller in the browser. It grows out of [
 
 - Everything in Logic Lab: gates, chips made from your own circuits, built-in examples
 - Simulated time, with clocks that flip at exact instants
+- An 8×8 LED matrix and a potentiometer to connect to it
 - Wave analyzer: connect probes and watch their signals
 - An emulated Arduino Uno wired to the circuit, with built-in programs, your own `.hex` or code written and compiled in the page, and a serial monitor you can write to
 
