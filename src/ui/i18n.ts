@@ -131,7 +131,6 @@ const es = {
   groupAction: 'Acción',
   'pause2': 'Pausar o seguir',
   searchTitle: 'Buscar (Ctrl+K)',
-  searchButton: '🔍 Buscar',
   codeInTab: 'Mover el código a una pestaña',
   codeBeside: 'Volver el código al costado',
   codeTabName: 'Código',
@@ -193,6 +192,16 @@ const es = {
   propagation: 'Propagación de la señal',
   instant: 'Instantánea',
   delayed: '{ms} ms por compuerta',
+  menuFile: 'Archivo',
+  menuEdit: 'Edición',
+  menuView: 'Ver',
+  menuSim: 'Simulación',
+  menuHelp: 'Ayuda',
+  exportLibrary: 'Exportar librería',
+  importLibrary: 'Importar librería…',
+  clockSpeed: 'Velocidad del reloj',
+  runPause: 'Correr / pausar',
+  searchLabel: 'Buscar…',
 };
 
 export type Key = keyof typeof es;
@@ -328,7 +337,6 @@ const en: Record<Key, string> = {
   groupAction: 'Action',
   'pause2': 'Pause or resume',
   searchTitle: 'Search (Ctrl+K)',
-  searchButton: '🔍 Search',
   codeInTab: 'Move the code to a tab',
   codeBeside: 'Move the code back beside the board',
   codeTabName: 'Code',
@@ -390,6 +398,16 @@ const en: Record<Key, string> = {
   propagation: 'Signal propagation',
   instant: 'Instant',
   delayed: '{ms} ms per gate',
+  menuFile: 'File',
+  menuEdit: 'Edit',
+  menuView: 'View',
+  menuSim: 'Simulation',
+  menuHelp: 'Help',
+  exportLibrary: 'Export library',
+  importLibrary: 'Import library…',
+  clockSpeed: 'Clock speed',
+  runPause: 'Run / pause',
+  searchLabel: 'Search…',
 };
 
 export type Language = 'es' | 'en';

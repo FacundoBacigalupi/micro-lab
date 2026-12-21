@@ -1,6 +1,6 @@
 # Usage
 
-The interface is in Spanish or English, following the browser, and dark or light. Both, and the shortcuts, are in the ⚙ settings menu at the top right.
+The interface is in Spanish or English, following the browser, and dark or light. Both are in the ⚙ menu at the top right, which only holds how the program looks. What it does is in the menu bar (File, Edit, View, Simulation, Help), and the buttons without text show what they do when the pointer rests on them.
 
 ## Panels
 
@@ -12,7 +12,7 @@ Drag the thin bars between the side panel, the board and the code (and above the
 
 ## Tabs
 
-«New» and «+» open a tab, so what you had stays where it was. «open» on an example or a chip shows it in a preview tab (title in italics) that closes when you leave it; changing the circuit or double clicking the tab keeps it. Close a tab with its ✕ or a middle click, drag it to put it somewhere else, and right click it for «Close others», «Keep open» and «Duplicate». Only the visible tab runs. The code of an Arduino can live in a tab of its own (⧉ in the code panel, or «Edit code in a tab» in the part's menu); ⇥ puts it back beside the board.
+«File → New circuit» and «+» open a tab, so what you had stays where it was. «open» on an example or a chip shows it in a preview tab (title in italics) that closes when you leave it; changing the circuit or double clicking the tab keeps it. Close a tab with its ✕ or a middle click, drag it to put it somewhere else, and right click it for «Close others», «Keep open» and «Duplicate». Only the visible tab runs. The code of an Arduino can live in a tab of its own (⧉ in the code panel, or «Edit code in a tab» in the part's menu); ⇥ puts it back beside the board.
 
 ## Building a circuit
 
@@ -38,9 +38,9 @@ Drag parts from the left panel (or click them) and pull a wire from one pin to a
 | Notes | The «Notes» list; double click a note to edit its text |
 | All the shortcuts | ? |
 | Move the view | Right drag, Space+drag, or middle drag on the background |
-| Zoom | Mouse wheel; «Fit» fits the circuit |
+| Zoom | Mouse wheel; «View → Fit» fits the circuit |
 
-The simulation can be paused, stepped («Step», to the next clock edge) and set from 0.5 to 16 Hz.
+The simulation can be paused, stepped (the ⏭ button, to the next clock edge) and set from 0.5 to 16 Hz; the same are in the «Simulation» menu.
 
 ## Arduino
 
@@ -56,7 +56,7 @@ The 16×2 screen is an HD44780 wired with four data lines, for the `LiquidCrysta
 
 ## Signal propagation
 
-By default a change reaches everything at once. In ⚙ → «Signal propagation» you can give each gate a delay (5 to 300 ms of simulated time, in slow motion: real gates take nanoseconds). Changes then travel gate by gate, a pulse shorter than the delay does not get through, and a clock faster than the circuit can follow gives wrong results, as in hardware. Watch it on the wave analyzer. The circuit starts already settled, and the choice is remembered.
+By default a change reaches everything at once. In «Simulation → Signal propagation» you can give each gate a delay (5 to 300 ms of simulated time, in slow motion: real gates take nanoseconds). Changes then travel gate by gate, a pulse shorter than the delay does not get through, and a clock faster than the circuit can follow gives wrong results, as in hardware. Watch it on the wave analyzer. The circuit starts already settled, and the choice is remembered.
 
 ## More parts
 

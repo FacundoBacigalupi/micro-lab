@@ -11,7 +11,8 @@ import { elbow, junctions, route } from './ui/router';
 import { compileSketch, DEFAULT_SKETCH } from './ui/code';
 import * as store from './ui/store';
 import { drawWaves, snapToEdge, timeAt } from './ui/waves';
-import { showMenu, type MenuItem } from './ui/menu';
+import { icon, type IconName } from './ui/icons';
+import { closeMenu, showMenu, type MenuItem } from './ui/menu';
 import { openQuick, type Entry } from './ui/quick';
 import { setTheme, theme } from './ui/theme';
 import './styles.css';
@@ -753,11 +754,9 @@ function renderCodePanel(): void {
   monitor.hidden = serialHidden;
   $('#show-serial').hidden = !serialHidden;
   const hide = $('#hide-serial');
-  hide.textContent = codeTab ? '✕' : '–';
-  hide.title = t(codeTab ? 'close' : 'minimize');
+  setIcon(hide, codeTab ? 'close' : 'minimize', t(codeTab ? 'close' : 'minimize'));
   const place = $('#code-place');
-  place.textContent = codeTab ? '⇥' : '⧉';
-  place.title = t(codeTab ? 'codeBeside' : 'codeInTab');
+  setIcon(place, codeTab ? 'dock' : 'popout', t(codeTab ? 'codeBeside' : 'codeInTab'));
   if (!part) {
     coding = null;
     codeTab = codeFull = false;
@@ -1174,11 +1173,11 @@ function quickSearch(at: Point | null = pointerAt, from?: PinEnd): void {
         ['undo', undo],
         ['redo', redo],
         ['fit', () => (fit(), render())],
-        ['pause2', () => $('#play').click()],
-        ['step', () => $('#step').click()],
+        ['pause2', togglePlay],
+        ['step', stepOnce],
         ['shortcuts', showShortcuts],
-        ['export', () => $('#export').click()],
-        ['import', () => $('#import').click()],
+        ['exportLibrary', exportLibrary],
+        ['importLibrary', () => $('#file').click()],
         ['themeLabel', () => switchTheme(theme === 'dark' ? 'light' : 'dark')],
         ['languageLabel', () => switchLanguage(language === 'es' ? 'en' : 'es')],
       ].map(([key, run]) => ({ label: t(key as Key).replace(/^[▶⏸] /, ''), group: t('groupAction'), run: run as () => void }));
@@ -1539,7 +1538,6 @@ $<HTMLInputElement>('#knob').addEventListener('input', (event) => {
   if (part?.type === 'pot' && !readOnly()) turn(part, Number((event.target as HTMLInputElement).value));
 });
 
-$('#new').addEventListener('click', () => open(blank()));
 $('#tabs').addEventListener('click', (event) => {
   const { tab, close, closeCode, code } = (event.target as HTMLElement).dataset;
   if (close !== undefined) closeTab(Number(close));
@@ -1629,8 +1627,6 @@ $('#tabs').addEventListener('dblclick', (event) => {
   saveDraft();
   render();
 });
-$('#save').addEventListener('click', () => save(false));
-$('#save-as').addEventListener('click', () => save(true));
 $('#search').addEventListener('click', () => quickSearch(null));
 $('#settings').addEventListener('click', (event) => {
   const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
@@ -1650,37 +1646,101 @@ $('#settings').addEventListener('click', (event) => {
         { label: mark(theme === 'light', t('themeLight')), run: () => switchTheme('light') },
       ],
     },
-    {
-      label: t('propagation'),
-      items: [0, 5, 20, 100, 300].map((ms) => ({
-        label: mark(gateDelay === ms, ms ? t('delayed', { ms }) : t('instant')),
-        run: () => {
-          gateDelay = ms;
-          localStorage.setItem('micro-lab.gate-delay', String(ms));
-          sim.setGateDelay(ms);
-          render();
-        },
-      })),
-    },
-    'separator',
-    { label: t('shortcuts'), hint: '?', run: showShortcuts },
   ]);
 });
-$('#undo').addEventListener('click', undo);
-$('#redo').addEventListener('click', redo);
-$('#fit').addEventListener('click', () => {
-  fit();
-  render();
-});
 
-$('#export').addEventListener('click', () => {
+/** The menu bar: what the program does lives here, and settings keep to how it looks. */
+function topMenu(name: string): MenuItem[] {
+  const locked = readOnly();
+  const mark = (on: boolean, label: string) => (on ? `✓ ${label}` : `    ${label}`);
+  if (name === 'file') {
+    return [
+      { label: t('newCircuit'), run: () => open(blank()) },
+      'separator',
+      { label: t('save'), hint: 'Ctrl+S', run: () => save(false) },
+      { label: t('saveAs'), run: () => save(true) },
+      'separator',
+      { label: t('exportLibrary'), run: exportLibrary },
+      { label: t('importLibrary'), run: () => $('#file').click() },
+    ];
+  }
+  if (name === 'edit') {
+    return [
+      { label: t('undo'), hint: 'Ctrl+Z', disabled: locked || !history.length, run: undo },
+      { label: t('redo'), hint: 'Ctrl+Y', disabled: locked || !future.length, run: redo },
+      'separator',
+      { label: t('cut'), hint: 'Ctrl+X', disabled: locked || !selected.size, run: cutSelected },
+      { label: t('copy'), hint: 'Ctrl+C', disabled: !selected.size, run: copySelected },
+      { label: t('pasteHere'), hint: 'Ctrl+V', disabled: locked || !clipboard, run: () => paste() },
+      { label: t('duplicate'), hint: 'Ctrl+D', disabled: locked || !selected.size, run: duplicateSelected },
+      { label: t('delete'), hint: 'Del', disabled: locked || !selected.size, run: removeSelected },
+      'separator',
+      { label: t('selectAll'), hint: 'Ctrl+A', run: () => { selected = new Set(shownCircuit().parts.map((p) => p.id)); render(); } },
+    ];
+  }
+  if (name === 'view') {
+    return [
+      { label: t('searchLabel'), hint: 'Ctrl+K', run: () => quickSearch(null) },
+      { label: t('fit'), run: () => { fit(); render(); } },
+      'separator',
+      { label: mark(!serialHidden, t('showSerial')), run: () => setSerialHidden(!serialHidden) },
+    ];
+  }
+  if (name === 'sim') {
+    return [
+      { label: t(running ? 'pause' : 'play').replace(/^[▶⏸]\s*/, ''), run: togglePlay },
+      { label: t('step'), run: stepOnce },
+      'separator',
+      {
+        label: t('clockSpeed'),
+        items: [0.5, 1, 4, 16].map((hz) => ({
+          label: mark(frequency() === hz, `${hz} Hz`),
+          run: () => {
+            $<HTMLSelectElement>('#speed').value = String(hz);
+            sim.setFrequency(hz);
+          },
+        })),
+      },
+      {
+        label: t('propagation'),
+        items: [0, 5, 20, 100, 300].map((ms) => ({
+          label: mark(gateDelay === ms, ms ? t('delayed', { ms }) : t('instant')),
+          run: () => {
+            gateDelay = ms;
+            localStorage.setItem('micro-lab.gate-delay', String(ms));
+            sim.setGateDelay(ms);
+            render();
+          },
+        })),
+      },
+    ];
+  }
+  return [{ label: t('shortcuts'), hint: '?', run: showShortcuts }];
+}
+
+let openTop: string | null = null;
+function openTopMenu(button: HTMLElement): void {
+  const name = button.dataset.menuTop!;
+  const box = button.getBoundingClientRect();
+  showMenu(box.left, box.bottom + 2, topMenu(name), () => {
+    button.classList.remove('open');
+    if (openTop === name) openTop = null;
+  });
+  openTop = name;
+  button.classList.add('open');
+}
+for (const button of document.querySelectorAll<HTMLElement>('[data-menu-top]')) {
+  button.addEventListener('click', () => (openTop === button.dataset.menuTop ? closeMenu() : openTopMenu(button)));
+  // With a menu open, moving over another title opens that one, as in VS Code.
+  button.addEventListener('pointerenter', () => openTop && openTop !== button.dataset.menuTop && openTopMenu(button));
+}
+function exportLibrary(): void {
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob([store.exportLibrary()], { type: 'application/json' }));
   link.download = 'logic-lab-library.json';
   link.click();
   URL.revokeObjectURL(link.href);
-});
-$('#import').addEventListener('click', () => $<HTMLInputElement>('#file').click());
+}
 $<HTMLInputElement>('#file').addEventListener('change', async (event) => {
   const input = event.target as HTMLInputElement;
   const file = input.files?.[0];
@@ -1762,19 +1822,23 @@ function frame(now: number): void {
 }
 
 function showRunning(): void {
-  $('#play').textContent = t(running ? 'pause' : 'play');
+  setIcon($('#play'), running ? 'pause' : 'play', t(running ? 'pause' : 'play').replace(/^[▶⏸]\s*/, ''));
 }
 
-$('#play').addEventListener('click', () => {
+function togglePlay(): void {
   running = !running;
   showRunning();
-});
-$('#step').addEventListener('click', () => {
+}
+
+function stepOnce(): void {
   running = false;
   showRunning();
   sim.step(record);
   render();
-});
+}
+
+$('#play').addEventListener('click', togglePlay);
+$('#step').addEventListener('click', stepOnce);
 $('#speed').addEventListener('change', () => sim.setFrequency(frequency()));
 $('#span').addEventListener('change', renderAnalyzer);
 $('#waves').addEventListener('click', (event) => {
@@ -1794,13 +1858,28 @@ $('#clear').addEventListener('click', () => {
   renderAnalyzer();
 });
 
+/** Sets an icon button's picture and tooltip, only when they change (so clicks are not lost while it redraws). */
+function setIcon(button: HTMLElement, name: IconName, title: string): void {
+  if (button.dataset.icon !== name) {
+    button.dataset.icon = name;
+    button.innerHTML = icon(name);
+  }
+  button.title = button.ariaLabel = title;
+}
+
 /** Fills the texts that are written in the page itself. */
 function translate(): void {
   document.documentElement.lang = language;
   for (const element of document.querySelectorAll<HTMLElement>('[data-text]')) element.innerHTML = t(element.dataset.text as Key);
   $<HTMLSelectElement>('#speed').title = t('speed');
   document.title = t('title');
-  $('#settings').title = t('settings');
+  for (const element of document.querySelectorAll<HTMLElement>('[data-icon]')) {
+    element.innerHTML = icon(element.dataset.icon as IconName);
+    if (element.dataset.tip) {
+      const hint = element.dataset.hint ? ` (${element.dataset.hint})` : '';
+      element.title = element.ariaLabel = t(element.dataset.tip as Key) + hint;
+    }
+  }
 }
 
 function switchTheme(next: 'dark' | 'light'): void {

@@ -4,10 +4,14 @@ export type MenuItem =
   | { label: string; run?: () => void; hint?: string; disabled?: boolean; items?: MenuItem[] };
 
 let open: HTMLElement | null = null;
+let whenClosed: (() => void) | undefined;
 
 export function closeMenu(): void {
   open?.remove();
   open = null;
+  const done = whenClosed;
+  whenClosed = undefined;
+  done?.();
 }
 
 function build(items: MenuItem[]): HTMLElement {
@@ -54,8 +58,10 @@ function build(items: MenuItem[]): HTMLElement {
   return menu;
 }
 
-export function showMenu(x: number, y: number, items: MenuItem[]): void {
+/** `onClose` runs when this menu goes away, by choosing something or by any other means. */
+export function showMenu(x: number, y: number, items: MenuItem[], onClose?: () => void): void {
   closeMenu();
+  whenClosed = onClose;
   const menu = build(items.filter((item, i) => !(item === 'separator' && (i === 0 || items[i - 1] === 'separator'))));
   menu.style.left = menu.style.top = '0';
   document.body.append(menu);
@@ -66,7 +72,9 @@ export function showMenu(x: number, y: number, items: MenuItem[]): void {
 }
 
 window.addEventListener('pointerdown', (event) => {
-  if (open && !open.contains(event.target as Node)) closeMenu();
+  // The buttons of the menu bar decide for themselves, so that a second click closes the menu.
+  const bar = (event.target as Element).closest?.('[data-menu-top]');
+  if (open && !bar && !open.contains(event.target as Node)) closeMenu();
 }, true);
 window.addEventListener('keydown', (event) => {
   if (open && event.key === 'Escape') closeMenu();

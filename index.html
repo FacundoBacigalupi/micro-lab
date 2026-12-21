@@ -9,27 +9,24 @@
   <body>
     <header>
       <h1><img src="/icon.svg" alt="" width="28" height="28" />Micro<span>Lab</span></h1>
-      <button id="new" data-text="new"></button>
-      <button id="search" data-text="searchButton"></button>
-      <button id="save" title="Ctrl+S" data-text="save"></button>
-      <button id="save-as" data-text="saveAs"></button>
-      <button id="undo" title="Ctrl+Z" data-text="undo"></button>
-      <button id="redo" title="Ctrl+Y" data-text="redo"></button>
-      <button id="fit" data-text="fit"></button>
+      <nav id="menubar">
+        <button data-menu-top="file" data-text="menuFile"></button>
+        <button data-menu-top="edit" data-text="menuEdit"></button>
+        <button data-menu-top="view" data-text="menuView"></button>
+        <button data-menu-top="sim" data-text="menuSim"></button>
+        <button data-menu-top="help" data-text="menuHelp"></button>
+      </nav>
       <span class="separator"></span>
-      <button id="play"></button>
-      <button id="step" data-text="step"></button>
-      <select id="speed" title="Velocidad del reloj">
+      <button id="play" class="icon"></button>
+      <button id="step" class="icon" data-icon="step" data-tip="step"></button>
+      <select id="speed">
         <option value="0.5" data-text="slow"></option>
         <option value="1" selected>1 Hz</option>
         <option value="4">4 Hz</option>
         <option value="16">16 Hz</option>
       </select>
-      <span class="separator"></span>
-      <button id="export" data-text="export"></button>
-      <button id="import" data-text="import"></button>
-      <span class="separator"></span>
-      <button id="settings" class="icon" aria-haspopup="menu">⚙</button>
+      <button id="search" class="icon" data-icon="search" data-tip="searchTitle"></button>
+      <button id="settings" class="icon" data-icon="gear" data-tip="settings" aria-haspopup="menu"></button>
       <input id="file" type="file" accept=".json,application/json" hidden />
     </header>
     <main>
@@ -50,8 +47,8 @@
                 <option value="custom" data-text="custom" disabled></option>
               </select>
             </label>
-            <button id="edit-code" data-text="editCode"></button>
-            <button id="load-hex" data-text="loadHex"></button>
+            <button id="edit-code" class="icon" data-icon="code" data-tip="editCode"></button>
+            <button id="load-hex" class="icon" data-icon="folder" data-tip="loadHex"></button>
             <input id="hex-file" type="file" accept=".hex" hidden />
           </div>
           <svg id="board"><g id="scene"></g></svg>
@@ -66,7 +63,7 @@
                 <option value="30000">30 s</option>
               </select>
               <span id="measure"></span>
-              <button id="clear" data-text="clear"></button>
+              <button id="clear" class="icon" data-icon="trash" data-tip="clear"></button>
             </div>
             <svg id="waves"></svg>
           </div>
@@ -76,10 +73,10 @@
         <div id="code-panel" hidden>
           <div class="bar">
             <strong data-text="code"></strong>
-            <button id="compile" title="Ctrl+Enter" data-text="compile"></button>
-            <button id="show-serial" data-text="showSerial" hidden></button>
+            <button id="compile" class="icon" data-icon="compile" data-tip="compile" data-hint="Ctrl+Enter"></button>
+            <button id="show-serial" class="icon" data-icon="terminal" data-tip="showSerial" hidden></button>
             <button id="code-place" class="icon"></button>
-            <button id="close-code" data-text="close"></button>
+            <button id="close-code" class="icon" data-icon="close" data-tip="close"></button>
           </div>
           <textarea id="source" spellcheck="false" wrap="off"></textarea>
           <pre id="compile-output"></pre>
@@ -89,7 +86,7 @@
             <pre id="serial"></pre>
             <form id="serial-form" class="bar">
               <input id="serial-input" autocomplete="off" />
-              <button data-text="send"></button>
+              <button class="icon" data-icon="send" data-tip="send"></button>
             </form>
           </div>
         </div>
