@@ -56,7 +56,8 @@
 - [x] Arduino that runs precompiled programs, with `pinMode` on D2–D13
 - [x] Analog inputs A0–A5 and a potentiometer
 - [x] PWM shown as brightness
-- [ ] A0–A5 as digital outputs, pins 0 and 1
+- [x] A0–A5 as digital outputs
+- [ ] Pins 0 and 1 (they are the serial port)
 - [x] Code editor and serial monitor
 - [x] Send text to the serial port
 - [x] Syntax highlighting (comments, strings, numbers, keywords, types, Arduino constants and functions)

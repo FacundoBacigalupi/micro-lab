@@ -25,7 +25,7 @@ const CYCLES_PER_MS = 16_000;
  */
 export const ARDUINO_INPUTS = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
 export const ARDUINO_OUTPUTS = [8, 9, 10, 11, 12, 13, 2, 3, 4, 5, 6, 7];
-/** A0 to A5 only listen; they are listed after the digital inputs of the part. */
+/** A0 to A5 are listed after the digital pins, as inputs and, in the same order, as outputs. */
 export const ARDUINO_ANALOG = [0, 1, 2, 3, 4, 5];
 
 /** An emulated Arduino Uno (ATmega328P at 16 MHz). */
@@ -61,7 +61,7 @@ export class Arduino {
     this.usart.onByteTransmit = (byte) => {
       this.serial = (this.serial + String.fromCharCode(byte)).slice(-4000);
     };
-    for (const port of [this.portB, this.portD]) port.addListener(() => this.onChange(this.time));
+    for (const port of [this.portB, this.portD, this.portC]) port.addListener(() => this.onChange(this.time));
   }
 
   get time(): number {
@@ -90,6 +90,12 @@ export class Arduino {
     // The middle of the step, so that analogRead returns exactly `level`.
     this.adc.channelValues[pin] = ((level + 0.5) / 1024) * 5;
     this.portC.setPin(pin, level >= 512);
+  }
+
+  /** The level a program drives on A0 to A5 once it makes them outputs; `null` while they are inputs. */
+  analogOutput(pin: number): number | null {
+    const state = this.portC.pinState(pin);
+    return state === PinState.High ? 1 : state === PinState.Low ? 0 : null;
   }
 
   private port(pin: number): [AVRIOPort, number] {

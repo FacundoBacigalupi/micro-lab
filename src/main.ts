@@ -332,7 +332,10 @@ function connect(a: PinEnd, b: PinEnd): void {
   const forward = a.side === 'o' || b.side === 'i' || (a.side === 'io' && b.side === 'io');
   const [from, input] = forward ? [a, b] : [b, a];
   // A board pin has a different index as an output than as an input.
-  const out = from.side === 'io' ? { part: from.part, pin: ARDUINO_OUTPUTS.indexOf(ARDUINO_INPUTS[from.pin]) } : from;
+  const out =
+    from.side === 'io'
+      ? { part: from.part, pin: from.pin < ARDUINO_INPUTS.length ? ARDUINO_OUTPUTS.indexOf(ARDUINO_INPUTS[from.pin]) : from.pin - ARDUINO_INPUTS.length + ARDUINO_OUTPUTS.length }
+      : from;
   remember();
   // An input takes a single wire: the new one replaces the old one.
   doc.circuit.wires = doc.circuit.wires.filter((w) => !(w.to.part === input.part && w.to.pin === input.pin));

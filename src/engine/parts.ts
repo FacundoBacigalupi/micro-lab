@@ -62,7 +62,7 @@ export function pinsOf(part: Part, resolve: ChipResolver): Pins {
     case 'pot':
       return { inputs: [], outputs: [''] };
     case 'arduino':
-      return { inputs: [...ARDUINO_INPUTS.map((n) => `D${n}`), ...ARDUINO_ANALOG.map((n) => `A${n}`)], outputs: ARDUINO_OUTPUTS.map((n) => `D${n}`) };
+      return { inputs: [...ARDUINO_INPUTS.map((n) => `D${n}`), ...ARDUINO_ANALOG.map((n) => `A${n}`)], outputs: [...ARDUINO_OUTPUTS.map((n) => `D${n}`), ...ARDUINO_ANALOG.map((n) => `A${n}`)] };
     case 'led':
     case 'probe':
       return { inputs: [''], outputs: [] };

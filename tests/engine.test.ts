@@ -566,3 +566,21 @@ describe('syntax highlighting', () => {
     expect(highlight('/* open').replace(/<[^>]+>/g, '')).toBe('/* open');
   });
 });
+
+describe('analog pins as outputs', () => {
+  it('lets a program drive A0 high, and follows its wire', () => {
+    // sbi DDRC, 0 ; sbi PORTC, 0 ; rjmp .
+    const circuit: Circuit = {
+      parts: [
+        { id: 'u', type: 'arduino', x: 0, y: 0, program: 'custom', code: [0x9a38, 0x9a40, 0xcfff] },
+        { id: 'led', type: 'led', x: 200, y: 0 },
+      ],
+      wires: [{ id: 'w', from: { part: 'u', pin: 12 }, to: { part: 'led', pin: 0 } }],
+    };
+    const sim = new Simulator(circuit, resolve);
+    expect(sim.pin('u', 'o', 12)).toBe(0);
+    sim.advance(5);
+    expect(sim.pin('led', 'i', 0)).toBe(1);
+    expect(sim.pin('u', 'o', 13)).toBe(0);
+  });
+});

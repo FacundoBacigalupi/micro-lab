@@ -52,6 +52,7 @@ export function pinPosition(part: Part, side: 'i' | 'o', index: number): Point {
   if (part.type === 'arduino') {
     const analog = index - ARDUINO_INPUTS.length;
     if (side === 'i' && analog >= 0) return { x: 0, y: 40 + (6 + analog) * GRID };
+    if (side === 'o' && index >= ARDUINO_OUTPUTS.length) return { x: 0, y: 40 + (6 + index - ARDUINO_OUTPUTS.length) * GRID };
     const pin = (side === 'i' ? ARDUINO_INPUTS : ARDUINO_OUTPUTS)[index];
     return { x: pin < 8 ? 0 : w, y: 40 + ((pin - 2) % 6) * GRID };
   }
@@ -114,7 +115,8 @@ export function drawPart(part: Part, level: (side: 'i' | 'o', index: number) => 
       const index = ARDUINO_INPUTS.length + pin;
       const p = pinPosition(part, 'i', index);
       svg += `<text class="pin-name" x="9" y="${p.y + 4}">A${pin}</text>`;
-      svg += `<circle class="pin ${level('i', index) ? 'high' : ''}" cx="0" cy="${p.y}" r="5" data-side="i" data-pin="${index}"/>`;
+      const high = level('i', index) || level('o', ARDUINO_OUTPUTS.length + pin);
+      svg += `<circle class="pin ${high ? 'high' : ''}" cx="0" cy="${p.y}" r="5" data-side="io" data-pin="${index}"/>`;
     });
     return svg;
   } else if (isBox(part)) {

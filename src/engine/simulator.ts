@@ -45,6 +45,7 @@ interface Board {
   inputs: number[];
   outputs: number[];
   analog: number[];
+  analogOut: number[];
 }
 
 /** A number from 0 to 1 that depends only on the text, so that the same circuit always behaves the same. */
@@ -207,6 +208,7 @@ export class Simulator {
       inputs: ARDUINO_INPUTS.map((_, i) => this.pins.get(`${path}:i${i}`) ?? 0),
       outputs: ARDUINO_OUTPUTS.map((_, i) => this.pins.get(`${path}:o${i}`)!),
       analog: ARDUINO_ANALOG.map((i) => this.pins.get(`${path}:i${ARDUINO_INPUTS.length + i}`) ?? 0),
+      analogOut: ARDUINO_ANALOG.map((i) => this.pins.get(`${path}:o${ARDUINO_OUTPUTS.length + i}`)!),
     };
     this.boards.push(board);
     arduino.onChange = (time) => {
@@ -345,6 +347,14 @@ export class Simulator {
         });
       }
       for (const board of this.boards) {
+        // A0 to A5 act as digital pins too: once a program makes one an output, the wire follows it.
+        board.analogOut.forEach((output, pin) => {
+          const level = board.arduino.analogOutput(pin) ?? (board.analog[pin] && this.values[board.analog[pin]] > 0.5 ? 1 : 0);
+          if (this.values[output] !== level) {
+            this.set(output, level);
+            changed = true;
+          }
+        });
         board.analog.forEach((signal, pin) => board.arduino.setAnalog(pin, this.levels.get(signal) ?? this.values[signal] * 1023));
       }
       if (!changed) {
