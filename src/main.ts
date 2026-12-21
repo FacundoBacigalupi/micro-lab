@@ -15,7 +15,8 @@ import { icon, type IconName } from './ui/icons';
 import { closeMenu, showMenu, type MenuItem } from './ui/menu';
 import { ask, notify } from './ui/notify';
 import { openQuick, type Entry } from './ui/quick';
-import { setTheme, theme } from './ui/theme';
+import { setTheme, theme, THEMES, type Theme } from './ui/theme';
+import './themes.css';
 import './styles.css';
 
 const $ = <T extends Element = HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
@@ -665,13 +666,13 @@ function render(): void {
       .map((name, i) => `<button data-depth="${i}" ${i === inside.length ? 'disabled' : ''}>${escapeHtml(name)}</button>`)
       .join('<span>›</span>'),
   );
-  $('#footer').hidden = !(sim.unstable || readOnly());
   $('#status').textContent = sim.unstable
     ? t('oscillates')
     : readOnly()
       ? t('readOnly')
       : '';
   $('#empty').hidden = circuit.parts.length > 0;
+  renderStatus();
   renderTabs();
   renderInspector();
   renderBoardOptions();
@@ -985,6 +986,7 @@ function renderPalette(): void {
         group('ex-memory', t('memory'), examples(['sr-latch', 'd-latch', 'd-flip-flop', 'register-4', 'counter-4', 'waves']), 'sub') +
         group('ex-arduino', 'Arduino', examples(['blink', 'binary', 'echo', 'knob', 'serial', 'fade', 'servo', 'matrix', 'lcd']), 'sub'),
     );
+  if (filtering) applyFilter();
 }
 
 // ---------------------------------------------------------------- pointer
@@ -1232,7 +1234,7 @@ function quickSearch(at: Point | null = pointerAt, from?: PinEnd): void {
         ['shortcuts', showShortcuts],
         ['exportLibrary', exportLibrary],
         ['importLibrary', () => $('#file').click()],
-        ['themeLabel', () => switchTheme(theme === 'dark' ? 'light' : 'dark')],
+        ...THEMES.map((it): [Key, () => void] => [it.label, () => switchTheme(it.id)]),
         ['languageLabel', () => switchLanguage(language === 'es' ? 'en' : 'es')],
       ].map(([key, run]) => ({ label: t(key as Key).replace(/^[▶⏸] /, ''), group: t('groupAction'), run: run as () => void }));
   openQuick(from || !recents.length ? [...everything, ...actions] : [...recents, ...everything, ...actions], t('search'), t('noMatch'));
@@ -1281,7 +1283,7 @@ function makeSplitter(id: string, name: string, options: { target: string; verti
     window.addEventListener('pointerup', up);
   });
 }
-makeSplitter('#split-side', '--side-width', { target: '#palette', grow: 1, min: 160, max: 600 });
+makeSplitter('#split-side', '--side-width', { target: '#sidebar', grow: 1, min: 160, max: 600 });
 makeSplitter('#split-code', '--code-width', { target: '#code-panel', grow: -1, min: 260, max: 1200 });
 makeSplitter('#split-serial', '--serial-height', { target: '#serial', vertical: true, grow: -1, min: 40, max: 700 });
 makeSplitter('#split-analyzer', '--analyzer-height', { target: '#analyzer', vertical: true, grow: -1, min: 80, max: 600 });
@@ -1374,10 +1376,35 @@ board.addEventListener(
 const palette = $('#palette');
 let cascade = 0;
 
+const filterBox = $<HTMLInputElement>('#filter');
+let filtering = false;
+
+/** Shows only the entries that match the filter, with their lists opened; an empty filter restores the panel. */
+function applyFilter(): void {
+  const query = filterBox.value.trim().toLowerCase();
+  if (!query) {
+    if (filtering) {
+      filtering = false;
+      renderPalette();
+    }
+    return;
+  }
+  filtering = true;
+  for (const row of palette.querySelectorAll<HTMLElement>('li')) row.hidden = !row.textContent!.toLowerCase().includes(query);
+  for (const list of [...palette.querySelectorAll<HTMLDetailsElement>('details')].reverse()) {
+    const any = list.querySelector('li:not([hidden]), details:not([hidden])');
+    list.hidden = !any;
+    if (any) list.open = true;
+  }
+}
+filterBox.addEventListener('input', applyFilter);
+
 // The toggle event does not bubble, so it is caught on the way down.
 palette.addEventListener(
   'toggle',
   (event) => {
+    // Lists opened by the filter are not the user's choice.
+    if (filtering) return;
     const list = event.target as HTMLDetailsElement;
     const id = list.dataset.group!;
     if (list.open) closedGroups.delete(id);
@@ -1704,10 +1731,7 @@ $('#settings').addEventListener('click', (event) => {
     },
     {
       label: t('themeLabel'),
-      items: [
-        { label: mark(theme === 'dark', t('themeDark')), run: () => switchTheme('dark') },
-        { label: mark(theme === 'light', t('themeLight')), run: () => switchTheme('light') },
-      ],
+      items: THEMES.map((it) => ({ label: mark(theme === it.id, t(it.label)), run: () => switchTheme(it.id) })),
     },
   ]);
 });
@@ -1879,6 +1903,8 @@ function frequency(): number {
   return Number($<HTMLSelectElement>('#speed').value);
 }
 
+let lastStatus = 0;
+
 function frame(now: number): void {
   // A background tab gets no frames: do not replay the gap when it returns.
   const elapsed = Math.min(50, Math.max(0, now - last));
@@ -1892,11 +1918,32 @@ function frame(now: number): void {
       else renderAnalyzer();
       renderSerial();
     }
+    // The clock in the status bar moves with simulated time.
+    if (now - lastStatus > 200) {
+      lastStatus = now;
+      renderStatus();
+    }
   }
   requestAnimationFrame(frame);
 }
 
+/** Sets a text only when it changed, so that the page is not touched every frame for nothing. */
+function setText(selector: string, text: string): void {
+  const element = $(selector);
+  if (element.textContent !== text) element.textContent = text;
+}
+
+function renderStatus(): void {
+  setText('#status-run', t(running ? 'statusRunning' : 'statusPaused'));
+  $('#status-run').classList.toggle('paused', !running);
+  setText('#status-time', `${(sim.time / 1000).toFixed(1)} s · ${frequency()} Hz`);
+  setText('#status-prop', t('propagation') + ': ' + (gateDelay ? t('delayed', { ms: gateDelay }) : t('instant')));
+  setText('#status-sel', selected.size ? t('statusSelected', { n: selected.size }) : '');
+  setText('#status-zoom', `${Math.round(view.zoom * 100)} %`);
+}
+
 function showRunning(): void {
+  renderStatus();
   setIcon($('#play'), running ? 'pause' : 'play', t(running ? 'pause' : 'play').replace(/^[▶⏸]\s*/, ''));
 }
 
@@ -1948,6 +1995,7 @@ function translate(): void {
   for (const element of document.querySelectorAll<HTMLElement>('[data-text]')) element.innerHTML = t(element.dataset.text as Key);
   $<HTMLSelectElement>('#speed').title = t('speed');
   document.title = t('title');
+  filterBox.placeholder = t('filterParts');
   for (const element of document.querySelectorAll<HTMLElement>('[data-icon]')) {
     element.innerHTML = icon(element.dataset.icon as IconName);
     if (element.dataset.tip) {
@@ -1957,7 +2005,7 @@ function translate(): void {
   }
 }
 
-function switchTheme(next: 'dark' | 'light'): void {
+function switchTheme(next: Theme): void {
   setTheme(next);
   translate();
 }

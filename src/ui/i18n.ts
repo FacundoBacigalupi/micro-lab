@@ -207,6 +207,17 @@ const es = {
   variation: 'Variación entre compuertas',
   cancel: 'Cancelar',
   discardButton: 'Descartar',
+  themeMidnight: 'Medianoche',
+  themeDracula: 'Drácula',
+  themeNord: 'Nórdico',
+  themeSolarized: 'Solarizado',
+  themeForest: 'Bosque',
+  themePaper: 'Papel',
+  themeContrast: 'Alto contraste',
+  filterParts: 'Filtrar…',
+  statusRunning: 'Corriendo',
+  statusPaused: 'En pausa',
+  statusSelected: '{n} seleccionadas',
 };
 
 export type Key = keyof typeof es;
@@ -418,6 +429,17 @@ const en: Record<Key, string> = {
   variation: 'Variation between gates',
   cancel: 'Cancel',
   discardButton: 'Discard',
+  themeMidnight: 'Midnight',
+  themeDracula: 'Dracula',
+  themeNord: 'Nord',
+  themeSolarized: 'Solarized',
+  themeForest: 'Forest',
+  themePaper: 'Paper',
+  themeContrast: 'High contrast',
+  filterParts: 'Filter…',
+  statusRunning: 'Running',
+  statusPaused: 'Paused',
+  statusSelected: '{n} selected',
 };
 
 export type Language = 'es' | 'en';

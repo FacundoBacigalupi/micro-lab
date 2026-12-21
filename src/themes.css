@@ -1,0 +1,77 @@
+/* Every theme is a set of colours; the rest of the styles only use these variables. */
+:root {
+  --font: 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system, 'Helvetica Neue', sans-serif;
+  --mono: 'Cascadia Code', ui-monospace, Consolas, monospace;
+  --radius: 7px;
+  font: 13px/1.45 var(--font);
+}
+
+:root, :root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #14171d; --panel: #1b1f27; --surface: #242a35; --chip: #202838; --line: #2d3442; --dot: #2a303c;
+  --text: #dde3ee; --muted: #8791a4; --outline: #7b879c; --off: #3a4354; --wire: #566077;
+  --high: #3ddc84; --accent: #b4a0ff; --warning: #ffc857; --on-accent: #1a1530;
+}
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: #f5f6f9; --panel: #ffffff; --surface: #eef0f5; --chip: #e8eefb; --line: #d9deea; --dot: #cdd4e2;
+  --text: #1c2432; --muted: #5f6b80; --outline: #55627a; --off: #cdd4e0; --wire: #8b96ab;
+  --high: #12a150; --accent: #6d4fd0; --warning: #9a6200; --on-accent: #ffffff;
+}
+:root[data-theme='midnight'] {
+  color-scheme: dark;
+  --bg: #0b1020; --panel: #111936; --surface: #19234c; --chip: #16204a; --line: #25316a; --dot: #1b2652;
+  --text: #d8e2ff; --muted: #7f8fc0; --outline: #6f80b8; --off: #2b3766; --wire: #51619a;
+  --high: #2ee6a6; --accent: #4cc9f0; --warning: #ffd166; --on-accent: #06182a;
+}
+:root[data-theme='dracula'] {
+  color-scheme: dark;
+  --bg: #282a36; --panel: #21222c; --surface: #343746; --chip: #2f3243; --line: #44475a; --dot: #383b4b;
+  --text: #f8f8f2; --muted: #9aa0c4; --outline: #8a90b4; --off: #44475a; --wire: #6272a4;
+  --high: #50fa7b; --accent: #bd93f9; --warning: #f1fa8c; --on-accent: #1d1630;
+}
+:root[data-theme='nord'] {
+  color-scheme: dark;
+  --bg: #2e3440; --panel: #3b4252; --surface: #434c5e; --chip: #3f4a5e; --line: #4c566a; --dot: #444d60;
+  --text: #eceff4; --muted: #a3adc2; --outline: #8892a8; --off: #4c566a; --wire: #6b7791;
+  --high: #a3be8c; --accent: #88c0d0; --warning: #ebcb8b; --on-accent: #1d2530;
+}
+:root[data-theme='solarized'] {
+  color-scheme: dark;
+  --bg: #002b36; --panel: #073642; --surface: #0b4150; --chip: #0a3d4a; --line: #1b5260; --dot: #0d4553;
+  --text: #eee8d5; --muted: #93a1a1; --outline: #839496; --off: #1b4f5d; --wire: #586e75;
+  --high: #9ab800; --accent: #2aa198; --warning: #cb4b16; --on-accent: #00232b;
+}
+:root[data-theme='forest'] {
+  color-scheme: dark;
+  --bg: #0f1a14; --panel: #15241b; --surface: #1c3025; --chip: #1a2d22; --line: #274636; --dot: #1f3a2c;
+  --text: #e3f1e6; --muted: #86a893; --outline: #6f9a80; --off: #2c4a3a; --wire: #4f7a63;
+  --high: #7dff9b; --accent: #d9b44a; --warning: #ff9f5a; --on-accent: #231b05;
+}
+:root[data-theme='paper'] {
+  color-scheme: light;
+  --bg: #f4ecd8; --panel: #fbf5e6; --surface: #f1e7cd; --chip: #efe4c8; --line: #dccfae; --dot: #d6c9a8;
+  --text: #3b3226; --muted: #7a6c55; --outline: #6e6148; --off: #d9cdb0; --wire: #9a8a68;
+  --high: #2f8f4e; --accent: #a1542a; --warning: #9a6200; --on-accent: #ffffff;
+}
+:root[data-theme='contrast'] {
+  color-scheme: dark;
+  --bg: #000000; --panel: #0a0a0a; --surface: #161616; --chip: #101010; --line: #7a7a7a; --dot: #2a2a2a;
+  --text: #ffffff; --muted: #d0d0d0; --outline: #ffffff; --off: #4a4a4a; --wire: #c0c0c0;
+  --high: #00ff66; --accent: #ffd400; --warning: #ff9f1a; --on-accent: #000000;
+}
+
+/* Scrollbars follow the theme. */
+* { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--text) 28%, transparent) transparent; }
+@supports selector(::-webkit-scrollbar) {
+  * { scrollbar-width: auto; scrollbar-color: auto; }
+  ::-webkit-scrollbar { width: 12px; height: 12px; }
+  ::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+  ::-webkit-scrollbar-thumb {
+    background: color-mix(in srgb, var(--text) 22%, transparent);
+    border: 3px solid transparent;
+    border-radius: 10px;
+    background-clip: padding-box;
+  }
+  ::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--accent) 70%, transparent); background-clip: padding-box; }
+}

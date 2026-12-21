@@ -30,7 +30,10 @@
       <input id="file" type="file" accept=".json,application/json" hidden />
     </header>
     <main>
-      <aside id="palette"></aside>
+      <div id="sidebar">
+        <input id="filter" type="search" autocomplete="off" spellcheck="false" />
+        <aside id="palette"></aside>
+      </div>
       <div class="splitter" id="split-side" role="separator" aria-orientation="vertical"></div>
       <section>
         <nav id="tabs"></nav>
@@ -71,7 +74,6 @@
             </div>
             <svg id="waves"></svg>
           </div>
-          <footer id="footer" hidden><span id="status"></span></footer>
         </div>
         <div class="splitter" id="split-code" role="separator" aria-orientation="vertical" hidden></div>
         <div id="code-panel" hidden>
@@ -97,6 +99,15 @@
         </div>
       </section>
     </main>
+    <footer id="statusbar">
+      <span id="status-run"></span>
+      <span id="status-time"></span>
+      <span id="status-prop"></span>
+      <span id="status" class="warn"></span>
+      <span class="grow"></span>
+      <span id="status-sel"></span>
+      <span id="status-zoom"></span>
+    </footer>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
