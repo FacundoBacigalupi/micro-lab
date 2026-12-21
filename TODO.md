@@ -32,7 +32,8 @@
 
 - [ ] Publish the site (for example, GitHub Pages)
 - [ ] Tests for the editor; only the engine and the router are covered
-- [ ] Try export, import and deleting a library chip by hand
+- [x] Export and import checked in a browser (a chip with its folder survives; a wrong file is refused)
+- [ ] Try deleting a library chip by hand
 - [ ] Vitest fails with "no tests" when started from a path with a lowercase drive letter (`c:\`): use `C:\`
 
 ## Extensions

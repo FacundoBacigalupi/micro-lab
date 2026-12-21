@@ -72,7 +72,7 @@ const es = {
   usedBy: 'No se puede borrar: lo usan {names}.',
   onBoard: 'No se puede borrar: está en la mesa.',
   confirmDelete: '¿Borrar "{name}" de tu librería?',
-  imported: 'Se importaron {count} circuitos.',
+  imported: 'Se importaron {count} circuito(s).',
   importFailed: 'No se pudo importar: {error}',
   badFile: 'El archivo no es una librería de Logic Lab.',
 
@@ -325,7 +325,7 @@ const en: Record<Key, string> = {
   usedBy: 'Cannot delete: it is used by {names}.',
   onBoard: 'Cannot delete: it is on the board.',
   confirmDelete: 'Delete "{name}" from your library?',
-  imported: 'Imported {count} circuits.',
+  imported: 'Imported {count} circuit(s).',
   importFailed: 'Could not import: {error}',
   badFile: 'The file is not a Logic Lab library.',
 
