@@ -12,6 +12,8 @@ interface Gate {
   fn: (inputs: number[]) => number;
   /** With a propagation delay: the output this gate is heading to. Undefined while it is where it should be. */
   planned?: number;
+  /** The delay set on this gate itself, if any. */
+  own?: number;
   /** Tells an output change that is on its way from one that was cancelled. */
   token: number;
 }
@@ -43,6 +45,13 @@ interface Board {
   inputs: number[];
   outputs: number[];
   analog: number[];
+}
+
+/** A number from 0 to 1 that depends only on the text, so that the same circuit always behaves the same. */
+function unit(text: string): number {
+  let hash = 2166136261;
+  for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
+  return (hash >>> 0) / 4294967296;
 }
 
 /** Arduinos are run in slices this long, so that they can talk to each other. */
@@ -80,6 +89,11 @@ export class Simulator {
 
   /** Milliseconds a gate takes to answer; 0 means the signal gets everywhere at once. */
   private gateDelay = 0;
+  /** How much each gate's delay differs from the nominal one, as a fraction: every gate is made a little different. */
+  private variation = 0;
+  /** True while the circuit settles on its own at start: no delays. */
+  private settling = false;
+  private hasOwnDelay = false;
   private events: Pending[] = [];
   private clockLevel = 0;
   /** Simulated time in milliseconds. */
@@ -92,6 +106,7 @@ export class Simulator {
   constructor(circuit: Circuit, resolve: ChipResolver, previous?: Simulator) {
     const pending: { key: string; path: string }[] = [];
     this.build(circuit, resolve, '', pending, new Set());
+    this.hasOwnDelay = this.gates.some((gate) => (gate.own ?? 0) > 0);
     for (const { key } of pending) this.pins.set(key, this.follow(key));
     // Gate inputs were recorded as pin keys; turn them into signal numbers.
     this.gates.forEach((gate, i) => {
@@ -106,6 +121,7 @@ export class Simulator {
       this.edges = previous.edges;
       this.halfPeriod = previous.halfPeriod;
       this.gateDelay = previous.gateDelay;
+      this.variation = previous.variation;
       this.nextEdge = previous.nextEdge;
       for (let s = 1; s < this.keys.length; s++) {
         const old = previous.signalOf.get(this.keys[s]);
@@ -130,11 +146,10 @@ export class Simulator {
       }
     }
     // The circuit starts settled, with no delays, so that latches do not begin by oscillating.
-    const delay = this.gateDelay;
-    this.gateDelay = 0;
+    this.settling = true;
     this.gates.forEach((_, i) => this.enqueue(i));
     this.propagate();
-    this.gateDelay = delay;
+    this.settling = false;
   }
 
   private gatePaths: string[] = [];
@@ -173,7 +188,7 @@ export class Simulator {
         pins.outputs.forEach((_, i) => this.signal(`${path}:o${i}`));
       } else if (isGate(part.type)) {
         this.gatePaths.push(path);
-        this.gates.push({ inputs: pins.inputs.map(() => 0), output: this.signal(`${path}:o0`), fn: GATES[part.type], token: 0 });
+        this.gates.push({ inputs: pins.inputs.map(() => 0), output: this.signal(`${path}:o0`), fn: GATES[part.type], token: 0, own: part.delay });
       } else if (pins.outputs.length && !this.alias.has(`${path}:o0`)) {
         this.sources.push({ path, part, signal: this.signal(`${path}:o0`) });
       }
@@ -244,7 +259,7 @@ export class Simulator {
       if (value === (gate.planned ?? this.values[gate.output])) continue;
       gate.planned = value;
       // A newer plan replaces an older one: a pulse shorter than the delay does not get through.
-      const event = { time: this.time + this.gateDelay, gate: index, value, token: ++gate.token };
+      const event = { time: this.time + this.delayOf(index), gate: index, value, token: ++gate.token };
       let at = this.events.length;
       while (at > 0 && this.events[at - 1].time > event.time) at--;
       this.events.splice(at, 0, event);
@@ -270,10 +285,25 @@ export class Simulator {
     return true;
   }
 
-  /** Sets how long gates take to answer, in milliseconds of simulated time (0: instantly). */
-  setGateDelay(ms: number): void {
-    if (ms === this.gateDelay) return;
+  /** Time one gate takes to answer: its own or the general delay, made a little different for each gate. */
+  private delayOf(index: number): number {
+    const gate = this.gates[index];
+    // Always a little time, so that a loop of gates cannot go round forever at one instant.
+    return Math.max(0.001, (gate.own ?? this.gateDelay) * (1 + this.variation * (unit(this.gatePaths[index]) * 2 - 1)));
+  }
+
+  private delayed(): boolean {
+    return !this.settling && (this.gateDelay > 0 || this.hasOwnDelay);
+  }
+
+  /**
+   * Sets how long gates take to answer, in milliseconds of simulated time (0: instantly),
+   * and how much (0 to 1) each gate strays from that. The variation of a gate is fixed by where it is.
+   */
+  setGateDelay(ms: number, variation = this.variation): void {
+    if (ms === this.gateDelay && variation === this.variation) return;
     this.gateDelay = ms;
+    this.variation = variation;
     this.events = [];
     for (const gate of this.gates) {
       gate.planned = undefined;
@@ -284,7 +314,7 @@ export class Simulator {
   }
 
   private settleGates(): void {
-    if (this.gateDelay > 0) return this.scheduleGates();
+    if (this.delayed()) return this.scheduleGates();
     const limit = this.gates.length * 50 + 100;
     let head = 0;
     while (head < this.queue.length && head < limit) {

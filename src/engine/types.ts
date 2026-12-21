@@ -8,6 +8,8 @@ export interface Part {
   type: BuiltinType | `chip:${string}`;
   x: number;
   y: number;
+  /** Delay of one gate in milliseconds of simulated time; without it the general delay applies. */
+  delay?: number;
   /** Name shown on inputs and outputs; becomes the pin name inside a chip. */
   label?: string;
   /** Program of an Arduino: a built-in one, or `custom` with its words in `code`. */

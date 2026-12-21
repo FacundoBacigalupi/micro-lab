@@ -36,6 +36,8 @@ interface Tab {
 
 /** Milliseconds a gate takes to answer; 0 is the instant signal. Kept between visits. */
 let gateDelay = Number(localStorage.getItem('micro-lab.gate-delay')) || 0;
+/** How different each gate is from the nominal delay, as a fraction. Kept between visits. */
+let variation = Number(localStorage.getItem('micro-lab.gate-variation') ?? 0.1);
 
 const stored = store.loadTabs();
 const tabs: Tab[] = stored.docs.map((it) => ({ doc: it, history: [], analyzer: new Analyzer(), coding: null, codeTab: false, codeFull: false }));
@@ -364,7 +366,7 @@ function show(index: number): void {
   // Rebuilt from the previous one, since the chips it uses may have changed.
   sim = new Simulator(doc.circuit, store.resolve, tab.sim);
   sim.setFrequency(frequency());
-  sim.setGateDelay(gateDelay);
+  sim.setGateDelay(gateDelay, variation);
   $('#compile-output').textContent = '';
   glow.clear();
   saveDraft();
@@ -707,11 +709,31 @@ function renderAnalyzer(): void {
       : `A ${formatTime(a)} · B ${formatTime(b)} · Δ ${formatTime(Math.abs(b - a))}${a !== b ? ` · ${(1000 / Math.abs(b - a)).toFixed(2).replace(/\.?0+$/, '')} Hz` : ''}`;
 }
 
+/** The gates in the selection, when that is all it holds: their delay can be set. */
+const selectedGates = () => {
+  const parts = shownCircuit().parts.filter((p) => selected.has(p.id));
+  return parts.length && parts.every((p) => isGate(p.type)) && !readOnly() ? parts : [];
+};
+
 function renderInspector(): void {
   const inspector = $('#inspector');
   const only = selected.size === 1 ? findPart([...selected][0]) : undefined;
   const nameable = only && NAMEABLE.includes(only.type) && !readOnly();
-  inspector.hidden = !nameable;
+  const gates = selectedGates();
+  inspector.hidden = !nameable && !gates.length;
+  $('#delay-label').hidden = !gates.length;
+  $('#name-label').hidden = !nameable;
+  if (gates.length) {
+    const input = $<HTMLInputElement>('#delay');
+    $('#knob').hidden = true;
+    input.placeholder = String(gateDelay);
+    input.title = t('gateDelayTip');
+    const first = gates[0].delay;
+    // Several gates with different delays show nothing.
+    const value = gates.every((g) => g.delay === first) && first !== undefined ? String(first) : '';
+    if (document.activeElement !== input) input.value = value;
+    return;
+  }
   if (!nameable) return;
   const knob = $<HTMLInputElement>('#knob');
   knob.hidden = only.type !== 'pot';
@@ -1451,6 +1473,15 @@ $('#crumbs').addEventListener('click', (event) => {
   render();
 });
 
+$<HTMLInputElement>('#delay').addEventListener('change', (event) => {
+  const gates = selectedGates();
+  if (!gates.length) return;
+  const text = (event.target as HTMLInputElement).value.trim();
+  remember();
+  for (const gate of gates) gate.delay = text === '' ? undefined : Math.max(0, Number(text) || 0);
+  changed();
+});
+
 $<HTMLInputElement>('#label').addEventListener('change', (event) => {
   const input = event.target as HTMLInputElement;
   const part = findPart(input.dataset.part ?? '');
@@ -1708,7 +1739,19 @@ function topMenu(name: string): MenuItem[] {
           run: () => {
             gateDelay = ms;
             localStorage.setItem('micro-lab.gate-delay', String(ms));
-            sim.setGateDelay(ms);
+            sim.setGateDelay(ms, variation);
+            render();
+          },
+        })),
+      },
+      {
+        label: t('variation'),
+        items: [0, 0.1, 0.25, 0.5].map((fraction) => ({
+          label: mark(variation === fraction, `${fraction * 100} %`),
+          run: () => {
+            variation = fraction;
+            localStorage.setItem('micro-lab.gate-variation', String(fraction));
+            sim.setGateDelay(gateDelay, fraction);
             render();
           },
         })),
@@ -1900,7 +1943,7 @@ translate();
 renderPalette();
 fit();
 sim.setFrequency(frequency());
-sim.setGateDelay(gateDelay);
+sim.setGateDelay(gateDelay, variation);
 render();
 fit();
 render();

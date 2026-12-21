@@ -56,7 +56,7 @@ The 16×2 screen is an HD44780 wired with four data lines, for the `LiquidCrysta
 
 ## Signal propagation
 
-By default a change reaches everything at once. In «Simulation → Signal propagation» you can give each gate a delay (5 to 300 ms of simulated time, in slow motion: real gates take nanoseconds). Changes then travel gate by gate, a pulse shorter than the delay does not get through, and a clock faster than the circuit can follow gives wrong results, as in hardware. Watch it on the wave analyzer. The circuit starts already settled, and the choice is remembered.
+By default a change reaches everything at once. In «Simulation → Signal propagation» you can give each gate a delay (5 to 300 ms of simulated time, in slow motion: real gates take nanoseconds). Changes then travel gate by gate, a pulse shorter than the delay does not get through, and a clock faster than the circuit can follow gives wrong results, as in hardware. Watch it on the wave analyzer. No two gates are exactly alike: «Variation between gates» (10 % by default) makes each one a little faster or slower than the nominal delay, always the same way for the same circuit, which is what breaks the symmetry of a latch. Select one or more gates to give them a delay of their own in the «Delay (ms)» box (empty uses the general one; a gate with its own delay works even when the general one is instant). The circuit starts already settled, and the choices are remembered.
 
 ## More parts
 

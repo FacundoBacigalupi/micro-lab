@@ -195,6 +195,7 @@ export function drawPart(part: Part, level: (side: 'i' | 'o', index: number) => 
     pins.inputs.forEach((name, i) => (svg += `<text class="pin-name" x="8" y="${24 + i * GRID}">${name}</text>`));
   }
 
+  if (isGate(part.type) && part.delay !== undefined) svg += `<text class="label" x="${w / 2}" y="${h + 14}">${part.delay} ms</text>`;
   if (part.label) svg += `<text class="label" x="${w / 2}" y="${h + 14}">${escapeHtml(part.label)}</text>`;
 
   for (const side of ['i', 'o'] as const) {

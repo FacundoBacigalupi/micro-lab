@@ -202,6 +202,9 @@ const es = {
   clockSpeed: 'Velocidad del reloj',
   runPause: 'Correr / pausar',
   searchLabel: 'Buscar…',
+  gateDelayLabel: 'Retardo (ms)',
+  gateDelayTip: 'Vacío: usa el retardo general',
+  variation: 'Variación entre compuertas',
 };
 
 export type Key = keyof typeof es;
@@ -408,6 +411,9 @@ const en: Record<Key, string> = {
   clockSpeed: 'Clock speed',
   runPause: 'Run / pause',
   searchLabel: 'Search…',
+  gateDelayLabel: 'Delay (ms)',
+  gateDelayTip: 'Empty: uses the general delay',
+  variation: 'Variation between gates',
 };
 
 export type Language = 'es' | 'en';

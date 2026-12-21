@@ -56,6 +56,48 @@ describe('propagation delay', () => {
     expect(sim.pin('n1', 'o', 0)).toBe(1);
   });
 
+  it('lets one gate have a delay of its own', () => {
+    const circuit = structuredClone(chain);
+    circuit.parts.find((p) => p.id === 'n1')!.delay = 50;
+    const sim = new Simulator(circuit, () => undefined);
+    // No general delay: only the first gate is slow.
+    sim.setSource('s', true);
+    sim.advance(40);
+    expect(sim.pin('n1', 'o', 0)).toBe(1);
+    expect(sim.pin('l', 'i', 0)).toBe(0);
+    sim.advance(15);
+    // The gate without a delay of its own answers at once, once its input has changed.
+    expect(sim.pin('n1', 'o', 0)).toBe(0);
+    expect(sim.pin('l', 'i', 0)).toBe(1);
+  });
+
+  it('makes every gate a little different, always the same way', () => {
+    const arrival = () => {
+      const sim = new Simulator(structuredClone(chain), () => undefined);
+      sim.setGateDelay(20, 0.5);
+      sim.setSource('s', true);
+      let ms = 0;
+      while (sim.pin('l', 'i', 0) === 0 && ms < 200) {
+        sim.advance(0.5);
+        ms += 0.5;
+      }
+      return ms;
+    };
+    const exact = (() => {
+      const sim = new Simulator(structuredClone(chain), () => undefined);
+      sim.setGateDelay(20);
+      sim.setSource('s', true);
+      let ms = 0;
+      while (sim.pin('l', 'i', 0) === 0 && ms < 200) {
+        sim.advance(0.5);
+        ms += 0.5;
+      }
+      return ms;
+    })();
+    expect(arrival()).toBe(arrival());
+    expect(arrival()).not.toBe(exact);
+  });
+
   it('goes back to instant, keeping the state', () => {
     const sim = new Simulator(structuredClone(chain), () => undefined);
     sim.setGateDelay(20);

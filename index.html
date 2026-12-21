@@ -37,7 +37,11 @@
         <div id="work">
           <div id="stage">
           <nav id="crumbs"></nav>
-          <div id="inspector" hidden><label><span data-text="name"></span> <input id="label" maxlength="12" /></label><input id="knob" type="range" min="0" max="1023" /></div>
+          <div id="inspector" hidden>
+            <label id="name-label"><span data-text="name"></span> <input id="label" maxlength="12" /></label>
+            <label id="delay-label"><span data-text="gateDelayLabel"></span> <input id="delay" type="number" min="0" step="1" /></label>
+            <input id="knob" type="range" min="0" max="1023" />
+          </div>
           <div id="board-options" hidden>
             <label id="program-label"><span data-text="program"></span>
               <select id="program">

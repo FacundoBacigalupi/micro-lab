@@ -34,6 +34,7 @@
 
 - [x] Optional gate delay (instant or slow-motion real propagation)
 - [ ] Delay in wires, and a pulse travelling along them
+- [x] A delay per gate, and a variation between gates
 - [ ] A delay per kind of gate
 
 ## Microcontroller
