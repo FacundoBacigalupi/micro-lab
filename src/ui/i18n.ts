@@ -185,6 +185,9 @@ const es = {
   themeLabel: 'Tema',
   themeDark: 'Oscuro',
   themeLight: 'Claro',
+  high: 'Alto (1)',
+  low: 'Bajo (0)',
+  'seg7': 'Display 7 segmentos',
 };
 
 export type Key = keyof typeof es;
@@ -374,6 +377,9 @@ const en: Record<Key, string> = {
   themeLabel: 'Theme',
   themeDark: 'Dark',
   themeLight: 'Light',
+  high: 'High (1)',
+  low: 'Low (0)',
+  'seg7': '7-segment display',
 };
 
 export type Language = 'es' | 'en';

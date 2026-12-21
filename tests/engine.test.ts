@@ -10,6 +10,25 @@ import { Simulator } from '../src/engine/simulator';
 import { route } from '../src/ui/router';
 import type { ChipDef, Circuit } from '../src/engine/types';
 
+describe('constants and the seven-segment display', () => {
+  it('feeds a constant into a segment', () => {
+    const circuit: Circuit = {
+      parts: [
+        { id: 'one', type: 'high', x: 0, y: 0 },
+        { id: 'zero', type: 'low', x: 0, y: 40 },
+        { id: 'd', type: 'seg7', x: 100, y: 0 },
+      ],
+      wires: [{ id: 'w', from: { part: 'one', pin: 0 }, to: { part: 'd', pin: 2 } }],
+    };
+    const sim = new Simulator(circuit, () => undefined);
+    expect(pinsOf(circuit.parts[2], () => undefined).inputs).toHaveLength(7);
+    expect(sim.pin('one', 'o', 0)).toBe(1);
+    expect(sim.pin('zero', 'o', 0)).toBe(0);
+    expect(sim.pin('d', 'i', 2)).toBe(1);
+    expect(sim.pin('d', 'i', 3)).toBe(0);
+  });
+});
+
 const resolve = (id: string) => EXAMPLES.find((c) => c.id === id);
 
 /** Places one example chip on an empty board with a switch per input. */

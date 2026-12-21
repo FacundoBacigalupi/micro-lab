@@ -1062,7 +1062,7 @@ board.addEventListener('dblclick', (event) => {
   quickSearch(toWorld(event));
 });
 
-const IO = BUILTINS.slice(0, 5);
+const IO: BuiltinType[] = ['switch', 'button', 'clock', 'led', 'hex', 'seg7', 'high', 'low'];
 const GATES = BUILTINS.filter(isGate);
 const MICRO: BuiltinType[] = ['arduino', 'matrix', 'lcd', 'servo', 'pot', 'probe'];
 const OTHER: BuiltinType[] = ['note'];

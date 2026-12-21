@@ -18,7 +18,8 @@
 - [ ] Route wires while dragging (they are drawn as simple elbows until released)
 - [ ] Tidier layout for the busiest examples, such as the multiplexer
 - [ ] More examples: decoder, shift register, RAM, a small CPU
-- [ ] More parts: seven-segment display, constants, buses
+- [x] Seven-segment display and constants (high and low)
+- [ ] Buses
 - [ ] Challenges: build each piece starting from NAND
 - [ ] Touch support (middle and right click have no equivalent)
 

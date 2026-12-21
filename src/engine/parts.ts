@@ -54,6 +54,8 @@ export function pinsOf(part: Part, resolve: ChipResolver): Pins {
     };
   }
   switch (part.type) {
+    case 'high':
+    case 'low':
     case 'switch':
     case 'button':
     case 'clock':
@@ -72,6 +74,8 @@ export function pinsOf(part: Part, resolve: ChipResolver): Pins {
       return { inputs: ['RS', 'E', 'D4', 'D5', 'D6', 'D7'], outputs: [] };
     case 'matrix':
       return { inputs: ['DIN', 'CS', 'CLK'], outputs: [] };
+    case 'seg7':
+      return { inputs: ['a', 'b', 'c', 'd', 'e', 'f', 'g'], outputs: [] };
     case 'hex':
       return { inputs: ['8', '4', '2', '1'], outputs: [] };
     case 'not':

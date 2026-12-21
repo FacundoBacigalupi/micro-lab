@@ -52,6 +52,10 @@ An 8×8 matrix with a MAX7219: wire DIN, CS and CLK to any three pins and send i
 
 The 16×2 screen is an HD44780 wired with four data lines, for the `LiquidCrystal` library (no custom characters or scrolling). The servo follows the pulses of the `Servo` library. Lights on the board show `analogWrite` as brightness. To compile sketches that use those libraries: `arduino-cli lib install Servo LiquidCrystal`.
 
+## More parts
+
+The «Inputs and outputs» list also has «High (1)» and «Low (0)» constants and a seven-segment display with pins a to g (top, top right, bottom right, bottom, bottom left, top left, middle).
+
 ## Wave analyzer
 
 Place «Probe» parts and connect them: the analyzer appears below the board with one channel per probe, ordered from top to bottom and named after it. The span can be 4, 10 or 30 seconds, and «Clear» empties it. Click the waves to put the cursors A and B (they stick to a nearby edge); the readout above the chart gives the time between them and its frequency. Pausing stops simulated time, so nothing new is drawn until «Run» or «Step».

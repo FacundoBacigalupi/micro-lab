@@ -105,6 +105,7 @@ export class Simulator {
     for (const source of this.sources) {
       if (source.part.type === 'switch') this.values[source.signal] = source.part.on ? 1 : 0;
       else if (source.part.type === 'clock') this.values[source.signal] = this.clockLevel;
+      else if (source.part.type === 'high') this.values[source.signal] = 1;
       else if (source.part.type === 'pot') {
         const level = source.part.value ?? 512;
         this.levels.set(source.signal, level);

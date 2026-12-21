@@ -11,7 +11,7 @@ export interface Point {
   y: number;
 }
 
-export const BUILTINS: BuiltinType[] = ['switch', 'button', 'clock', 'led', 'hex', 'probe', 'arduino', 'pot', 'matrix', 'servo', 'lcd', 'note', 'not', 'and', 'or', 'nand', 'nor', 'xor', 'xnor'];
+export const BUILTINS: BuiltinType[] = ['switch', 'button', 'clock', 'led', 'hex', 'probe', 'arduino', 'pot', 'matrix', 'servo', 'lcd', 'note', 'high', 'low', 'seg7', 'not', 'and', 'or', 'nand', 'nor', 'xor', 'xnor'];
 
 /** Gates are called the same in every language. */
 export const partName = (type: BuiltinType) => (type === 'arduino' ? 'Arduino Uno' : isGate(type) ? type.toUpperCase() : t(type));
@@ -34,6 +34,7 @@ export function size(part: Part): { w: number; h: number } {
     return { w: Math.ceil((text + 20) / GRID) * GRID, h: Math.max(pins.inputs.length, pins.outputs.length, 1) * GRID + 40 };
   }
   if (part.type === 'hex') return { w: 60, h: 100 };
+  if (part.type === 'seg7') return { w: 80, h: 150 };
   if (part.type === 'matrix') return { w: 200, h: 160 };
   if (part.type === 'servo') return { w: 100, h: 100 };
   if (part.type === 'lcd') return { w: 300, h: 160 };
@@ -55,7 +56,7 @@ export function pinPosition(part: Part, side: 'i' | 'o', index: number): Point {
     return { x: pin < 8 ? 0 : w, y: 40 + ((pin - 2) % 6) * GRID };
   }
   if (isBox(part)) return { x, y: 40 + index * GRID };
-  if (part.type === 'hex') return { x, y: 20 + index * GRID };
+  if (part.type === 'hex' || part.type === 'seg7') return { x, y: 20 + index * GRID };
   if (part.type === 'matrix' || part.type === 'servo' || part.type === 'lcd') return { x, y: 40 + index * GRID };
   return { x, y: count === 2 ? 10 + index * 20 : h / 2 };
 }
@@ -152,6 +153,17 @@ export function drawPart(part: Part, level: (side: 'i' | 'o', index: number) => 
   } else if (part.type === 'probe') {
     svg += `<rect class="body" width="40" height="40" rx="20"/>`;
     svg += `<path class="${level('i', 0) ? 'wave lit-stroke' : 'wave'}" d="M9 26 H16 V14 H26 V26 H32"/>`;
+  } else if (part.type === 'high' || part.type === 'low') {
+    const on = part.type === 'high';
+    svg += `<rect class="body" width="40" height="40" rx="6"/><text class="bit ${on ? 'lit-text' : ''}" x="20" y="27">${on ? 1 : 0}</text>`;
+  } else if (part.type === 'seg7') {
+    // a to g: top, top right, bottom right, bottom, bottom left, top left, middle.
+    const segments = [[28, 14, 28, 6], [56, 22, 6, 46], [56, 80, 6, 46], [28, 130, 28, 6], [22, 80, 6, 46], [22, 22, 6, 46], [28, 72, 28, 6]];
+    svg += `<rect class="body" width="${w}" height="${h}" rx="6"/>`;
+    segments.forEach(([x, y, sw, sh], i) => {
+      svg += `<rect class="${level('i', i) ? 'seg-on' : 'unlit'}" x="${x}" y="${y}" width="${sw}" height="${sh}" rx="2"/>`;
+    });
+    pins.inputs.forEach((name, i) => (svg += `<text class="pin-name" x="8" y="${24 + i * GRID}">${name}</text>`));
   } else if (part.type === 'note') {
     svg += `<rect class="body note" width="${w}" height="${h}" rx="4"/><text class="note-text" x="10" y="25">${escapeHtml(part.label ?? '')}</text>`;
     return svg;

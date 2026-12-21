@@ -250,6 +250,9 @@ svg text.note-text { text-anchor: start; font-size: 13px; }
 .horn { stroke: var(--accent); stroke-width: 7; stroke-linecap: round; }
 .screen { fill: #1b3d1b; }
 svg text.lcd-char { font: 600 18px ui-monospace, Consolas, monospace; fill: #b6ff9e; }
+.seg-on { fill: #ff4d4d; filter: drop-shadow(0 0 4px #ff4d4d); }
+svg text.bit { font: 700 20px ui-monospace, Consolas, monospace; fill: var(--muted); }
+svg text.bit.lit-text { fill: var(--high); }
 .dot-on { fill: #ff4d4d; filter: drop-shadow(0 0 4px #ff4d4d); }
 .led-on { fill: #ffd23f; filter: drop-shadow(0 0 8px #ffd23f); }
 .knob { fill: #fff; }
