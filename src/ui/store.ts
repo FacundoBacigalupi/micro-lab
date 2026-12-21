@@ -56,6 +56,13 @@ export function saveChip(chip: ChipDef): void {
   persist();
 }
 
+export function renameChip(id: string, name: string): void {
+  const chip = library.find((c) => c.id === id);
+  if (!chip) return;
+  chip.name = name;
+  persist();
+}
+
 const FOLDERS_KEY = 'micro-lab.folders';
 const created = read<string[]>(FOLDERS_KEY, []);
 

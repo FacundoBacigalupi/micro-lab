@@ -111,8 +111,18 @@ aside summary {
   cursor: pointer;
 }
 aside summary::-webkit-details-marker { display: none; }
-aside summary > span { margin-right: auto; }
+aside summary > span:first-child { margin-right: auto; }
 aside summary .tool { padding: 0 6px; font-size: 12px; line-height: 18px; color: var(--muted); }
+/* Actions show up only under the pointer, as in VS Code. */
+.hover-tools { display: flex; gap: 2px; opacity: 0; transition: opacity 0.1s; }
+summary:hover > .hover-tools, li:hover > .hover-tools, .hover-tools:focus-within { opacity: 1; }
+aside .hover-tools button { border: 0; background: none; color: var(--muted); }
+aside .hover-tools button:hover { background: var(--line); color: var(--text); }
+aside li { position: relative; }
+aside li > .hover-tools { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); }
+input.inline { flex: 1; min-width: 0; width: 100%; padding: 3px 8px; border-color: var(--accent); }
+aside summary input.inline { font-size: 12px; text-transform: none; letter-spacing: 0; }
+.folder-new { margin: 4px 0 4px 8px; }
 aside details.sub { margin-left: 8px; }
 aside details.sub > summary { margin: 8px 0 4px; font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--text); }
 aside details.folder > summary > span::before { content: '🗀 '; color: var(--accent); }
@@ -126,7 +136,7 @@ aside button:not(:disabled):hover { border-color: var(--accent); }
 aside ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 aside li { display: flex; gap: 4px; }
 aside .item { flex: 1; text-align: left; cursor: grab; }
-aside .small { font-size: 12px; padding: 2px 6px; color: var(--muted); }
+aside .small { font-size: 12px; padding: 1px 6px; color: var(--muted); }
 aside .hint { color: var(--muted); font-size: 12px; }
 button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
 input[type='range'] { accent-color: var(--accent); }

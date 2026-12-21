@@ -57,8 +57,6 @@ const es = {
   memory: 'Memoria y señales',
   newFolder: 'Nueva carpeta',
   rename: 'Renombrar',
-  folderName: 'Nombre de la carpeta:',
-  confirmFolder: '¿Borrar la carpeta "{name}"? Sus circuitos no se borran.',
   mine: 'Mis circuitos',
   examples: 'Ejemplos',
   none: 'Todavía no guardaste ninguno.',
@@ -75,7 +73,6 @@ const es = {
   recursion: 'Ese chip contiene al circuito que estás editando: no puede ir adentro de sí mismo.',
   discard: 'Hay cambios sin guardar. ¿Descartarlos?',
   emptyCircuit: 'El circuito está vacío.',
-  chipName: 'Nombre del chip:',
   usedBy: 'No se puede borrar: lo usan {names}.',
   onBoard: 'No se puede borrar: está en la mesa.',
   confirmDelete: '¿Borrar "{name}" de tu librería?',
@@ -104,6 +101,9 @@ const es = {
   'ex-fade': 'Arduino: brillo (PWM)',
   'ex-servo': 'Arduino: servo',
   'ex-lcd': 'Arduino: pantalla',
+  circuitWord: 'Circuito',
+  folderWord: 'Carpeta',
+  newCircuit: 'Nuevo circuito',
 };
 
 export type Key = keyof typeof es;
@@ -165,8 +165,6 @@ const en: Record<Key, string> = {
   memory: 'Memory and signals',
   newFolder: 'New folder',
   rename: 'Rename',
-  folderName: 'Folder name:',
-  confirmFolder: 'Delete the folder "{name}"? Its circuits are kept.',
   mine: 'My circuits',
   examples: 'Examples',
   none: 'Nothing saved yet.',
@@ -183,7 +181,6 @@ const en: Record<Key, string> = {
   recursion: 'That chip contains the circuit you are editing: it cannot go inside itself.',
   discard: 'There are unsaved changes. Discard them?',
   emptyCircuit: 'The circuit is empty.',
-  chipName: 'Chip name:',
   usedBy: 'Cannot delete: it is used by {names}.',
   onBoard: 'Cannot delete: it is on the board.',
   confirmDelete: 'Delete "{name}" from your library?',
@@ -212,6 +209,9 @@ const en: Record<Key, string> = {
   'ex-fade': 'Arduino: brightness (PWM)',
   'ex-servo': 'Arduino: servo',
   'ex-lcd': 'Arduino: screen',
+  circuitWord: 'Circuit',
+  folderWord: 'Folder',
+  newCircuit: 'New circuit',
 };
 
 export type Language = 'es' | 'en';

@@ -281,19 +281,17 @@ const docName = () => nameOf(doc);
 
 function save(asNew: boolean): void {
   if (!doc.circuit.parts.length) return alert(t('emptyCircuit'));
-  let { chipId: id, name } = doc;
-  if (asNew || !id || !store.isOwn(id)) {
-    const answer = prompt(t('chipName'), docName())?.trim();
-    if (!answer) return;
-    name = answer;
-    id = store.newId('chip');
-  }
+  const fresh = asNew || !doc.chipId || !store.isOwn(doc.chipId);
+  // A new circuit is named by typing in the panel, where it appears.
+  const id = fresh ? store.newId('chip') : doc.chipId!;
+  const name = fresh ? docName() || `${t('circuitWord')} ${store.library.length + 1}` : doc.name;
   store.saveChip({ id, name, circuit: doc.circuit });
   doc = { ...doc, chipId: id, name, dirty: false, preview: false };
   saveDraft();
   rebuild();
   render();
   renderPalette();
+  if (fresh) startEditing({ kind: 'chip', id });
 }
 
 function removeChip(id: string): void {
@@ -573,18 +571,52 @@ function setProgram(part: Part, program: string, code?: number[]): void {
 const CLOSED_KEY = 'micro-lab.closed-groups';
 const closedGroups = new Set<string>(JSON.parse(localStorage.getItem(CLOSED_KEY) ?? '[]') as string[]);
 
+/** What is being named in the side panel, in place. */
+type Editing = { kind: 'new-folder' } | { kind: 'folder'; name: string } | { kind: 'chip'; id: string };
+let editing: Editing | null = null;
+
+function startEditing(what: Editing): void {
+  editing = what;
+  closedGroups.delete('mine');
+  if (what.kind === 'chip') {
+    const folder = store.library.find((c) => c.id === what.id)?.folder;
+    if (folder) closedGroups.delete(`folder:${folder}`);
+  }
+  renderPalette();
+  const input = $<HTMLInputElement>('#palette input.inline');
+  input.focus();
+  input.select();
+}
+
+function finishEditing(value: string | null): void {
+  const what = editing;
+  editing = null;
+  const name = value?.trim();
+  if (what && name) {
+    if (what.kind === 'new-folder') store.addFolder(name);
+    else if (what.kind === 'folder' && name !== what.name) store.changeFolder(what.name, name);
+    else if (what.kind === 'chip') store.renameChip(what.id, name);
+  }
+  renderPalette();
+  render();
+}
+
 function renderPalette(): void {
+  const nameBox = (value: string) => `<input class="inline" value="${escapeHtml(value)}" maxlength="40" />`;
   const item = (type: string, name: string, extra = '') =>
     `<li><button class="item" draggable="true" data-type="${escapeHtml(type)}">${escapeHtml(name)}</button>${extra}</li>`;
   const chipItem = (id: string, name: string, own: boolean) =>
-    item(
-      `chip:${id}`,
-      name,
-      `<button class="small" data-open="${escapeHtml(id)}" title="${t('openTitle')}">${t('open')}</button>` +
-        (own ? `<button class="small" data-delete="${escapeHtml(id)}" title="${t('delete')}">✕</button>` : ''),
-    );
+    editing?.kind === 'chip' && editing.id === id
+      ? `<li>${nameBox(name)}</li>`
+      : item(
+          `chip:${id}`,
+          name,
+          `<span class="hover-tools"><button class="small" data-open="${escapeHtml(id)}" title="${t('openTitle')}">↗</button>` +
+            (own ? `<button class="small" data-delete="${escapeHtml(id)}" title="${t('delete')}">✕</button>` : '') +
+            '</span>',
+        );
   const group = (id: string, title: string, items: string, level = 'top', tools = '', extra = '') =>
-    `<details data-group="${escapeHtml(id)}" class="${level}" ${closedGroups.has(id) ? '' : 'open'} ${extra}><summary><span>${title}</span>${tools}</summary>${items}</details>`;
+    `<details data-group="${escapeHtml(id)}" class="${level}" ${closedGroups.has(id) ? '' : 'open'} ${extra}><summary><span>${title}</span>${tools ? `<span class="hover-tools">${tools}</span>` : ''}</summary>${items}</details>`;
   const list = (items: string) => `<ul>${items}</ul>`;
   const builtins = (types: BuiltinType[]) => list(types.map((type) => item(type, partName(type))).join(''));
   const examples = (ids: string[]) => list(ids.map((id) => chipItem(`ex-${id}`, store.chipName(`ex-${id}`)!, false)).join(''));
@@ -593,12 +625,13 @@ function renderPalette(): void {
 
   const tool = (action: string, name: string, icon: string, title: string) =>
     `<button class="tool" data-${action}="${escapeHtml(name)}" title="${title}">${icon}</button>`;
+  const newFolder = editing?.kind === 'new-folder' ? `<div class="folder-new">${nameBox('')}</div>` : '';
   const folders = store
     .folders()
     .map((name) =>
       group(
         `folder:${name}`,
-        escapeHtml(name),
+        editing?.kind === 'folder' && editing.name === name ? nameBox(name) : escapeHtml(name),
         own(name),
         'sub folder',
         tool('rename', name, '✎', t('rename')) + tool('remove', name, '✕', t('delete')),
@@ -606,11 +639,11 @@ function renderPalette(): void {
       ),
     )
     .join('');
-  const hint = store.library.length || store.folders().length ? '' : `<p class="hint">${t('none')}</p>`;
+  const hint = store.library.length || store.folders().length || editing ? '' : `<p class="hint">${t('none')}</p>`;
 
   $('#palette').innerHTML =
     // Dropping a circuit on the heading takes it out of its folder.
-    group('mine', t('mine'), folders + own(undefined) + hint, 'top', tool('new-folder', '', '+', t('newFolder')), 'data-folder=""') +
+    group('mine', t('mine'), newFolder + folders + own(undefined) + hint, 'top', tool('new-folder', '', '+', t('newFolder')), 'data-folder=""') +
     group(
       'parts',
       t('parts'),
@@ -793,22 +826,20 @@ palette.addEventListener(
 );
 
 palette.addEventListener('click', (event) => {
-  const button = (event.target as HTMLElement).closest('button');
+  const target = event.target as HTMLElement;
+  // Typing a name inside a heading must not fold the list.
+  if (target.matches('input.inline')) return event.preventDefault();
+  const button = target.closest('button');
   if (!button) return;
   const { newFolder, rename, remove } = button.dataset;
   if (newFolder !== undefined || rename || remove) {
     // A button in a heading must not fold the list.
     event.preventDefault();
     if (remove) {
-      if (confirm(t('confirmFolder', { name: remove }))) store.changeFolder(remove);
-    } else {
-      const name = prompt(t('folderName'), rename ?? '')?.trim();
-      if (!name) return;
-      if (rename) store.changeFolder(rename, name);
-      else store.addFolder(name);
-      closedGroups.delete('mine');
-    }
-    return renderPalette();
+      store.changeFolder(remove);
+      renderPalette();
+    } else startEditing(rename ? { kind: 'folder', name: rename } : { kind: 'new-folder' });
+    return;
   }
   const { type, open: toOpen, delete: toDelete } = button.dataset;
   if (toOpen) openChip(toOpen);
@@ -823,6 +854,16 @@ palette.addEventListener('click', (event) => {
     const center = toWorld({ clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 });
     addPart(type as Part['type'], { x: center.x + offset, y: center.y + offset });
   }
+});
+
+palette.addEventListener('keydown', (event) => {
+  if (!(event.target as HTMLElement).matches('input.inline')) return;
+  if (event.key === 'Enter') finishEditing((event.target as HTMLInputElement).value);
+  else if (event.key === 'Escape') finishEditing(null);
+  event.stopPropagation();
+});
+palette.addEventListener('focusout', (event) => {
+  if (editing && (event.target as HTMLElement).matches('input.inline')) finishEditing((event.target as HTMLInputElement).value);
 });
 
 palette.addEventListener('dragstart', (event) => {
