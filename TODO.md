@@ -53,8 +53,9 @@
 
 Everyone hosts it on their own machine, so it has to be easy to install and open.
 
-- [ ] One command, or a double click, that installs what is missing, builds and opens the page
-- [ ] If compiling needs something that is not there (`arduino-cli` and the AVR core), ask before installing it
+- [x] One command (`npm start`), or a double click (`start.bat`, `start.command`), that installs what is missing, builds and opens the page
+- [x] If compiling needs something that is not there (`arduino-cli` and the AVR core), ask before installing it
+- [ ] Try the installer on macOS and Linux, and the `winget` path on a machine without `arduino-cli` (only the already-installed path ran here)
 - [ ] An extension that needs a compiler or a toolchain asks before installing it, and says what it is and where it goes
 
 ## Signal

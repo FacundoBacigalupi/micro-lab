@@ -3,12 +3,17 @@
 Requires Node.js 22 or later.
 
 ```bash
+npm start         # install, build if needed, serve and open (what users run)
 npm install
 npm run dev       # dev server
 npm test          # Vitest
 npm run build     # type check and build to dist/
 npm run preview   # serve the build
 ```
+
+## Starting it for other people
+
+`scripts/start.mjs` is behind `npm start`, `start.bat`, `start.sh` and `start.command`. It installs the dependencies if `node_modules` is missing, offers `arduino-cli` and the `arduino:avr` core when they are missing (asking first, and never when there is no terminal to answer), builds when `src/`, `public/`, `index.html` or the config are newer than `dist/`, and serves it with `vite preview`, which also answers `/api/compile`. A "no" is remembered in `.micro-lab-no-compiler`. The shell launchers keep LF endings through `.gitattributes`.
 
 ## Tests
 

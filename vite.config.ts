@@ -1,19 +1,21 @@
-import { defineConfig } from 'vite';
-import { handleCompile } from './server/compile';
+import { defineConfig, type Connect } from 'vite';
+import { handleCompile } from './server/compile.ts';
+
+/** Answers /api/compile; the server it is mounted on only listens on this machine. */
+const compiler: Connect.NextHandleFunction = (request, response) => {
+  handleCompile(request, response).catch((error: Error) => {
+    response.statusCode = 500;
+    response.end(JSON.stringify({ error: error.message }));
+  });
+};
 
 export default defineConfig({
   plugins: [
     {
       name: 'arduino-compiler',
-      // Compiling needs a local arduino-cli, so it only exists while developing.
-      configureServer(server) {
-        server.middlewares.use('/api/compile', (request, response) => {
-          handleCompile(request, response).catch((error: Error) => {
-            response.statusCode = 500;
-            response.end(JSON.stringify({ error: error.message }));
-          });
-        });
-      },
+      // Compiling needs a local arduino-cli, so it only exists on a server running on this machine.
+      configureServer: (server) => void server.middlewares.use('/api/compile', compiler),
+      configurePreviewServer: (server) => void server.middlewares.use('/api/compile', compiler),
     },
   ],
 });

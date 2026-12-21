@@ -34,14 +34,17 @@ More components. See the [TODO](TODO.md).
 
 ## Running it
 
-Requires Node.js 22 or later.
+You host it on your own machine. It needs [Node.js](https://nodejs.org) 22 or later and nothing else.
 
-```
-npm install
-npm run dev
-```
+- **Windows:** double click `start.bat`.
+- **macOS:** double click `start.command`. **Linux:** run `./start.sh`.
+- **Any system, from a terminal:** `npm start`.
 
-It opens on port 5180. To compile code, install [arduino-cli](https://arduino.github.io/arduino-cli/) and run `arduino-cli core install arduino:avr` and `arduino-cli lib install Servo LiquidCrystal`; a static build cannot compile. `npm test` checks the engine and the examples; `npm run build` writes the static site to `dist/`.
+The first time it installs the dependencies and builds the page; after that it only builds when the source changed. It serves the page on this machine only and opens it in your browser (port 5180, or the next free one).
+
+The examples and everything else work as they are. Writing and compiling your own code in the page needs [arduino-cli](https://arduino.github.io/arduino-cli/) with the `arduino:avr` core: if it is missing, `npm start` tells you and **asks before installing anything**. If you say no it does not ask again (`npm start -- --ask-compiler` asks again). To install it by hand: `arduino-cli core install arduino:avr` and `arduino-cli lib install Servo LiquidCrystal`.
+
+For development: `npm run dev`, `npm test` (engine, examples and router) and `npm run build` (writes the static site to `dist/`; a static build cannot compile code).
 
 ## Documentation
 
