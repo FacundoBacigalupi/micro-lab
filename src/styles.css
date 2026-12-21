@@ -54,7 +54,8 @@ main { flex: 1; display: flex; min-height: 0; }
 
 /* ---- Side panel */
 #sidebar { display: flex; flex-direction: column; width: var(--side-width, 250px); flex: none; background: var(--panel); border-right: 1px solid var(--line); }
-#filter { margin: 8px 8px 2px; padding: 5px 10px; background: var(--bg); }
+#filter-row { display: flex; gap: 2px; align-items: center; margin: 8px 8px 2px; }
+#filter { flex: 1; min-width: 0; padding: 5px 10px; background: var(--bg); }
 aside { flex: 1; overflow-y: auto; padding: 0 6px 12px; }
 aside summary {
   display: flex;
@@ -175,6 +176,20 @@ section { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .quick-box.help table { border-spacing: 0 5px; }
 .quick-box.help td:first-child { padding-right: 20px; white-space: nowrap; }
 kbd { padding: 1px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); font: 12px ui-monospace, Consolas, monospace; }
+
+/* Extensions */
+.quick-box.ext { width: min(640px, 94vw); padding: 0; }
+.quick-box.ext header { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px 4px; }
+.quick-box.ext header .close { color: var(--muted); }
+.quick-box.ext > input { border-bottom: 1px solid var(--line); border-radius: 0; }
+.ext-list { display: flex; flex-direction: column; gap: 8px; padding: 12px; max-height: 60vh; overflow-y: auto; }
+.ext-card { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.ext-card.on { border-left: 3px solid var(--accent); }
+.ext-card p { margin: 3px 0 0; color: var(--muted); }
+.ext-card .ext-contents { font-size: 12px; color: var(--text); opacity: 0.7; }
+.ext-card small { margin-left: 8px; padding: 1px 7px; border-radius: 8px; background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--accent); font-size: 11px; }
+.ext-card button { flex: none; }
+.ext-none { margin: 8px; color: var(--muted); }
 
 /* Notices and questions */
 .toasts { position: fixed; right: 16px; bottom: 36px; z-index: 80; display: flex; flex-direction: column; gap: 8px; }

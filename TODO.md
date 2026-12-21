@@ -30,6 +30,12 @@
 - [ ] Try export, import and deleting a library chip by hand
 - [ ] Vitest fails with "no tests" when started from a path with a lowercase drive letter (`c:\`): use `C:\`
 
+## Extensions
+
+- [x] Registry of extensions that choose what the panels offer (`src/ui/extensions.ts`)
+- [ ] Other microcontrollers (Pico, ESP32, ATtiny85): each would bring its own part, emulator and examples
+- [ ] Extensions that add parts and examples written by someone else (loaded from a file)
+
 ## Signal
 
 - [x] Optional gate delay (instant or slow-motion real propagation)

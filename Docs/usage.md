@@ -10,6 +10,10 @@ The serial monitor can be minimized (–) beside the board or closed (✕) when 
 
 Drag the thin bars between the side panel, the board and the code (and above the analyzer and the serial monitor) to resize them; pressing a bar twice goes back to the default size. Sizes are remembered.
 
+## Extensions
+
+An extension is a pack of parts and examples: «Common logic gates», «Arduino Uno», «Displays», «Wave analyzer»… Open «View → Extensions» (Ctrl+Shift+X, or the button next to the filter box), search them and turn them on or off. Only the ones that are on show up in the side panel, the right-click menu, the search and the key shortcuts. Parts already on a board keep working when their extension is off, and «Inputs and outputs» is always on. The choice is remembered. «Raspberry Pi Pico», «ESP32» and «ATtiny85» are listed as coming soon and are not available yet. The box above the lists filters the panel as you type.
+
 ## Tabs
 
 «File → New circuit» and «+» open a tab, so what you had stays where it was. «open» on an example or a chip shows it in the preview tab (title in italics), a single one that the next «open» replaces and that closes when you leave it, so your own tabs are never overwritten; changing the circuit or double clicking the tab keeps it. Close a tab with its ✕ or a middle click, drag it to put it somewhere else, and right click it for «Close others», «Keep open» and «Duplicate». Only the visible tab runs. The code of an Arduino can live in a tab of its own (⧉ in the code panel, or «Edit code in a tab» in the part's menu); ⇥ puts it back beside the board.

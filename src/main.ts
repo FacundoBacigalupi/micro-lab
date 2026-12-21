@@ -14,6 +14,7 @@ import { drawWaves, snapToEdge, timeAt } from './ui/waves';
 import { icon, type IconName } from './ui/icons';
 import { closeMenu, showMenu, type MenuItem } from './ui/menu';
 import { ask, notify } from './ui/notify';
+import { active as activeExtensions, exampleOffered, openExtensions, partOffered } from './ui/extensions';
 import { openQuick, type Entry } from './ui/quick';
 import { setTheme, theme, THEMES, type Theme } from './ui/theme';
 import './themes.css';
@@ -966,26 +967,24 @@ function renderPalette(): void {
   const recents = store.recent.filter((type) => isKnown(type) && !pinned.includes(type)).slice(0, 5);
   const hint = store.library.length || store.folders().length || editing ? '' : `<p class="hint">${t('none')}</p>`;
 
+  // What the extensions that are on offer.
+  const partGroups = activeExtensions()
+    .filter((e) => e.parts.length)
+    .map((e) => group(`x-${e.id}`, t(e.name), builtins(e.parts), 'sub'))
+    .join('');
+  const exampleGroups = activeExtensions()
+    .flatMap((e) => e.examples)
+    .map((g) => group(`ex-${g.id}`, t(g.title), examples(g.ids), 'sub'))
+    .join('');
+
   $('#palette').innerHTML =
     (pinned.length ? group('favourites', t('favourites'), quick(pinned)) : '') +
     (recents.length ? group('recent', t('recent'), quick(recents)) : '') +
     // Dropping a circuit on the heading takes it out of its folder.
     group('mine', t('mine'), newFolder + folders + own(undefined) + hint, 'top', tool('new-folder', '', '+', t('newFolder')), 'data-folder=""') +
-    group(
-      'parts',
-      t('parts'),
-      group('io', t('io'), builtins(IO), 'sub') +
-        group('gates', t('gates'), builtins(GATES), 'sub') +
-        group('micro', t('micro'), builtins(MICRO), 'sub') +
-        group('other', t('notes'), builtins(OTHER), 'sub'),
-    ) +
-    group(
-      'examples',
-      t('examples'),
-      group('ex-math', t('arithmetic'), examples(['half-adder', 'full-adder', 'adder-4', 'mux-4', 'alu-bit', 'alu-4']), 'sub') +
-        group('ex-memory', t('memory'), examples(['sr-latch', 'd-latch', 'd-flip-flop', 'register-4', 'counter-4', 'waves']), 'sub') +
-        group('ex-arduino', 'Arduino', examples(['blink', 'binary', 'echo', 'knob', 'serial', 'fade', 'servo', 'matrix', 'lcd']), 'sub'),
-    );
+    (partGroups ? group('parts', t('parts'), partGroups) : '') +
+    (exampleGroups ? group('examples', t('examples'), exampleGroups) : '') +
+    (partGroups || exampleGroups ? '' : `<p class="hint">${t('extNone')}</p>`);
   if (filtering) applyFilter();
 }
 
@@ -1138,10 +1137,7 @@ board.addEventListener('dblclick', (event) => {
   quickSearch(toWorld(event));
 });
 
-const IO: BuiltinType[] = ['switch', 'button', 'clock', 'led', 'hex', 'seg7', 'high', 'low'];
 const GATES = BUILTINS.filter(isGate);
-const MICRO: BuiltinType[] = ['arduino', 'matrix', 'lcd', 'servo', 'pot', 'probe'];
-const OTHER: BuiltinType[] = ['note'];
 
 /** Submenu that adds a part at `at`; used by the board menu and the quick search. */
 function addMenu(at: Point): MenuItem[] {
@@ -1154,10 +1150,7 @@ function addMenu(at: Point): MenuItem[] {
   const recents = store.recent.filter(isKnown);
   return [
     ...(recents.length ? [...recents.slice(0, 4).map(entry), 'separator' as const] : []),
-    group(t('io'), IO),
-    group(t('gates'), GATES),
-    group(t('micro'), MICRO),
-    group(t('notes'), OTHER),
+    ...activeExtensions().filter((e) => e.parts.length).map((e) => group(t(e.name), e.parts)),
     { label: t('mine'), items: [...store.folders().map((name) => group(name, own(name))), ...own(undefined).map(entry)] },
   ];
 }
@@ -1216,9 +1209,9 @@ function quickSearch(at: Point | null = pointerAt, from?: PinEnd): void {
   };
   const recents = store.recent.filter(isKnown).map((type) => part(type, t('recent')));
   const everything = [
-    ...BUILTINS.map((type) => part(type, t('groupPart'))),
+    ...BUILTINS.filter(partOffered).map((type) => part(type, t('groupPart'))),
     ...store.library.map((c) => part(`chip:${c.id}`, t('groupCircuit'))),
-    ...EXAMPLES.map((c) => part(`chip:${c.id}`, t('groupExample'))),
+    ...EXAMPLES.filter((c) => exampleOffered(c.id)).map((c) => part(`chip:${c.id}`, t('groupExample'))),
   ];
   const actions: Entry[] = from
     ? []
@@ -1375,6 +1368,11 @@ board.addEventListener(
 
 const palette = $('#palette');
 let cascade = 0;
+
+function showExtensions(): void {
+  openExtensions(() => renderPalette());
+}
+$('#extensions').addEventListener('click', showExtensions);
 
 const filterBox = $<HTMLInputElement>('#filter');
 let filtering = false;
@@ -1768,6 +1766,7 @@ function topMenu(name: string): MenuItem[] {
   if (name === 'view') {
     return [
       { label: t('searchLabel'), hint: 'Ctrl+K', run: () => quickSearch(null) },
+      { label: t('extensions'), hint: 'Ctrl+Shift+X', run: showExtensions },
       { label: t('fit'), run: () => { fit(); render(); } },
       'separator',
       { label: mark(!serialHidden, t('showSerial')), run: () => setSerialHidden(!serialHidden) },
@@ -1866,9 +1865,10 @@ window.addEventListener('keydown', (event) => {
   if (key === ' ') spaceHeld = true;
   else if (key === 'delete' || key === 'backspace') removeSelected();
   else if (key === '?') showShortcuts();
+  else if (command && event.shiftKey && key === 'x') showExtensions();
   else if (command && key === 'k') quickSearch();
   else if (command && event.shiftKey && key === 'p') quickSearch();
-  else if (!command && !event.altKey && HOTKEYS[key] && !readOnly()) {
+  else if (!command && !event.altKey && HOTKEYS[key] && partOffered(HOTKEYS[key]) && !readOnly()) {
     lastAdded = HOTKEYS[key];
     addPart(lastAdded, pointerAt ?? toWorld({ clientX: board.getBoundingClientRect().left + 300, clientY: board.getBoundingClientRect().top + 200 }));
   } else if (!command && key === 'r' && lastAdded && !readOnly()) addPart(lastAdded, pointerAt ?? { x: 0, y: 0 });
