@@ -1,11 +1,14 @@
+import { Analyzer } from './engine/analyzer';
 import { EXAMPLES } from './engine/examples';
 import { chipId, chipUses, pinsOf } from './engine/parts';
+import { parseHex } from './engine/programs';
 import { Simulator } from './engine/simulator';
 import type { BuiltinType, Circuit, Part, PinRef, Wire } from './engine/types';
 import { BUILTINS, drawPart, escapeHtml, GRID, partName, pinPosition, size, wirePath, type Point } from './ui/draw';
 import { language, setLanguage, t, type Key } from './ui/i18n';
 import { elbow, junctions, route } from './ui/router';
 import * as store from './ui/store';
+import { drawWaves } from './ui/waves';
 import { theme, toggleTheme } from './ui/theme';
 import './styles.css';
 
@@ -21,6 +24,7 @@ let view = { x: 40, y: 40, zoom: 1 };
 let sim = new Simulator(doc.circuit, store.resolve);
 let history: string[] = [];
 let spaceHeld = false;
+const analyzer = new Analyzer();
 
 type Drag =
   | { kind: 'pan'; start: Point; origin: Point }
@@ -76,9 +80,9 @@ function addPart(type: Part['type'], at: Point): void {
   }
   remember();
   const part: Part = { id: store.newId('p'), type, x: 0, y: 0 };
-  if (type === 'switch' || type === 'button' || type === 'led') {
+  if (type === 'switch' || type === 'button' || type === 'led' || type === 'probe') {
     // Inputs and outputs get a name, since it becomes the pin name of a chip.
-    const prefix = t(type === 'led' ? 'outputPrefix' : 'inputPrefix');
+    const prefix = type === 'probe' ? 'CH' : t(type === 'led' ? 'outputPrefix' : 'inputPrefix');
     const taken = new Set(doc.circuit.parts.map((p) => p.label));
     let n = 1;
     while (taken.has(prefix + n)) n++;
@@ -151,7 +155,10 @@ function open(next: store.Doc): void {
   selected.clear();
   history = [];
   sim = new Simulator(doc.circuit, store.resolve);
+  sim.setFrequency(frequency());
+  analyzer.clear();
   store.saveDraft(doc);
+  render();
   fit();
   render();
   renderPalette();
@@ -258,7 +265,10 @@ function wirePaths(circuit: Circuit): Map<string, Point[]> {
   return routed.paths;
 }
 
+let drawnEdges = 0;
+
 function render(): void {
+  drawnEdges = sim.edges;
   const circuit = shownCircuit();
   scene.setAttribute('transform', `translate(${view.x} ${view.y}) scale(${view.zoom})`);
   board.style.backgroundSize = `${GRID * view.zoom}px ${GRID * view.zoom}px`;
@@ -311,12 +321,37 @@ function render(): void {
       : '';
   $('#empty').hidden = circuit.parts.length > 0;
   renderInspector();
+  renderBoardOptions();
+  renderAnalyzer();
+}
+
+/** Probes on the top level of the board, top to bottom: the analyzer's channels. */
+const probes = () => doc.circuit.parts.filter((p) => p.type === 'probe').sort((a, b) => a.y - b.y || a.x - b.x);
+
+function record(): void {
+  for (const probe of probes()) analyzer.sample(probe.id, sim.time, sim.pin(probe.id, 'i', 0));
+}
+
+function renderAnalyzer(): void {
+  const channels = probes();
+  $('#analyzer').hidden = !channels.length;
+  if (!channels.length) return;
+  record();
+  const chart = $<SVGSVGElement>('#waves');
+  const { svg, height } = drawWaves(
+    channels.map((p) => ({ name: p.label ?? '', changes: analyzer.trace(p.id) })),
+    sim.time,
+    Number($<HTMLSelectElement>('#span').value),
+    chart.clientWidth,
+  );
+  chart.setAttribute('height', String(height));
+  chart.innerHTML = svg;
 }
 
 function renderInspector(): void {
   const inspector = $('#inspector');
   const only = selected.size === 1 ? findPart([...selected][0]) : undefined;
-  const nameable = only && ['switch', 'button', 'led', 'clock'].includes(only.type) && !readOnly();
+  const nameable = only && ['switch', 'button', 'led', 'clock', 'probe'].includes(only.type) && !readOnly();
   inspector.hidden = !nameable;
   if (!nameable) return;
   const input = $<HTMLInputElement>('#label');
@@ -325,6 +360,28 @@ function renderInspector(): void {
     input.value = only.label ?? '';
   }
 }
+
+/** The selected part, if it is an Arduino that can be changed. */
+function selectedBoard(): Part | undefined {
+  const only = selected.size === 1 ? findPart([...selected][0]) : undefined;
+  return only?.type === 'arduino' && !readOnly() ? only : undefined;
+}
+
+function renderBoardOptions(): void {
+  const part = selectedBoard();
+  $('#board-options').hidden = !part;
+  if (part) $<HTMLSelectElement>('#program').value = part.program ?? 'blink';
+}
+
+function setProgram(part: Part, program: string, code?: number[]): void {
+  remember();
+  part.program = program;
+  part.code = code;
+  changed();
+}
+
+const CLOSED_KEY = 'micro-lab.closed-groups';
+const closedGroups = new Set<string>(JSON.parse(localStorage.getItem(CLOSED_KEY) ?? '[]') as string[]);
 
 function renderPalette(): void {
   const item = (type: string, name: string, extra = '') =>
@@ -336,16 +393,23 @@ function renderPalette(): void {
       `<button class="small" data-open="${escapeHtml(id)}" title="${t('openTitle')}">${t('open')}</button>` +
         (own ? `<button class="small" data-delete="${escapeHtml(id)}" title="${t('delete')}">✕</button>` : ''),
     );
-  const group = (title: string, items: string) => `<h2>${title}</h2><ul>${items}</ul>`;
+  const group = (id: string, title: string, items: string, fresh = false) =>
+    `<details data-group="${id}" class="${fresh ? 'fresh' : ''}" ${closedGroups.has(id) ? '' : 'open'}><summary>${title}${fresh ? `<span class="badge">${t('isNew')}</span>` : ''}</summary><ul>${items}</ul></details>`;
   const builtins = (types: BuiltinType[]) => types.map((type) => item(type, partName(type))).join('');
+  const examples = (list: typeof EXAMPLES) => list.map((c) => chipItem(c.id, store.chipName(c.id)!, false)).join('');
+  // What Micro Lab adds to Logic Lab goes first and is marked as new.
+  const isNew = (id: string) => ['ex-waves', 'ex-blink', 'ex-binary', 'ex-echo'].includes(id);
   $('#palette').innerHTML =
-    group(t('io'), builtins(BUILTINS.slice(0, 5))) +
-    group(t('gates'), builtins(BUILTINS.slice(5))) +
+    group('micro', t('micro'), builtins(['arduino', 'probe']), true) +
+    group('micro-examples', t('microExamples'), examples(EXAMPLES.filter((c) => isNew(c.id))), true) +
+    group('io', t('io'), builtins(BUILTINS.slice(0, 5))) +
+    group('gates', t('gates'), builtins(BUILTINS.slice(7))) +
     group(
+      'mine',
       t('mine'),
       store.library.map((c) => chipItem(c.id, c.name, true)).join('') || `<li class="hint">${t('none')}</li>`,
     ) +
-    group(t('examples'), EXAMPLES.map((c) => chipItem(c.id, store.chipName(c.id)!, false)).join(''));
+    group('examples', t('examples'), examples(EXAMPLES.filter((c) => !isNew(c.id))));
 }
 
 // ---------------------------------------------------------------- pointer
@@ -388,7 +452,10 @@ board.addEventListener('pointerdown', (event) => {
     } else if (!selected.has(partId)) selected = new Set([partId]);
     const origins = new Map(shownCircuit().parts.filter((p) => selected.has(p.id)).map((p) => [p.id, { x: p.x, y: p.y }]));
     drag = { kind: 'move', start: at, origins, part: partId, moved: false, before: JSON.stringify(doc.circuit) };
-    if (findPart(partId)?.type === 'button' && !readOnly()) sim.setSource(partId, true);
+    if (findPart(partId)?.type === 'button' && !readOnly()) {
+      sim.setSource(partId, true);
+      record();
+    }
   } else if (wireId) {
     selected = new Set([wireId]);
   } else {
@@ -438,7 +505,10 @@ function release(event: PointerEvent): void {
     if (to) connect(done.from, to);
   } else if (done?.kind === 'move') {
     const part = findPart(done.part);
-    if (part?.type === 'button') sim.setSource(part.id, false);
+    if (part?.type === 'button') {
+      sim.setSource(part.id, false);
+      record();
+    }
     if (done.moved) {
       remember(done.before);
       doc.dirty = true;
@@ -489,6 +559,19 @@ board.addEventListener(
 const palette = $('#palette');
 let cascade = 0;
 
+// The toggle event does not bubble, so it is caught on the way down.
+palette.addEventListener(
+  'toggle',
+  (event) => {
+    const list = event.target as HTMLDetailsElement;
+    const id = list.dataset.group!;
+    if (list.open) closedGroups.delete(id);
+    else closedGroups.add(id);
+    localStorage.setItem(CLOSED_KEY, JSON.stringify([...closedGroups]));
+  },
+  true,
+);
+
 palette.addEventListener('click', (event) => {
   const button = (event.target as HTMLElement).closest('button');
   if (!button) return;
@@ -496,6 +579,10 @@ palette.addEventListener('click', (event) => {
   if (toOpen) openChip(toOpen);
   else if (toDelete) removeChip(toDelete);
   else if (type) {
+    const inner = chipId(type as Part['type']);
+    const probe: Part = { id: '', type: type as Part['type'], x: 0, y: 0 };
+    const pins = pinsOf(probe, store.resolve);
+    if (inner && !pins.inputs.length && !pins.outputs.length) return openChip(inner);
     const box = board.getBoundingClientRect();
     const offset = (cascade++ % 6) * GRID;
     const center = toWorld({ clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 });
@@ -531,6 +618,24 @@ $<HTMLInputElement>('#label').addEventListener('change', (event) => {
   remember();
   part.label = input.value.trim() || undefined;
   changed();
+});
+
+$<HTMLSelectElement>('#program').addEventListener('change', (event) => {
+  const part = selectedBoard();
+  if (part) setProgram(part, (event.target as HTMLSelectElement).value);
+});
+$('#load-hex').addEventListener('click', () => $<HTMLInputElement>('#hex-file').click());
+$<HTMLInputElement>('#hex-file').addEventListener('change', async (event) => {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  const part = selectedBoard();
+  if (!file || !part) return;
+  try {
+    setProgram(part, 'custom', parseHex(await file.text()));
+  } catch (error) {
+    alert(t('hexFailed', { error: (error as Error).message }));
+  }
+  input.value = '';
 });
 
 $('#new').addEventListener('click', () =>
@@ -594,33 +699,49 @@ window.addEventListener('resize', () => render());
 
 // ---------------------------------------------------------------- clock
 
-let timer = 0;
 let running = true;
+let last = performance.now();
 
-function step(): void {
-  sim.tick();
-  // While dragging, the next pointer event redraws anyway.
-  if (!drag) render();
+function frequency(): number {
+  return Number($<HTMLSelectElement>('#speed').value);
 }
 
-function schedule(): void {
-  clearInterval(timer);
-  const hertz = Number($<HTMLSelectElement>('#speed').value);
-  // Two ticks (up and down) per cycle.
-  if (running) timer = window.setInterval(step, 500 / hertz);
+function frame(now: number): void {
+  // A background tab gets no frames: do not replay the gap when it returns.
+  const elapsed = Math.min(50, Math.max(0, now - last));
+  last = now;
+  if (running) {
+    sim.advance(elapsed, record);
+    // While dragging, the next pointer event redraws anyway.
+    if (!drag) {
+      // Redrawing the board is only needed when something on it flipped.
+      if (sim.edges !== drawnEdges) render();
+      else renderAnalyzer();
+    }
+  }
+  requestAnimationFrame(frame);
+}
+
+function showRunning(): void {
   $('#play').textContent = t(running ? 'pause' : 'play');
 }
 
 $('#play').addEventListener('click', () => {
   running = !running;
-  schedule();
+  showRunning();
 });
 $('#step').addEventListener('click', () => {
   running = false;
-  schedule();
-  step();
+  showRunning();
+  sim.step(record);
+  render();
 });
-$('#speed').addEventListener('change', schedule);
+$('#speed').addEventListener('change', () => sim.setFrequency(frequency()));
+$('#span').addEventListener('change', renderAnalyzer);
+$('#clear').addEventListener('click', () => {
+  analyzer.clear();
+  renderAnalyzer();
+});
 
 /** Fills the texts that are written in the page itself. */
 function translate(): void {
@@ -643,12 +764,16 @@ $('#language').addEventListener('click', () => {
   translate();
   renderPalette();
   render();
-  $('#play').textContent = t(running ? 'pause' : 'play');
+  showRunning();
 });
 
 prune(doc.circuit);
 translate();
 renderPalette();
 fit();
+sim.setFrequency(frequency());
 render();
-schedule();
+fit();
+render();
+showRunning();
+requestAnimationFrame(frame);

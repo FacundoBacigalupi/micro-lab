@@ -1,7 +1,7 @@
 export type GateType = 'and' | 'or' | 'not' | 'nand' | 'nor' | 'xor' | 'xnor';
 
 /** Built-in part types. Chip instances use `chip:<id>`. */
-export type BuiltinType = GateType | 'switch' | 'button' | 'clock' | 'led' | 'hex';
+export type BuiltinType = GateType | 'switch' | 'button' | 'clock' | 'led' | 'hex' | 'probe' | 'arduino';
 
 export interface Part {
   id: string;
@@ -10,6 +10,9 @@ export interface Part {
   y: number;
   /** Name shown on inputs and outputs; becomes the pin name inside a chip. */
   label?: string;
+  /** Program of an Arduino: a built-in one, or `custom` with its words in `code`. */
+  program?: string;
+  code?: number[];
   /** Position of a switch. */
   on?: boolean;
 }

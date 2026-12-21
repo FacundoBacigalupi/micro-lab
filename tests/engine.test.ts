@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { Analyzer } from '../src/engine/analyzer';
 import { EXAMPLES } from '../src/engine/examples';
 import { pinsOf } from '../src/engine/parts';
+import { parseHex } from '../src/engine/programs';
 import { Simulator } from '../src/engine/simulator';
 import { route } from '../src/ui/router';
 import type { ChipDef, Circuit } from '../src/engine/types';
@@ -106,6 +108,83 @@ describe('library', () => {
       t.sim.tick();
       expect(t.read('Q')).toBe((start + cycle) % 16);
     }
+  });
+});
+
+describe('time and analyzer', () => {
+  it('flips clocks at exact instants and records them', () => {
+    const circuit: Circuit = { parts: [{ id: 'c', type: 'clock', x: 0, y: 0 }], wires: [] };
+    const sim = new Simulator(circuit, resolve);
+    const analyzer = new Analyzer();
+    const record = () => analyzer.sample('c', sim.time, sim.pin('c', 'o', 0));
+    sim.setFrequency(2);
+    record();
+    sim.advance(600, record);
+    expect(sim.time).toBe(600);
+    expect(analyzer.trace('c')).toEqual([
+      { time: 0, value: 0 },
+      { time: 250, value: 1 },
+      { time: 500, value: 0 },
+    ]);
+    sim.step(record);
+    expect(sim.time).toBe(750);
+  });
+
+  it('shows each counter bit at half the frequency of the previous one', () => {
+    const sim = new Simulator(resolve('ex-waves')!.circuit, resolve);
+    const analyzer = new Analyzer();
+    const channels = ['reloj', 'Q0', 'Q1', 'Q2'];
+    const record = () => channels.forEach((id) => analyzer.sample(id, sim.time, sim.pin(id, 'i', 0)));
+    sim.setFrequency(1);
+    record();
+    sim.advance(16_000, record);
+    const flips = channels.map((id) => analyzer.trace(id).length - 1);
+    expect(flips).toEqual([32, 16, 8, 4]);
+  });
+});
+
+describe('arduino', () => {
+  /** Runs an example and returns the changes seen on a pin of its board. */
+  function watch(id: string, output: number, ms: number) {
+    const sim = new Simulator(resolve(id)!.circuit, resolve);
+    const analyzer = new Analyzer();
+    const record = () => analyzer.sample('p', sim.time, sim.pin('u', 'o', output));
+    record();
+    sim.advance(ms, record);
+    return { sim, changes: analyzer.trace('p') };
+  }
+
+  it('blinks pin 13 every half second', () => {
+    const { changes } = watch('ex-blink', 5, 1900);
+    expect(changes.map((c) => c.value)).toEqual([0, 1, 0, 1, 0]);
+    expect(changes[2].time - changes[1].time).toBeCloseTo(500, 0);
+    expect(changes[4].time - changes[3].time).toBeCloseTo(500, 0);
+  });
+
+  it('counts on pins 8 to 13', () => {
+    const { sim } = watch('ex-binary', 0, 2200);
+    const value = [0, 1, 2, 3, 4, 5].reduce((n, i) => n | (sim.pin('u', 'o', i) << i), 0);
+    expect(value).toBe(5);
+  });
+
+  it('copies the button to the light, and keeps running after an edit', () => {
+    const circuit = resolve('ex-echo')!.circuit;
+    const first = new Simulator(circuit, resolve);
+    first.advance(5);
+    first.setSource('D2', true);
+    first.advance(5);
+    expect(first.pin('D13', 'i', 0)).toBe(1);
+    const second = new Simulator(circuit, resolve, first);
+    expect(second.pin('D13', 'i', 0)).toBe(1);
+    second.setSource('D2', false);
+    second.advance(5);
+    expect(second.pin('D13', 'i', 0)).toBe(0);
+  });
+
+  it('reads Intel HEX files', () => {
+    expect(parseHex(':04000000259A1D9A86\n:00000001FF\n')).toEqual([0x9a25, 0x9a1d]);
+    expect(() => parseHex(':04000000259A1D9A00')).toThrow();
+    expect(() => parseHex('hello')).toThrow();
   });
 });
 

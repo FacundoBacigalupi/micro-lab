@@ -3,12 +3,12 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Logic Lab</title>
+    <title>Micro Lab</title>
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
   </head>
   <body>
     <header>
-      <h1><img src="/icon.svg" alt="" width="28" height="28" />Logic<span>Lab</span></h1>
+      <h1><img src="/icon.svg" alt="" width="28" height="28" />Micro<span>Lab</span></h1>
       <button id="new" data-text="new"></button>
       <button id="save" title="Ctrl+S" data-text="save"></button>
       <button id="save-as" data-text="saveAs"></button>
@@ -36,8 +36,32 @@
       <section>
         <nav id="crumbs"></nav>
         <div id="inspector" hidden><label><span data-text="name"></span> <input id="label" maxlength="12" /></label></div>
+        <div id="board-options" hidden>
+          <label><span data-text="program"></span>
+            <select id="program">
+              <option value="blink" data-text="blink"></option>
+              <option value="counter" data-text="counter"></option>
+              <option value="echo" data-text="echo"></option>
+              <option value="custom" data-text="custom" disabled></option>
+            </select>
+          </label>
+          <button id="load-hex" data-text="loadHex"></button>
+          <input id="hex-file" type="file" accept=".hex" hidden />
+        </div>
         <svg id="board"><g id="scene"></g></svg>
         <p id="empty" data-text="empty"></p>
+        <div id="analyzer" hidden>
+          <div class="bar">
+            <strong data-text="analyzer"></strong>
+            <select id="span">
+              <option value="4000">4 s</option>
+              <option value="10000" selected>10 s</option>
+              <option value="30000">30 s</option>
+            </select>
+            <button id="clear" data-text="clear"></button>
+          </div>
+          <svg id="waves"></svg>
+        </div>
         <footer>
           <span id="status"></span>
           <span data-text="help"></span>

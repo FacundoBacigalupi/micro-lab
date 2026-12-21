@@ -2,6 +2,10 @@
 
 The interface is in Spanish or English, following the browser; the «English» / «Español» button switches it. The sun and moon button switches between dark and light.
 
+## Lists
+
+Click a title on the left panel to fold or unfold its list; it is remembered. The lists marked «new» hold what Micro Lab adds to Logic Lab.
+
 ## Building a circuit
 
 Drag parts from the left panel (or click them) and pull a wire from one pin to another. A wire goes from an output to an input, and an input takes a single wire: a new one replaces it. Unconnected inputs read 0.
@@ -18,7 +22,15 @@ Drag parts from the left panel (or click them) and pull a wire from one pin to a
 | Move the view | Right drag, Space+drag, or middle drag on the background |
 | Zoom | Mouse wheel; «Fit» fits the circuit |
 
-The clock can be paused, stepped («Step», half a cycle) and set from 0.5 to 16 Hz.
+The simulation can be paused, stepped («Step», to the next clock edge) and set from 0.5 to 16 Hz.
+
+## Arduino
+
+Place an «Arduino Uno»: it reads pins D2 to D7 and drives D8 to D13. Select it to choose its program: one of the built-in ones, or a `.hex` compiled elsewhere with «Load .hex». Pins of the board cannot change direction, and there is no serial monitor yet.
+
+## Wave analyzer
+
+Place «Probe» parts and connect them: the analyzer appears below the board with one channel per probe, ordered from top to bottom and named after it. The span can be 4, 10 or 30 seconds, and «Clear» empties it. Pausing stops simulated time, so nothing new is drawn until «Run» or «Step».
 
 ## Chips
 

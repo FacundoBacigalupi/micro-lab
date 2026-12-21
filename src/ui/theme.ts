@@ -1,6 +1,6 @@
 export type Theme = 'dark' | 'light';
 
-const STORAGE_KEY = 'logic-lab.theme';
+const STORAGE_KEY = 'micro-lab.theme';
 
 function initial(): Theme {
   const saved = localStorage.getItem(STORAGE_KEY);

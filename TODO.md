@@ -1,5 +1,10 @@
 # TODO
 
+## Analyzer
+
+- [ ] Probes inside chips are not recorded
+- [ ] Cursor to measure times and periods
+
 ## Gates
 
 - [ ] Make a chip from a selection, not only from the whole board
@@ -16,11 +21,14 @@
 - [ ] Publish the site (for example, GitHub Pages)
 - [ ] Tests for the editor; only the engine and the router are covered
 - [ ] Try export, import and deleting a library chip by hand
-- [ ] Vitest has a few times reported "no tests" right after files changed; not reproduced on demand
+- [ ] Vitest fails with "no tests" when started from a path with a lowercase drive letter (`c:\`): use `C:\`
 
-## Later: microcontroller
+## Microcontroller
 
-- [ ] Arduino as one more part, with its pins wired to the circuit
-- [ ] Emulate the chip in the browser ([avr8js](https://github.com/wokwi/avr8js) is a candidate)
+- [x] Simulated time and wave analyzer
+
+- [x] Arduino that runs precompiled programs (inputs D2–D7, outputs D8–D13)
+- [ ] Pins that change direction, analog inputs, pins 0 and 1
+- [ ] Serial monitor
 - [ ] Compile sketches (likely a small server running `arduino-cli`)
 - [ ] Code editor, serial monitor and more simulated components

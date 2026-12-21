@@ -1,3 +1,5 @@
+import { Arduino } from './arduino';
+import { PROGRAMS, type ProgramName } from './programs';
 import { chipId, chipPorts, GATES, isGate, pinsOf } from './parts';
 import type { ChipResolver, Circuit, Part } from './types';
 
@@ -14,6 +16,17 @@ interface Source {
   signal: number;
 }
 
+interface Board {
+  key: string;
+  path: string;
+  arduino: Arduino;
+  inputs: number[];
+  outputs: number[];
+}
+
+/** Arduinos are run in slices this long, so that they can talk to each other. */
+const SLICE = 1;
+
 /**
  * Flattens a circuit (chips included) into gates and signals, then propagates
  * changes one gate at a time until nothing else changes.
@@ -24,6 +37,9 @@ interface Source {
 export class Simulator {
   private gates: Gate[] = [];
   private sources: Source[] = [];
+  private boards: Board[] = [];
+  private pendingBoards: { path: string; part: Part }[] = [];
+  private onEvent?: () => void;
   /** Signal 0 is the constant low used by unconnected inputs. */
   private keys: string[] = [''];
   private values: number[] = [0];
@@ -38,6 +54,12 @@ export class Simulator {
   unstable = false;
 
   private clockLevel = 0;
+  /** Simulated time in milliseconds. */
+  time = 0;
+  /** Clock flips so far, to know when a redraw is needed. */
+  edges = 0;
+  private halfPeriod = 500;
+  private nextEdge = 500;
 
   constructor(circuit: Circuit, resolve: ChipResolver, previous?: Simulator) {
     const pending: { key: string; path: string }[] = [];
@@ -52,11 +74,16 @@ export class Simulator {
     if (previous) {
       // Keep the state of memories while the circuit is being edited.
       this.clockLevel = previous.clockLevel;
+      this.time = previous.time;
+      this.edges = previous.edges;
+      this.halfPeriod = previous.halfPeriod;
+      this.nextEdge = previous.nextEdge;
       for (let s = 1; s < this.keys.length; s++) {
         const old = previous.signalOf.get(this.keys[s]);
         if (old !== undefined) this.values[s] = previous.values[old];
       }
     }
+    for (const { path, part } of this.pendingBoards) this.boot(path, part, previous);
     for (const source of this.sources) {
       if (source.part.type === 'switch') this.values[source.signal] = source.part.on ? 1 : 0;
       else if (source.part.type === 'clock') this.values[source.signal] = this.clockLevel;
@@ -94,6 +121,9 @@ export class Simulator {
         });
         for (const inner of ports.inputs) pending.push({ key: `${path}/${inner.id}:o0`, path });
         this.build(chip.circuit, resolve, `${path}/`, pending, new Set(stack).add(id));
+      } else if (part.type === 'arduino') {
+        this.pendingBoards.push({ path, part });
+        pins.outputs.forEach((_, i) => this.signal(`${path}:o${i}`));
       } else if (isGate(part.type)) {
         this.gatePaths.push(path);
         this.gates.push({ inputs: pins.inputs.map(() => 0), output: this.signal(`${path}:o0`), fn: GATES[part.type] });
@@ -101,6 +131,29 @@ export class Simulator {
         this.sources.push({ path, part, signal: this.signal(`${path}:o0`) });
       }
     }
+  }
+
+  /** Creates the emulator of an Arduino part, or keeps the running one. */
+  private boot(path: string, part: Part, previous?: Simulator): void {
+    const program = part.program === 'custom' ? (part.code ?? []) : PROGRAMS[(part.program ?? 'blink') as ProgramName];
+    const key = `${path} ${program.join()}`;
+    const arduino = previous?.boards.find((b) => b.key === key)?.arduino ?? new Arduino(program, this.time);
+    const board: Board = {
+      key,
+      path,
+      arduino,
+      inputs: [0, 1, 2, 3, 4, 5].map((i) => this.pins.get(`${path}:i${i}`) ?? 0),
+      outputs: [0, 1, 2, 3, 4, 5].map((i) => this.pins.get(`${path}:o${i}`)!),
+    };
+    this.boards.push(board);
+    board.outputs.forEach((signal, i) => (this.values[signal] = arduino.output(i)));
+    arduino.onChange = (time) => {
+      this.time = time;
+      board.outputs.forEach((signal, i) => this.set(signal, arduino.output(i)));
+      this.edges++;
+      this.propagate();
+      this.onEvent?.();
+    };
   }
 
   private signal(key: string): number {
@@ -149,6 +202,7 @@ export class Simulator {
     this.unstable = head < this.queue.length;
     this.queue = [];
     this.queued.clear();
+    for (const board of this.boards) board.inputs.forEach((signal, i) => board.arduino.setInput(i, this.values[signal]));
   }
 
   /** Sets the output of a switch or button, addressed by its path. */
@@ -159,9 +213,43 @@ export class Simulator {
     this.propagate();
   }
 
+  /** Sets the clock speed; the next edge comes half a period from now. */
+  setFrequency(hertz: number): void {
+    this.halfPeriod = 500 / hertz;
+    this.nextEdge = this.time + this.halfPeriod;
+  }
+
+  /**
+   * Lets time pass, flipping the clocks at their exact instants.
+   * `onEdge` runs after each flip, while `time` is that instant.
+   */
+  advance(ms: number, onEdge?: () => void): void {
+    const end = this.time + ms;
+    this.onEvent = onEdge;
+    let now = this.time;
+    while (now < end) {
+      now = Math.min(end, this.nextEdge, this.boards.length ? now + SLICE : end);
+      for (const board of this.boards) board.arduino.run(now);
+      this.time = now;
+      if (now === this.nextEdge) {
+        this.nextEdge += this.halfPeriod;
+        this.tick();
+        onEdge?.();
+      }
+    }
+    this.time = end;
+    this.onEvent = undefined;
+  }
+
+  /** Jumps to the next clock edge. */
+  step(onEdge?: () => void): void {
+    this.advance(this.nextEdge - this.time, onEdge);
+  }
+
   /** Flips every clock in the circuit. */
   tick(): void {
     this.clockLevel ^= 1;
+    this.edges++;
     for (const source of this.sources) {
       if (source.part.type === 'clock') this.set(source.signal, this.clockLevel);
     }

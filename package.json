@@ -1,11 +1,11 @@
 {
-  "name": "logic-lab",
+  "name": "micro-lab",
   "private": true,
   "license": "MIT",
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "vite --port 5180",
     "build": "tsc && vite build",
     "preview": "vite preview",
     "test": "vitest run"
@@ -14,5 +14,8 @@
     "typescript": "^7.1.2",
     "vite": "^8.4.5",
     "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "avr8js": "^0.21.1"
   }
 }

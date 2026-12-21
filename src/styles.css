@@ -97,7 +97,23 @@ aside {
   background: var(--panel);
   border-right: 1px solid var(--line);
 }
-aside h2 { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 16px 0 6px; }
+aside summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 16px 0 6px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  list-style: none;
+  cursor: pointer;
+}
+aside summary::-webkit-details-marker { display: none; }
+aside summary::before { content: '▸'; font-size: 13px; transition: transform 0.12s; }
+aside details[open] > summary::before { transform: rotate(90deg); }
+aside summary:hover { color: var(--text); }
 aside ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 aside li { display: flex; gap: 4px; }
 aside .item { flex: 1; text-align: left; cursor: grab; }
@@ -114,10 +130,13 @@ section { flex: 1; position: relative; display: flex; flex-direction: column; mi
   background-image: radial-gradient(circle at 0 0, var(--dot) 1px, transparent 1.5px);
 }
 
-#crumbs, #inspector { position: absolute; top: 10px; display: flex; align-items: center; gap: 6px; }
+#crumbs, #inspector, #board-options { position: absolute; top: 10px; display: flex; align-items: center; gap: 6px; }
 #crumbs { left: 10px; }
 #crumbs button:disabled { font-weight: 600; }
-#inspector { right: 10px; }
+#inspector, #board-options { right: 10px; }
+#board-options select { margin-left: 6px; }
+.body.chip.arduino { fill: #0f6f78; }
+.arduino ~ text, .arduino ~ text.pin-name { fill: #fff; }
 #inspector input { width: 130px; margin-left: 6px; }
 
 #empty { position: absolute; inset: 40% 0 auto; text-align: center; color: var(--muted); pointer-events: none; }
@@ -168,3 +187,17 @@ svg text.digit { font: 600 44px ui-monospace, monospace; fill: var(--high); }
 .wire.selected .line { stroke: var(--accent); stroke-width: 3.5; }
 .ghost { fill: none; stroke: var(--accent); stroke-width: 2; stroke-dasharray: 5 4; pointer-events: none; }
 .selection { fill: #5aa9ff1a; stroke: var(--accent); stroke-dasharray: 4 3; }
+
+/* Wave analyzer */
+#analyzer { max-height: 45%; overflow-y: auto; background: var(--panel); border-top: 1px solid var(--line); }
+#analyzer .bar { display: flex; align-items: center; gap: 8px; padding: 4px 10px; font-size: 12px; }
+#waves { display: block; width: 100%; }
+#waves text.channel { text-anchor: start; }
+#waves text.time { fill: var(--muted); font-size: 10px; }
+#waves .grid { stroke: var(--line); }
+#waves .wave-line { fill: none; stroke: var(--high); stroke-width: 2; }
+
+/* What Micro Lab adds */
+aside .fresh summary { color: var(--accent); }
+aside .fresh .item { border-left: 3px solid var(--accent); }
+.badge { padding: 0 6px; border-radius: 8px; background: var(--accent); color: var(--bg); font-size: 9px; }

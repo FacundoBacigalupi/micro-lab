@@ -6,6 +6,10 @@
 | `src/engine/parts.ts` | Gate functions, pins of each part, chip ports |
 | `src/engine/simulator.ts` | Flattening and signal propagation |
 | `src/engine/examples.ts` | Built-in library and its layout |
+| `src/engine/arduino.ts` | The emulated board, on top of avr8js |
+| `src/engine/programs.ts` | Built-in programs and the HEX reader |
+| `src/engine/analyzer.ts` | History of the probed signals |
+| `src/ui/waves.ts` | SVG of the waveforms |
 | `src/ui/draw.ts` | SVG of each part and pin positions |
 | `src/ui/router.ts` | Wire routing |
 | `src/ui/i18n.ts` | Spanish and English texts |
@@ -23,6 +27,14 @@ What a memory holds at power-on depends on the order of its gates. The latch exa
 
 When the circuit is edited, a new simulator takes the signal values of the previous one, so memories keep their content.
 
+## Time
+
+`Simulator.advance(ms)` moves simulated time forward and flips the clocks at their exact instants; gates take no time. The page advances it once per animation frame, and the analyzer samples the probes after every flip.
+
+## Arduino
+
+An `arduino` part keeps an emulator across circuit rebuilds while its program stays the same. `advance` runs the boards in slices of 1 ms; when an output pin changes, the circuit is propagated at that instant and the inputs of every board are updated.
+
 ## Chips
 
 A chip is a saved circuit referenced as `chip:<id>`, not a copy. Its pins come from its switches, buttons (inputs) and lights (outputs), ordered by position; examples fix the order with `ports` so their layout can change. Wires refer to pins by index.
@@ -33,4 +45,4 @@ A* over a 10 px grid. Parts are obstacles, turns and crossings cost extra, wires
 
 ## Storage
 
-`localStorage`: `logic-lab.library` (own chips), `logic-lab.draft` (the board), `logic-lab.language` and `logic-lab.theme`. Exported files are `{ "format": "logic-lab", "version": 1, "chips": [...] }`.
+`localStorage`: `micro-lab.library` (own chips), `micro-lab.draft` (the board), `micro-lab.language` and `micro-lab.theme`. Exported files are `{ "format": "logic-lab", "version": 1, "chips": [...] }`.

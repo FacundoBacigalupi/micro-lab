@@ -3,8 +3,8 @@ import { chipId } from '../engine/parts';
 import type { ChipDef, Circuit } from '../engine/types';
 import { t, type Key } from './i18n';
 
-const LIBRARY_KEY = 'logic-lab.library';
-const DRAFT_KEY = 'logic-lab.draft';
+const LIBRARY_KEY = 'micro-lab.library';
+const DRAFT_KEY = 'micro-lab.draft';
 
 /** What is on the board. `chipId` is set once it has been saved or opened. */
 export interface Doc {

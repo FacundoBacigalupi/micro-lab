@@ -27,11 +27,11 @@ function chip(id: string, name: string, parts: [string, BuiltinType | `chip:${st
   // Next free y in each column; parts with more inputs take more room.
   const bottoms = new Map<number, number>();
   for (const [key, type, ...refs] of parts) {
-    const column = type === 'led' || type === 'hex' ? last : depth.get(key)!;
+    const column = type === 'led' || type === 'hex' || type === 'probe' ? last : depth.get(key)!;
     const y = bottoms.get(column) ?? 40;
-    bottoms.set(column, y + Math.max(60, refs.length * 20 + 20) + 40);
+    bottoms.set(column, y + Math.max(60, type === 'arduino' ? 160 : refs.length * 20 + 20) + 40);
     const part: Part = { id: key, type, x: 60 + column * 180, y };
-    if (type === 'switch' || type === 'button' || type === 'led' || type === 'clock') part.label = key;
+    if (type === 'switch' || type === 'button' || type === 'led' || type === 'clock' || type === 'probe') part.label = key;
     circuit.parts.push(part);
     inputs.get(key)!.forEach(([from, pin], i) => {
       circuit.wires.push({ id: `${key}.${i}`, from: { part: from, pin }, to: { part: key, pin: i } });
@@ -159,6 +159,53 @@ const counter4 = chip('ex-counter-4', 'Contador de 4 bits', [
   ['hex', 'hex', 'f3', 'f2', 'f1', 'f0'],
 ]);
 
+// The same counter, with probes to watch each bit halve the frequency.
+const waves = chip('ex-waves', 'Ondas del contador', [
+  ['CLK', 'clock'],
+  ['f0', 'chip:ex-d-flip-flop', ['f0', 1], 'CLK'],
+  ['f1', 'chip:ex-d-flip-flop', ['f1', 1], ['f0', 1]],
+  ['f2', 'chip:ex-d-flip-flop', ['f2', 1], ['f1', 1]],
+  ['reloj', 'probe', 'CLK'],
+  ['Q0', 'probe', 'f0'],
+  ['Q1', 'probe', 'f1'],
+  ['Q2', 'probe', 'f2'],
+]);
+
+/** An example with an Arduino running one of the built-in programs. */
+function board(program: string, def: ChipDef): ChipDef {
+  def.circuit.parts.find((p) => p.type === 'arduino')!.program = program;
+  return def;
+}
+
+const blink = board(
+  'blink',
+  chip('ex-blink', 'Arduino: parpadeo', [
+    ['u', 'arduino'],
+    ['D13', 'led', ['u', 5]],
+    ['pin13', 'probe', ['u', 5]],
+  ]),
+);
+
+const binary = board(
+  'counter',
+  chip('ex-binary', 'Arduino: contador', [
+    ['u', 'arduino'],
+    ['hex', 'hex', ['u', 3], ['u', 2], ['u', 1], ['u', 0]],
+    ['D8', 'probe', ['u', 0]],
+    ['D9', 'probe', ['u', 1]],
+    ['D10', 'probe', ['u', 2]],
+  ]),
+);
+
+const echo = board(
+  'echo',
+  chip('ex-echo', 'Arduino: botón y luz', [
+    ['D2', 'button'],
+    ['u', 'arduino', 'D2'],
+    ['D13', 'led', ['u', 5]],
+  ]),
+);
+
 const mux4 = chip('ex-mux-4', 'Multiplexor 4 a 1', [
   ['I0', 'switch'],
   ['I1', 'switch'],
@@ -232,6 +279,16 @@ place(alu4, {
 });
 place(register4, { CLK: [60, 500], ...rows(120, { D: [60, 40], f: [260, 40], Q: [480, 40] }) });
 place(counter4, { CLK: [60, 40], hex: [640, 200], ...rows(140, { f: [240, 40], Q: [480, 60] }) });
+place(waves, {
+  CLK: [60, 40],
+  f0: [240, 40],
+  f1: [240, 160],
+  f2: [240, 280],
+  reloj: [480, 20],
+  Q0: [480, 100],
+  Q1: [480, 180],
+  Q2: [480, 280],
+});
 
 export const EXAMPLES: ChipDef[] = [
   halfAdder,
@@ -245,4 +302,8 @@ export const EXAMPLES: ChipDef[] = [
   dFlipFlop,
   register4,
   counter4,
+  waves,
+  blink,
+  binary,
+  echo,
 ];

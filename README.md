@@ -1,31 +1,23 @@
-# <img src="public/icon.svg" alt="" width="34" align="top"> Logic Lab
+# <img src="public/icon.svg" alt="" width="34" align="top"> Micro Lab
 
 > 📚 Educational project, built with the help of AI.
 
-Interactive logic circuit simulator in the browser: wire up gates, save the circuit as a chip and use it to build bigger ones, from a half adder to a 4-bit ALU. The interface is available in Spanish and English, with dark and light themes.
+Circuits, signals and, next, a microcontroller in the browser. It grows out of [Logic Lab](https://github.com/FacundoBacigalupi/logic-lab), a simpler simulator of logic gates that stays as its own project. The interface is available in Spanish and English, with dark and light themes.
 
-![4-bit ALU](Docs/img/alu.png)
+![Arduino counting on a hex display, with its pins on the wave analyzer](Docs/img/arduino.png)
 
-## Screenshots
-
-<table>
-<tr>
-<td align="center"><img src="Docs/img/counter.png" alt="4-bit counter made of D flip-flops, with a hex display" width="420"><br>Counter</td>
-<td align="center"><img src="Docs/img/inside.png" alt="Inside one bit of the ALU: gates, a full adder and a multiplexer" width="420"><br>Inside a chip</td>
-</tr>
-<tr>
-<td align="center" colspan="2"><img src="Docs/img/light.png" alt="4-bit ALU in the light theme" width="420"><br>Light theme</td>
-</tr>
-</table>
+![Wave analyzer showing a counter](Docs/img/waves.png)
 
 ## Features
 
-- Switches, buttons, clock, lights, hex display and the seven logic gates
-- Any saved circuit becomes a chip: its switches and buttons are the inputs, its lights the outputs
-- Double click a chip to watch its insides running
-- Built-in examples: adders, multiplexer, ALU, latches, flip-flop, register and counter
-- Right-angled wires routed around the parts
-- Your library is stored in the browser and can be exported and imported as JSON
+- Everything in Logic Lab: gates, chips made from your own circuits, built-in examples
+- Simulated time, with clocks that flip at exact instants
+- Wave analyzer: connect probes and watch their signals
+- An emulated Arduino Uno wired to the circuit, with built-in programs or your own `.hex`
+
+## Planned
+
+Writing and compiling the code in the page, a serial monitor and more components. See the [TODO](TODO.md).
 
 ## Running it
 
@@ -36,11 +28,7 @@ npm install
 npm run dev
 ```
 
-`npm test` checks the simulation engine and the examples; `npm run build` writes the static site to `dist/`.
-
-## Technology
-
-TypeScript and Vite, drawing in SVG, with no runtime dependencies. Tests with Vitest.
+It opens on port 5180. `npm test` checks the engine and the examples; `npm run build` writes the static site to `dist/`.
 
 ## Documentation
 

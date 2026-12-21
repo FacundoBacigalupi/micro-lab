@@ -1,14 +1,16 @@
-# Logic Lab
+# Micro Lab
 
-Web logic circuit simulator where saved circuits are reused as chips. A later stage adds a simulated microcontroller (Arduino) that compiles and runs code with components connected to it.
+Extends Logic Lab (`../logic-lab`, kept simple and separate): a web logic circuit simulator where saved circuits are reused as chips, with a wave analyzer. The next stages add a simulated microcontroller (Arduino) that compiles and runs code with components connected to it.
 
 ## Project rules
 
 - Commits, code comments and repository files go in **English**. The app's interface is in **Spanish and English**: add every text to both in `src/ui/i18n.ts`.
 - `src/engine` has no UI or DOM code, so it can be tested alone and grow other kinds of parts.
 - A part is "something with pins". Keep new components (and the future microcontroller) within that model.
-- No runtime dependencies so far; say why before adding one.
+- One runtime dependency, `avr8js` (the AVR emulator); say why before adding another.
 - The gates part runs entirely in the browser, with no server.
+- Time is simulated: anything that changes on its own goes through `Simulator.advance`, not browser timers.
+- Fixes to what both projects share are not copied automatically: ask before changing Logic Lab.
 
 ## Where things are
 

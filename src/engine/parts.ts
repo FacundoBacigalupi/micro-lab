@@ -1,3 +1,4 @@
+import { ARDUINO_INPUTS, ARDUINO_OUTPUTS } from './arduino';
 import type { ChipDef, ChipResolver, GateType, Part } from './types';
 
 export interface Pins {
@@ -57,7 +58,10 @@ export function pinsOf(part: Part, resolve: ChipResolver): Pins {
     case 'button':
     case 'clock':
       return { inputs: [], outputs: [''] };
+    case 'arduino':
+      return { inputs: ARDUINO_INPUTS.map((n) => `D${n}`), outputs: ARDUINO_OUTPUTS.map((n) => `D${n}`) };
     case 'led':
+    case 'probe':
       return { inputs: [''], outputs: [] };
     case 'hex':
       return { inputs: ['8', '4', '2', '1'], outputs: [] };
