@@ -656,6 +656,21 @@ describe('ATtiny85', () => {
     expect([sim.pin('a', 'i', 0), sim.pin('b', 'i', 0)]).toEqual([1, 0]);
   });
 
+  it('runs a sketch compiled with arduino-cli, with millis() on timer 0', () => {
+    const example = EXAMPLES.find((c) => c.id === 'ex-tiny-code')!;
+    const sim = new Simulator(example.circuit, resolve);
+    const lights = (ms: number) => {
+      sim.advance(ms - sim.time);
+      return [sim.pin('PB0', 'i', 0), sim.pin('PB1', 'i', 0)];
+    };
+    // PB0 follows (millis / 500) % 2 and PB1 follows (millis / 300) % 2.
+    expect(lights(250)).toEqual([0, 0]);
+    expect(lights(400)).toEqual([0, 1]);
+    expect(lights(550)).toEqual([1, 1]);
+    expect(lights(700)).toEqual([1, 0]);
+    expect(lights(1050)).toEqual([0, 1]);
+  });
+
   it('sets the overflow flag of timer 0 after 256 cycles at full speed', () => {
     // sbi DDRB,0 ; TCCR0B = 1 ; loop: in r17,TIFR ; sbrs r17,1 ; rjmp loop ; clear the flag ; toggle PB0 ; rjmp loop
     const code = [0x9ab8, 0xe001, 0xbf03, 0xb718, 0xff11, 0xcffd, 0xe012, 0xbf18, 0x9ab0, 0xcff9];

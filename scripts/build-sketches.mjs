@@ -10,13 +10,17 @@ const cli = process.env.ARDUINO_CLI ?? (existsSync(installed) ? installed : 'ard
 const temporary = mkdtempSync(join(tmpdir(), 'micro-lab-'));
 const result = {};
 
+// Sketches named tiny-* are for the ATtiny85 and need its core: npm run core -- attiny85
+const BOARDS = { tiny: 'attiny:avr:ATtinyX5:cpu=attiny85,clock=internal8' };
+
 for (const file of readdirSync('sketches').sort()) {
   const name = file.replace(/\.ino$/, '');
   const source = readFileSync(join('sketches', file), 'utf8').replace(/\r\n/g, '\n');
   const folder = join(temporary, name);
   mkdirSync(folder);
   writeFileSync(join(folder, file), source);
-  execFileSync(cli, ['compile', '--fqbn', 'arduino:avr:uno', '--output-dir', join(folder, 'out'), folder]);
+  const fqbn = BOARDS[name.split('-')[0]] ?? 'arduino:avr:uno';
+  execFileSync(cli, ['compile', '--fqbn', fqbn, '--output-dir', join(folder, 'out'), folder]);
   result[name] = { source, hex: readFileSync(join(folder, 'out', `${file}.hex`), 'utf8').replace(/\r\n/g, '\n') };
 }
 

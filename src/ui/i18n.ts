@@ -266,6 +266,7 @@ const es = {
   tinyAlternate: 'Dos luces alternas (PB0, PB1)',
   attinyExamples: 'ATtiny85',
   'ex-tiny-alternate': 'ATtiny85: luces alternas',
+  'ex-tiny-code': 'ATtiny85: código con millis',
 };
 
 export type Key = keyof typeof es;
@@ -536,6 +537,7 @@ const en: Record<Key, string> = {
   tinyAlternate: 'Two lights taking turns (PB0, PB1)',
   attinyExamples: 'ATtiny85',
   'ex-tiny-alternate': 'ATtiny85: alternating lights',
+  'ex-tiny-code': 'ATtiny85: code with millis',
 };
 
 export type Language = 'es' | 'en';

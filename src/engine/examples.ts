@@ -219,6 +219,17 @@ const tinyAlternate = board(
   ]),
 );
 
+const tinyCode = sketch(
+  'tiny-blink',
+  chip('ex-tiny-code', 'ATtiny85: código con millis', [
+    ['u', 'attiny85'],
+    ['PB0', 'led', ['u', 0]],
+    ['PB1', 'led', ['u', 1]],
+    ['p0', 'probe', ['u', 0]],
+    ['p1', 'probe', ['u', 1]],
+  ]),
+);
+
 const binary = board(
   'counter',
   chip('ex-binary', 'Arduino: contador', [
@@ -241,7 +252,7 @@ const echo = board(
 
 /** An example whose Arduino runs one of the sketches in `sketches/`. */
 function sketch(name: keyof typeof sketches, def: ChipDef): ChipDef {
-  const part = def.circuit.parts.find((p) => p.type === 'arduino')!;
+  const part = def.circuit.parts.find((p) => p.type === 'arduino' || p.type === 'attiny85')!;
   Object.assign(part, { program: 'custom', source: sketches[name].source, code: parseHex(sketches[name].hex) });
   return def;
 }
@@ -471,6 +482,7 @@ export const EXAMPLES: ChipDef[] = [
   waves,
   blink,
   tinyAlternate,
+  tinyCode,
   binary,
   echo,
   knob,

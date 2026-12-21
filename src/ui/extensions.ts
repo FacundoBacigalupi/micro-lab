@@ -58,7 +58,7 @@ const BUILT_IN: Extension[] = [
     name: 'extAttiny',
     description: 'extAttinyText',
     parts: ['attiny85'],
-    examples: [{ id: 'attiny', title: 'attinyExamples', ids: ['tiny-alternate'] }],
+    examples: [{ id: 'attiny', title: 'attinyExamples', ids: ['tiny-alternate', 'tiny-code'] }],
   },
 ];
 
