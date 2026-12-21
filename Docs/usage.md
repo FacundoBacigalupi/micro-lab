@@ -2,13 +2,15 @@
 
 The interface is in Spanish or English, following the browser; the «English» / «Español» button switches it. The sun and moon button switches between dark and light.
 
-## Lists
+## Panels
 
-Click a title on the left panel to fold or unfold its list; it is remembered. The panel has «My circuits», «Parts» and «Examples», each split into smaller lists. In «My circuits», «+» makes a folder; drag a circuit onto a folder to file it, or onto the heading to take it out.
+Click a title on the left panel to fold or unfold its list; it is remembered. The panel has «Favourites» and «Recent» (when they have something), «My circuits», «Parts» and «Examples», each split into smaller lists. Buttons on a row (open, delete, rename) show up when the pointer is over it, and everything is also in the right-click menu: add to the board, open in a tab, favourite, rename, move to a folder, delete. «+» next to «My circuits» makes a folder, and you type its name right there; drag a circuit onto a folder to file it, or onto the heading to take it out.
+
+Drag the thin bars between the side panel, the board and the code (and above the analyzer) to resize them; pressing a bar twice goes back to the default size. Sizes are remembered.
 
 ## Tabs
 
-«New» and «+» open a tab, so what you had stays where it was. «open» on an example or a chip shows it in a preview tab (title in italics) that closes when you leave it; changing the circuit or double clicking the tab keeps it. Close a tab with its ✕ or a middle click. Only the visible tab runs.
+«New» and «+» open a tab, so what you had stays where it was. «open» on an example or a chip shows it in a preview tab (title in italics) that closes when you leave it; changing the circuit or double clicking the tab keeps it. Close a tab with its ✕ or a middle click, drag it to put it somewhere else, and right click it for «Close others», «Keep open» and «Duplicate». Only the visible tab runs. The code of an Arduino can live in a tab of its own (⧉ in the code panel, or «Edit code in a tab» in the part's menu); ⇥ puts it back beside the board.
 
 ## Building a circuit
 
@@ -22,7 +24,17 @@ Drag parts from the left panel (or click them) and pull a wire from one pin to a
 | Delete | Middle click, or Delete / Backspace |
 | Duplicate | Ctrl+D |
 | Undo | Ctrl+Z (changes to parts and wires, not switch positions) |
-| Rename a switch, button, light or clock | Select it and edit «Name» |
+| Rename a switch, button, light or clock | Select it and edit «Name», or right click «Rename» |
+| Menu | Right click on the board, a part or a wire (right drag moves the view) |
+| Search | Ctrl+K, a button in the toolbar, or double click on the empty board: parts, circuits, examples and actions |
+| Add a part with the keyboard | A, O, N, X (AND, OR, NOT, XOR), S, L, C, B (switch, light, clock, button) at the pointer; R repeats the last one |
+| Add and connect | Drop a wire on empty board and type the part to connect it to |
+| Insert a gate | Right click a wire |
+| Copy, cut, paste | Ctrl+C, Ctrl+X, Ctrl+V |
+| Redo | Ctrl+Y or Ctrl+Shift+Z |
+| Align | Select several parts and right click one of them |
+| Notes | The «Notes» list; double click a note to edit its text |
+| All the shortcuts | ? |
 | Move the view | Right drag, Space+drag, or middle drag on the background |
 | Zoom | Mouse wheel; «Fit» fits the circuit |
 

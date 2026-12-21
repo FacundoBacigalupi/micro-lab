@@ -13,7 +13,7 @@
 
 ## Gates
 
-- [ ] Make a chip from a selection, not only from the whole board
+- [ ] Make a chip from a selection, not only from the whole board (the wires that cross the selection need pins)
 - [ ] Keep wires in place when the pins of a chip in use change (they are connected by index)
 - [ ] Route wires while dragging (they are drawn as simple elbows until released)
 - [ ] Tidier layout for the busiest examples, such as the multiplexer
@@ -46,11 +46,10 @@
 
 ## Editor comfort
 
-- [ ] Right-click menu on the board, on a part, on a wire, on a tab and on the side panel (a right drag still pans)
-- [ ] Quick search to add a part by typing its name
-- [ ] Recently used parts and circuits, plus pinned favourites
-- [ ] Drop a wire on empty board to add the part it should connect to
-- [ ] Insert a gate in the middle of a wire
-- [ ] Select several parts and move, copy, paste, align or turn them into a chip
-- [ ] Redo, and a list of keyboard shortcuts
-- [ ] Rename parts and add text notes on the board
+- [x] Right-click menus, quick search, recents and favourites, drop a wire to add a part, insert a gate in a wire
+- [x] Copy, paste, align, redo, notes and a shortcuts window
+- [x] Resizable panels, code in its own tab, tabs that can be reordered
+- [ ] Hold the side panel's folders inside folders
+- [ ] Split the editor in two to see two circuits side by side
+- [ ] Keyboard navigation of the side panel and the menus
+- [ ] Remember the open code tabs and the selection between visits
