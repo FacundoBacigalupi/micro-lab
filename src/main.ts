@@ -584,6 +584,8 @@ function pinPoint(ref: PinRef, side: 'i' | 'o'): Point {
 }
 
 let routed = { key: '', paths: new Map<string, Point[]>() };
+let dragRoute = { time: 0, paths: new Map<string, Point[]>() };
+const same = (a: Point, b: Point) => a.x === b.x && a.y === b.y;
 
 /**
  * The path of every wire. Routing is only redone when the geometry changes;
@@ -599,14 +601,25 @@ function wirePaths(circuit: Circuit): Map<string, Point[]> {
     net: `${w.from.part}:${w.from.pin}`,
   });
   if (drag?.kind === 'move' && drag.moved) {
+    // Only the wires of the parts being dragged are routed again, and at most every 40 ms;
+    // in between they keep their last route when their ends have not moved, or a simple elbow.
+    const moving = circuit.wires.filter((w) => selected.has(w.from.part) || selected.has(w.to.part));
+    const now = performance.now();
+    if (now - dragRoute.time > 40) {
+      const boxes = circuit.parts.map((p) => ({ x: p.x, y: p.y, ...size(p) }));
+      const paths = route(boxes, moving.map(ends));
+      dragRoute = { time: performance.now(), paths: new Map(moving.map((w, i) => [w.id, paths[i]])) };
+    }
     return new Map(
       circuit.wires.map((w) => {
         const { from, to } = ends(w);
-        const moving = selected.has(w.from.part) || selected.has(w.to.part);
-        return [w.id, (!moving && routed.paths.get(w.id)) || elbow(from, to)];
+        const fresh = moving.includes(w) ? dragRoute.paths.get(w.id) : routed.paths.get(w.id);
+        const fits = fresh && same(fresh[0], from) && same(fresh[fresh.length - 1], to);
+        return [w.id, fits ? fresh! : elbow(from, to)];
       }),
     );
   }
+  dragRoute = { time: 0, paths: new Map() };
   const boxes = circuit.parts.map((p) => ({ x: p.x, y: p.y, ...size(p) }));
   const requests = circuit.wires.map(ends);
   const key = JSON.stringify([boxes, requests, circuit.wires.map((w) => w.id)]);

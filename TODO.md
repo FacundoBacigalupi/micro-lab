@@ -15,7 +15,7 @@
 
 - [x] Make a chip from a selection (right click)
 - [x] Keep wires in place when a chip in use is saved again (existing pins keep their index, new ones go last; deleting a pin still shifts the ones after it)
-- [ ] Route wires while dragging (they are drawn as simple elbows until released)
+- [x] Route the wires of the parts being dragged (at most every 40 ms; the rest keep their route)
 - [ ] Tidier layout for the busiest examples, such as the multiplexer
 - [ ] More examples: decoder, shift register, RAM, a small CPU
 - [x] Seven-segment display and constants (high and low)
