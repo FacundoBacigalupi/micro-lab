@@ -183,6 +183,7 @@ const es = {
   'scKeys15': '?',
   'scText15': 'Esta ventana',
   shortcutsButton: 'Atajos',
+  chipFromSelection: 'Hacer un circuito con la selección',
 };
 
 export type Key = keyof typeof es;
@@ -370,6 +371,7 @@ const en: Record<Key, string> = {
   'scKeys15': '?',
   'scText15': 'This window',
   shortcutsButton: 'Shortcuts',
+  chipFromSelection: 'Make a circuit from the selection',
 };
 
 export type Language = 'es' | 'en';

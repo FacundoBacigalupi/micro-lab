@@ -202,6 +202,63 @@ function paste(at?: Point): void {
   changed();
 }
 
+/** Turns the selected parts into a chip of the library and puts it where they were. */
+function chipFromSelection(): void {
+  const parts = doc.circuit.parts.filter((p) => selected.has(p.id));
+  if (readOnly() || !parts.length) return;
+  remember();
+  const picked = new Set(parts.map((p) => p.id));
+  const { wires } = doc.circuit;
+  const incoming = wires.filter((w) => !picked.has(w.from.part) && picked.has(w.to.part));
+  const outgoing = wires.filter((w) => picked.has(w.from.part) && !picked.has(w.to.part));
+  const left = Math.min(...parts.map((p) => p.x));
+  const top = Math.min(...parts.map((p) => p.y));
+  const right = Math.max(...parts.map((p) => p.x + size(p).w));
+  const inner = { parts: structuredClone(parts), wires: structuredClone(wires.filter((w) => picked.has(w.from.part) && picked.has(w.to.part))) };
+
+  // One switch for each signal that comes in, one light for each that goes out.
+  const net = (w: Wire) => `${w.from.part}:${w.from.pin}`;
+  const inputs = new Map<string, Part>();
+  for (const wire of incoming) {
+    if (inputs.has(net(wire))) continue;
+    const n = inputs.size;
+    inputs.set(net(wire), { id: store.newId('p'), type: 'switch', x: snap(left - 100), y: snap(top + n * GRID * 2), label: `${t('inputPrefix')}${n + 1}` });
+  }
+  const outputs = new Map<string, Part>();
+  for (const wire of outgoing) {
+    if (outputs.has(net(wire))) continue;
+    const n = outputs.size;
+    outputs.set(net(wire), { id: store.newId('p'), type: 'led', x: snap(right + 100), y: snap(top + n * GRID * 2), label: `${t('outputPrefix')}${n + 1}` });
+  }
+  for (const wire of incoming) inner.wires.push({ id: store.newId('w'), from: { part: inputs.get(net(wire))!.id, pin: 0 }, to: wire.to });
+  for (const wire of outgoing) inner.wires.push({ id: store.newId('w'), from: wire.from, to: { part: outputs.get(net(wire))!.id, pin: 0 } });
+  inner.parts.push(...inputs.values(), ...outputs.values());
+
+  // The new pins come first, in order; switches and lights that were selected follow.
+  const byPosition = (a: Part, b: Part) => a.y - b.y || a.x - b.x;
+  const ports = {
+    inputs: [...inputs.values(), ...parts.filter((p) => p.type === 'switch' || p.type === 'button').sort(byPosition)].map((p) => p.id),
+    outputs: [...outputs.values(), ...parts.filter((p) => p.type === 'led').sort(byPosition)].map((p) => p.id),
+  };
+  const id = store.newId('chip');
+  store.saveChip({ id, name: `${t('circuitWord')} ${store.library.length + 1}`, circuit: inner, ports });
+
+  // The board now uses the chip, wired to the same places.
+  const chip: Part = { id: store.newId('p'), type: `chip:${id}`, x: left, y: top };
+  const inputIndex = new Map([...inputs.keys()].map((key, i) => [key, i]));
+  const outputIndex = new Map([...outputs.keys()].map((key, i) => [key, i]));
+  doc.circuit.parts = doc.circuit.parts.filter((p) => !picked.has(p.id));
+  doc.circuit.wires = doc.circuit.wires.filter((w) => !picked.has(w.from.part) && !picked.has(w.to.part));
+  doc.circuit.parts.push(chip);
+  for (const wire of incoming) doc.circuit.wires.push({ id: store.newId('w'), from: wire.from, to: { part: chip.id, pin: inputIndex.get(net(wire))! } });
+  for (const wire of outgoing) doc.circuit.wires.push({ id: store.newId('w'), from: { part: chip.id, pin: outputIndex.get(net(wire))! }, to: wire.to });
+  selected = new Set([chip.id]);
+  store.pushRecent(chip.type);
+  changed();
+  renderPalette();
+  startEditing({ kind: 'chip', id });
+}
+
 function alignSelected(mode: 'left' | 'right' | 'top' | 'bottom' | 'spread'): void {
   const parts = doc.circuit.parts.filter((p) => selected.has(p.id));
   if (readOnly() || parts.length < 2) return;
@@ -1177,6 +1234,7 @@ function boardMenu(x: number, y: number, hit?: string): void {
     }
     items.push(
       'separator',
+      { label: t('chipFromSelection'), disabled: locked, run: chipFromSelection },
       { label: t('duplicate'), hint: 'Ctrl+D', disabled: locked, run: duplicateSelected },
       { label: t('copy'), hint: 'Ctrl+C', run: copySelected },
       { label: t('cut'), hint: 'Ctrl+X', disabled: locked, run: cutSelected },

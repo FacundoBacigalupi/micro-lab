@@ -13,7 +13,7 @@
 
 ## Gates
 
-- [ ] Make a chip from a selection, not only from the whole board (the wires that cross the selection need pins)
+- [x] Make a chip from a selection (right click)
 - [ ] Keep wires in place when the pins of a chip in use change (they are connected by index)
 - [ ] Route wires while dragging (they are drawn as simple elbows until released)
 - [ ] Tidier layout for the busiest examples, such as the multiplexer
