@@ -13,7 +13,7 @@ import * as store from './ui/store';
 import { drawWaves, snapToEdge, timeAt } from './ui/waves';
 import { showMenu, type MenuItem } from './ui/menu';
 import { openQuick, type Entry } from './ui/quick';
-import { theme, toggleTheme } from './ui/theme';
+import { setTheme, theme } from './ui/theme';
 import './styles.css';
 
 const $ = <T extends Element = HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
@@ -650,6 +650,7 @@ function render(): void {
       .map((name, i) => `<button data-depth="${i}" ${i === inside.length ? 'disabled' : ''}>${escapeHtml(name)}</button>`)
       .join('<span>›</span>'),
   );
+  $('#footer').hidden = !(sim.unstable || readOnly());
   $('#status').textContent = sim.unstable
     ? t('oscillates')
     : readOnly()
@@ -1157,8 +1158,8 @@ function quickSearch(at: Point | null = pointerAt, from?: PinEnd): void {
         ['shortcuts', showShortcuts],
         ['export', () => $('#export').click()],
         ['import', () => $('#import').click()],
-        ['toLight', () => $('#theme').click()],
-        ['otherLanguage', () => $('#language').click()],
+        ['themeLabel', () => switchTheme(theme === 'dark' ? 'light' : 'dark')],
+        ['languageLabel', () => switchLanguage(language === 'es' ? 'en' : 'es')],
       ].map(([key, run]) => ({ label: t(key as Key).replace(/^[▶⏸] /, ''), group: t('groupAction'), run: run as () => void }));
   openQuick(from || !recents.length ? [...everything, ...actions] : [...recents, ...everything, ...actions], t('search'), t('noMatch'));
 }
@@ -1208,6 +1209,7 @@ function makeSplitter(id: string, name: string, options: { target: string; verti
 }
 makeSplitter('#split-side', '--side-width', { target: '#palette', grow: 1, min: 160, max: 600 });
 makeSplitter('#split-code', '--code-width', { target: '#code-panel', grow: -1, min: 260, max: 1200 });
+makeSplitter('#split-serial', '--serial-height', { target: '#serial', vertical: true, grow: -1, min: 40, max: 700 });
 makeSplitter('#split-analyzer', '--analyzer-height', { target: '#analyzer', vertical: true, grow: -1, min: 80, max: 600 });
 
 const NAMEABLE = ['switch', 'button', 'led', 'clock', 'probe', 'pot', 'note'];
@@ -1609,7 +1611,28 @@ $('#tabs').addEventListener('dblclick', (event) => {
 $('#save').addEventListener('click', () => save(false));
 $('#save-as').addEventListener('click', () => save(true));
 $('#search').addEventListener('click', () => quickSearch(null));
-$('#shortcuts').addEventListener('click', showShortcuts);
+$('#settings').addEventListener('click', (event) => {
+  const box = (event.currentTarget as HTMLElement).getBoundingClientRect();
+  const mark = (on: boolean, label: string) => (on ? `✓ ${label}` : `    ${label}`);
+  showMenu(box.right - 200, box.bottom + 4, [
+    {
+      label: t('languageLabel'),
+      items: [
+        { label: mark(language === 'es', 'Español'), run: () => switchLanguage('es') },
+        { label: mark(language === 'en', 'English'), run: () => switchLanguage('en') },
+      ],
+    },
+    {
+      label: t('themeLabel'),
+      items: [
+        { label: mark(theme === 'dark', t('themeDark')), run: () => switchTheme('dark') },
+        { label: mark(theme === 'light', t('themeLight')), run: () => switchTheme('light') },
+      ],
+    },
+    'separator',
+    { label: t('shortcuts'), hint: '?', run: showShortcuts },
+  ]);
+});
 $('#undo').addEventListener('click', undo);
 $('#redo').addEventListener('click', redo);
 $('#fit').addEventListener('click', () => {
@@ -1744,23 +1767,21 @@ function translate(): void {
   for (const element of document.querySelectorAll<HTMLElement>('[data-text]')) element.innerHTML = t(element.dataset.text as Key);
   $<HTMLSelectElement>('#speed').title = t('speed');
   document.title = t('title');
-  const button = $<HTMLButtonElement>('#theme');
-  button.textContent = theme === 'dark' ? '☀️' : '🌙';
-  button.title = button.ariaLabel = t(theme === 'dark' ? 'toLight' : 'toDark');
+  $('#settings').title = t('settings');
 }
 
-$('#theme').addEventListener('click', () => {
-  toggleTheme();
+function switchTheme(next: 'dark' | 'light'): void {
+  setTheme(next);
   translate();
-});
+}
 
-$('#language').addEventListener('click', () => {
-  setLanguage(language === 'es' ? 'en' : 'es');
+function switchLanguage(next: 'es' | 'en'): void {
+  setLanguage(next);
   translate();
   renderPalette();
   render();
   showRunning();
-});
+}
 
 prune(doc.circuit);
 translate();

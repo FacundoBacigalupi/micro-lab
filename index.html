@@ -29,9 +29,7 @@
       <button id="export" data-text="export"></button>
       <button id="import" data-text="import"></button>
       <span class="separator"></span>
-      <button id="shortcuts" data-text="shortcutsButton"></button>
-      <button id="language" data-text="otherLanguage"></button>
-      <button id="theme"></button>
+      <button id="settings" class="icon" aria-haspopup="menu">⚙</button>
       <input id="file" type="file" accept=".json,application/json" hidden />
     </header>
     <main>
@@ -72,10 +70,7 @@
             </div>
             <svg id="waves"></svg>
           </div>
-          <footer>
-            <span id="status"></span>
-            <span data-text="help"></span>
-          </footer>
+          <footer id="footer" hidden><span id="status"></span></footer>
         </div>
         <div class="splitter" id="split-code" role="separator" aria-orientation="vertical" hidden></div>
         <div id="code-panel" hidden>
@@ -88,6 +83,7 @@
           <textarea id="source" spellcheck="false" wrap="off"></textarea>
           <pre id="compile-output"></pre>
           <div class="bar"><strong data-text="serial"></strong></div>
+          <div class="splitter horizontal" id="split-serial" role="separator" aria-orientation="horizontal"></div>
           <pre id="serial"></pre>
           <form id="serial-form" class="bar">
             <input id="serial-input" autocomplete="off" />

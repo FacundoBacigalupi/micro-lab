@@ -74,7 +74,7 @@ h1 span {
   background-clip: text;
   color: transparent;
 }
-#theme { margin-left: auto; }
+#settings { margin-left: auto; font-size: 17px; padding: 2px 10px; }
 .separator { width: 1px; height: 22px; margin: 0 6px; background: var(--line); }
 
 button, select, input {
@@ -211,7 +211,7 @@ kbd { padding: 1px 6px; border: 1px solid var(--line); border-radius: 4px; backg
 #code-panel pre { overflow: auto; padding: 4px 10px; white-space: pre-wrap; user-select: text; }
 #serial-input { flex: 1; min-width: 0; }
 #compile-output { max-height: 25%; color: var(--warning); }
-#serial { height: 22%; background: var(--bg); border-top: 1px solid var(--line); }
+#serial { height: var(--serial-height, 22%); flex: none; background: var(--bg); border-top: 1px solid var(--line); }
 .arduino ~ text, .arduino ~ text.pin-name { fill: #fff; }
 #inspector input { width: 130px; margin-left: 6px; }
 

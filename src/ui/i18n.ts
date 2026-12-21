@@ -12,14 +12,10 @@ const es = {
   slow: '0,5 Hz',
   export: 'Exportar',
   import: 'Importar',
-  otherLanguage: 'English',
   title: 'Micro Lab · Circuitos y señales',
-  toLight: 'Modo claro',
-  toDark: 'Modo oscuro',
   name: 'Nombre',
   empty:
     'Arrastrá piezas desde la izquierda y unilas tirando de un punto a otro.<br />O tocá «abrir» en un ejemplo para verlo funcionar.',
-  help: 'Doble clic: entrar a un chip · Clic central o Supr: borrar · Ctrl+D: duplicar · Rueda: zoom · Clic derecho: menú · Arrastrar con el derecho: mover la vista',
 
   switch: 'Interruptor',
   button: 'Botón',
@@ -182,9 +178,13 @@ const es = {
   'scText14': 'Cerrarla',
   'scKeys15': '?',
   'scText15': 'Esta ventana',
-  shortcutsButton: 'Atajos',
   chipFromSelection: 'Hacer un circuito con la selección',
   measureHint: 'Clic en las ondas para medir',
+  settings: 'Ajustes',
+  languageLabel: 'Idioma',
+  themeLabel: 'Tema',
+  themeDark: 'Oscuro',
+  themeLight: 'Claro',
 };
 
 export type Key = keyof typeof es;
@@ -202,13 +202,9 @@ const en: Record<Key, string> = {
   slow: '0.5 Hz',
   export: 'Export',
   import: 'Import',
-  otherLanguage: 'Español',
   title: 'Micro Lab · Circuits and signals',
-  toLight: 'Light mode',
-  toDark: 'Dark mode',
   name: 'Name',
   empty: 'Drag parts from the left and pull a wire from one pin to another.<br />Or press “open” on an example to watch it run.',
-  help: 'Double click: enter a chip · Middle click or Del: delete · Ctrl+D: duplicate · Wheel: zoom · Right click: menu · Right drag: move the view',
 
   switch: 'Switch',
   button: 'Button',
@@ -371,9 +367,13 @@ const en: Record<Key, string> = {
   'scText14': 'Close it',
   'scKeys15': '?',
   'scText15': 'This window',
-  shortcutsButton: 'Shortcuts',
   chipFromSelection: 'Make a circuit from the selection',
   measureHint: 'Click the waves to measure',
+  settings: 'Settings',
+  languageLabel: 'Language',
+  themeLabel: 'Theme',
+  themeDark: 'Dark',
+  themeLight: 'Light',
 };
 
 export type Language = 'es' | 'en';

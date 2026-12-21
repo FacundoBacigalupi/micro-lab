@@ -1,12 +1,12 @@
 # Usage
 
-The interface is in Spanish or English, following the browser; the «English» / «Español» button switches it. The sun and moon button switches between dark and light.
+The interface is in Spanish or English, following the browser, and dark or light. Both, and the shortcuts, are in the ⚙ settings menu at the top right.
 
 ## Panels
 
 Click a title on the left panel to fold or unfold its list; it is remembered. The panel has «Favourites» and «Recent» (when they have something), «My circuits», «Parts» and «Examples», each split into smaller lists. Buttons on a row (open, delete, rename) show up when the pointer is over it, and everything is also in the right-click menu: add to the board, open in a tab, favourite, rename, move to a folder, delete. «+» next to «My circuits» makes a folder, and you type its name right there; drag a circuit onto a folder to file it, or onto the heading to take it out.
 
-Drag the thin bars between the side panel, the board and the code (and above the analyzer) to resize them; pressing a bar twice goes back to the default size. Sizes are remembered.
+Drag the thin bars between the side panel, the board and the code (and above the analyzer and the serial monitor) to resize them; pressing a bar twice goes back to the default size. Sizes are remembered.
 
 ## Tabs
 

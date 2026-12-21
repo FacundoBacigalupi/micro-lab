@@ -12,8 +12,8 @@ function initial(): Theme {
 export let theme: Theme = initial();
 document.documentElement.dataset.theme = theme;
 
-export function toggleTheme(): void {
-  theme = theme === 'dark' ? 'light' : 'dark';
+export function setTheme(next: Theme): void {
+  theme = next;
   document.documentElement.dataset.theme = theme;
   localStorage.setItem(STORAGE_KEY, theme);
 }
