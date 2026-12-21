@@ -240,7 +240,7 @@ const es = {
   extNotes: 'Anotaciones',
   extNotesText: 'Notas de texto sobre el tablero.',
   extPico: 'Raspberry Pi Pico',
-  extPicoText: 'Microcontrolador RP2040 (ARM Cortex-M0+).',
+  extPicoText: 'Microcontrolador RP2040 (ARM Cortex-M0+ a 125 MHz): GP0 a GP22, el led GP25 y entradas analógicas GP26 a GP28. Sin puerto serie.',
   'extEsp32': 'ESP32',
   'extEsp32Text': 'Microcontrolador con Wi-Fi y Bluetooth.',
   extAttiny: 'ATtiny85',
@@ -267,6 +267,7 @@ const es = {
   attinyExamples: 'ATtiny85',
   'ex-tiny-alternate': 'ATtiny85: luces alternas',
   'ex-tiny-code': 'ATtiny85: código con millis',
+  picoIdle: 'En reposo (sin código)',
 };
 
 export type Key = keyof typeof es;
@@ -511,7 +512,7 @@ const en: Record<Key, string> = {
   extNotes: 'Notes',
   extNotesText: 'Text notes on the board.',
   extPico: 'Raspberry Pi Pico',
-  extPicoText: 'The RP2040 microcontroller (ARM Cortex-M0+).',
+  extPicoText: 'The RP2040 microcontroller (ARM Cortex-M0+ at 125 MHz): GP0 to GP22, the GP25 light and analog inputs GP26 to GP28. No serial port.',
   'extEsp32': 'ESP32',
   'extEsp32Text': 'A microcontroller with Wi-Fi and Bluetooth.',
   extAttiny: 'ATtiny85',
@@ -538,6 +539,7 @@ const en: Record<Key, string> = {
   attinyExamples: 'ATtiny85',
   'ex-tiny-alternate': 'ATtiny85: alternating lights',
   'ex-tiny-code': 'ATtiny85: code with millis',
+  picoIdle: 'Idle (no code)',
 };
 
 export type Language = 'es' | 'en';

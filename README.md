@@ -26,7 +26,7 @@ Circuits, signals and an Arduino in the browser: write the code, compile it and 
 - An 8×8 LED matrix, a 16×2 screen, a servo and a potentiometer to connect to it, and PWM shown as brightness
 - Wave analyzer: connect probes, watch their signals and measure them with cursors
 - A comfortable editor: tabs you can reorder, folders, right-click menus, quick search (Ctrl+K), recents and favourites, copy and paste, redo, notes, resizable panels, and the code in a tab of its own
-- An emulated Arduino Uno wired to the circuit, with built-in programs, your own `.hex` or code written and compiled in the page, and a serial monitor you can write to
+- Microcontrollers wired to the circuit: an emulated Arduino Uno, an ATtiny85 and, as a first step, a Raspberry Pi Pico. The Uno runs built-in programs, your own `.hex` or code written and compiled in the page, and a serial monitor you can write to
 
 ## Planned
 

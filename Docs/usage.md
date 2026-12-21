@@ -12,7 +12,7 @@ Drag the thin bars between the side panel, the board and the code (and above the
 
 ## Extensions
 
-An extension is a pack of parts and examples: «Common logic gates», «Arduino Uno», «Displays», «Wave analyzer»… Open «View → Extensions» (Ctrl+Shift+X, or the button next to the filter box), search them and turn them on or off. Only the ones that are on show up in the side panel, the right-click menu, the search and the key shortcuts. Parts already on a board keep working when their extension is off, and «Inputs and outputs» is always on. The choice is remembered. «Add from a file…» installs an extension someone shared, and «File → Export my circuits as an extension…» makes one from yours: see [Making your own extensions](extensions.md). «ATtiny85» adds that chip (see below). «Raspberry Pi Pico» and «ESP32» are listed as coming soon and are not available yet. The box above the lists filters the panel as you type.
+An extension is a pack of parts and examples: «Common logic gates», «Arduino Uno», «Displays», «Wave analyzer»… Open «View → Extensions» (Ctrl+Shift+X, or the button next to the filter box), search them and turn them on or off. Only the ones that are on show up in the side panel, the right-click menu, the search and the key shortcuts. Parts already on a board keep working when their extension is off, and «Inputs and outputs» is always on. The choice is remembered. «Add from a file…» installs an extension someone shared, and «File → Export my circuits as an extension…» makes one from yours: see [Making your own extensions](extensions.md). «ATtiny85» adds that chip (see below). «Raspberry Pi Pico» adds that chip (see below). «ESP32» is listed as coming soon and is not available yet. The box above the lists filters the panel as you type.
 
 ## Tabs
 
@@ -57,6 +57,10 @@ Place an «Arduino Uno»: pins D2 to D13 are inputs or outputs as the program sa
 Turn on the «ATtiny85» extension and place the chip from «Parts». It has pins PB0 to PB4 (drawn as in the package: PB3 and PB4 on the left, PB0 to PB2 on the right), runs at 8 MHz and has timer 0, so `delay()` and `millis()` work. It has no serial port and no analog inputs here. Select it to pick a built-in program («Blink» or «Two lights taking turns») or load a `.hex`; in the code panel the editor starts with a sketch for it, and the «code with millis» example shows one that was compiled.
 
 Compiling code for it needs another core for `arduino-cli`. When it is missing the page says so, and `npm run core -- attiny85` installs it **after showing what it will download and from where and asking you**.
+
+## Raspberry Pi Pico
+
+Turn on the «Raspberry Pi Pico» extension and place the chip. It shows GP0 to GP22, GP25 (the light on the board, as GP25 (LED)) and the analog inputs GP26 to GP28, and it runs at 125 MHz. **This is a first step**: the chip is emulated and its pins work, but there is no way yet to give it a program from the page: compiling for it, loading a `.uf2` or `.bin`, and the USB serial port are not done. Until then it sits idle with every pin as an input. See the [TODO](../TODO.md).
 
 ## LED matrix
 

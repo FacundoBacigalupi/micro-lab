@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import { compile, findCli } from '../server/compile';
 import { UNO } from '../src/engine/arduino';
+import { PICO_TEST_BLINK } from '../src/engine/pico';
 import { Analyzer, duty } from '../src/engine/analyzer';
 import { EXAMPLES } from '../src/engine/examples';
 import { pinsOf } from '../src/engine/parts';
@@ -685,5 +686,25 @@ describe('ATtiny85', () => {
     }
     // One toggle each 256 cycles of 8 MHz = 32 µs: about 31 in one millisecond.
     expect(toggles).toBeGreaterThan(20);
+  });
+});
+
+describe('Raspberry Pi Pico', () => {
+  it('runs a Thumb program that toggles GP25 through the SIO block', () => {
+    const circuit: Circuit = {
+      parts: [
+        { id: 'u', type: 'pico', x: 0, y: 0, program: 'custom', code: PICO_TEST_BLINK },
+        { id: 'a', type: 'led', x: 200, y: 0 },
+      ],
+      // GP25 comes after GP0 to GP22 in the pin list.
+      wires: [{ id: 'w', from: { part: 'u', pin: 23 }, to: { part: 'a', pin: 0 } }],
+    };
+    const sim = new Simulator(circuit, resolve);
+    const before = sim.edges;
+    sim.advance(1);
+    const toggles = sim.edges - before;
+    // Each half period is about 1000 passes of a 3-cycle loop at 125 MHz: 24 µs.
+    expect(toggles).toBeGreaterThan(30);
+    expect(toggles).toBeLessThan(60);
   });
 });
