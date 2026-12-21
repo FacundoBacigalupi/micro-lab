@@ -143,7 +143,12 @@ button:focus-visible, select:focus-visible, input:focus-visible, textarea:focus-
 input[type='range'] { accent-color: var(--accent); }
 ::selection { background: color-mix(in srgb, var(--accent) 40%, transparent); }
 
-section { flex: 1; position: relative; display: flex; flex-direction: column; min-width: 0; }
+section { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+#work { flex: 1; display: flex; min-height: 0; }
+#stage { flex: 1; position: relative; display: flex; flex-direction: column; min-width: 0; }
+/* The code takes the whole area while it is open in its own tab. */
+#work.code-full #stage, #work.code-full #split-code { display: none; }
+#work.code-full #code-panel { flex: 1; width: auto; border-left: 0; }
 
 #board {
   flex: 1;
@@ -161,8 +166,12 @@ section { flex: 1; position: relative; display: flex; flex-direction: column; mi
 .tab button[data-close] { margin-right: 4px; padding: 0 5px; border-radius: 4px; color: var(--muted); }
 .tab button[data-close]:hover { background: var(--line); color: var(--text); }
 .tab.preview button[data-tab] { font-style: italic; }
+.tab.code button[data-tab] { font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+.tab.dragging { opacity: 0.4; }
+.tab.drop-before { box-shadow: -2px 0 var(--accent); }
+.tab.drop-after { box-shadow: 2px 0 var(--accent); }
 .tab.active { background: var(--bg); font-weight: 600; box-shadow: inset 0 2px var(--accent); }
-#crumbs, #inspector, #board-options { position: absolute; top: 44px; display: flex; align-items: center; gap: 6px; }
+#crumbs, #inspector, #board-options { position: absolute; top: 8px; display: flex; align-items: center; gap: 6px; }
 #crumbs { left: 10px; }
 #crumbs button:disabled { font-weight: 600; }
 #inspector, #board-options { right: 10px; }
@@ -182,6 +191,7 @@ section { flex: 1; position: relative; display: flex; flex-direction: column; mi
 #code-panel { width: var(--code-width, 400px); flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-left: 1px solid var(--line); }
 #code-panel .bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; font-size: 12px; }
 #code-panel .bar strong { margin-right: auto; }
+#code-panel .bar .icon { padding: 2px 8px; }
 #source, #code-panel pre { margin: 0; font: 12px/1.5 ui-monospace, Consolas, monospace; }
 #source { flex: 1; min-height: 0; resize: none; padding: 8px 10px; background: var(--bg); border: 0; border-block: 1px solid var(--line); border-radius: 0; user-select: text; tab-size: 2; }
 #code-panel pre { overflow: auto; padding: 4px 10px; white-space: pre-wrap; user-select: text; }

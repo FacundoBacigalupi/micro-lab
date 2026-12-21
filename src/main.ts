@@ -28,10 +28,13 @@ interface Tab {
   history: string[];
   analyzer: Analyzer;
   coding: string | null;
+  /** The code has a tab of its own beside this board, and `codeFull` says it is the one shown. */
+  codeTab: boolean;
+  codeFull: boolean;
 }
 
 const stored = store.loadTabs();
-const tabs: Tab[] = stored.docs.map((it) => ({ doc: it, history: [], analyzer: new Analyzer(), coding: null }));
+const tabs: Tab[] = stored.docs.map((it) => ({ doc: it, history: [], analyzer: new Analyzer(), coding: null, codeTab: false, codeFull: false }));
 let active = stored.active;
 let doc = tabs[active].doc;
 /** Chips opened with a double click, outermost first. Read-only while inside. */
@@ -46,6 +49,8 @@ let analyzer = tabs[active].analyzer;
 const glow = new Analyzer(100);
 /** The Arduino whose code is open. */
 let coding: string | null = null;
+let codeTab = false;
+let codeFull = false;
 
 /** `io` is an Arduino pin, which can take either end of a wire. */
 type PinEnd = PinRef & { side: 'i' | 'o' | 'io' };
@@ -255,13 +260,13 @@ function saveDraft(): void {
 
 /** Puts the current board away, keeping its memory, view and undo history. */
 function stash(): void {
-  tabs[active] = { doc, sim, view, history, analyzer, coding };
+  tabs[active] = { doc, sim, view, history, analyzer, coding, codeTab, codeFull };
 }
 
 function show(index: number): void {
   active = index;
   const tab = tabs[index];
-  ({ doc, history, analyzer, coding } = tab);
+  ({ doc, history, analyzer, coding, codeTab, codeFull } = tab);
   prune(doc.circuit);
   inside = [];
   future = [];
@@ -280,7 +285,7 @@ function show(index: number): void {
 }
 
 const blank = (): store.Doc => ({ chipId: null, name: '', circuit: { parts: [], wires: [] }, dirty: false });
-const newTab = (next: store.Doc): Tab => ({ doc: next, history: [], analyzer: new Analyzer(), coding: null });
+const newTab = (next: store.Doc): Tab => ({ doc: next, history: [], analyzer: new Analyzer(), coding: null, codeTab: false, codeFull: false });
 
 /** Changes tab; a preview that is left behind is closed. */
 function switchTo(target: Tab): void {
@@ -319,6 +324,22 @@ function closeOthers(index: number, which: 'others' | 'right'): void {
     if (tabs[i] === keep || (which === 'right' && i < index)) continue;
     closeTab(i);
   }
+}
+
+/** Takes the code out of its tab; it goes back beside the board. */
+function closeCodeTab(index: number): void {
+  if (index !== active) switchTo(tabs[index]);
+  codeTab = codeFull = false;
+  render();
+}
+
+/** Opens the code of an Arduino in a tab of its own. */
+function editCodeInTab(id: string): void {
+  coding = id;
+  codeTab = true;
+  codeFull = true;
+  $('#compile-output').textContent = '';
+  render();
 }
 
 function keepOpen(index: number): void {
@@ -362,8 +383,14 @@ function renderTabs(): void {
     tabs
       .map((tab, i) => {
         const it = i === active ? doc : tab.doc;
+        const has = i === active ? codeTab : tab.codeTab;
+        const full = i === active && codeFull;
         const name = escapeHtml((nameOf(it) || t('untitled')) + (it.dirty ? ' •' : ''));
-        return `<span data-index="${i}" class="tab ${i === active ? 'active' : ''} ${it.preview ? 'preview' : ''}"><button data-tab="${i}">${name}</button><button data-close="${i}" title="${t('close')}">✕</button></span>`;
+        const board = `<span data-index="${i}" draggable="true" class="tab ${i === active && !full ? 'active' : ''} ${it.preview ? 'preview' : ''}"><button data-tab="${i}">${name}</button><button data-close="${i}" title="${t('close')}">✕</button></span>`;
+        const code = has
+          ? `<span data-index="${i}" data-code="1" class="tab code ${full ? 'active' : ''}"><button data-tab="${i}" data-code="1">${escapeHtml(`${nameOf(it) || t('codeTabName')}.ino`)}</button><button data-close-code="${i}" title="${t('close')}">✕</button></span>`
+          : '';
+        return board + code;
       })
       .join('') + `<button data-tab="new" title="${t('new')}">+</button>`,
   );
@@ -611,10 +638,17 @@ const codingPart = () => shownCircuit().parts.find((p) => p.id === coding && p.t
 function renderCodePanel(): void {
   const part = codingPart();
   const panel = $('#code-panel');
-  panel.hidden = !part;
-  $('#split-code').hidden = !part;
+  // With its own tab the code shows only while that tab is the one in view.
+  const shown = !!part && (!codeTab || codeFull);
+  panel.hidden = !shown;
+  $('#split-code').hidden = !shown;
+  $('#work').classList.toggle('code-full', shown && codeTab);
+  const place = $('#code-place');
+  place.textContent = codeTab ? '⇥' : '⧉';
+  place.title = t(codeTab ? 'codeBeside' : 'codeInTab');
   if (!part) {
     coding = null;
+    codeTab = codeFull = false;
     return;
   }
   const source = $<HTMLTextAreaElement>('#source');
@@ -1062,7 +1096,12 @@ function boardMenu(x: number, y: number, hit?: string): void {
       fit();
       render();
     } });
-    if (part.type === 'arduino') items.push({ label: t('editCode'), run: () => { coding = part.id; render(); fit(); render(); } });
+    if (part.type === 'arduino') {
+      items.push(
+        { label: t('editCode'), run: () => { coding = part.id; codeTab = codeFull = false; render(); fit(); render(); } },
+        { label: t('editCodeTab'), run: () => editCodeInTab(part.id) },
+      );
+    }
     if (NAMEABLE.includes(part.type) && !locked) items.push({ label: t('rename'), run: () => { $<HTMLInputElement>('#label').focus(); $<HTMLInputElement>('#label').select(); } });
     items.push(
       'separator',
@@ -1259,6 +1298,13 @@ $<HTMLSelectElement>('#program').addEventListener('change', (event) => {
   const part = selectedBoard();
   if (part && !readOnly()) setProgram(part, (event.target as HTMLSelectElement).value);
 });
+$('#code-place').addEventListener('click', () => {
+  codeTab = !codeTab;
+  codeFull = codeTab;
+  render();
+  fit();
+  render();
+});
 $('#edit-code').addEventListener('click', () => {
   coding = selectedBoard()?.id ?? null;
   $('#compile-output').textContent = '';
@@ -1268,6 +1314,7 @@ $('#edit-code').addEventListener('click', () => {
 });
 $('#close-code').addEventListener('click', () => {
   coding = null;
+  codeTab = codeFull = false;
   render();
   fit();
   render();
@@ -1327,10 +1374,18 @@ $<HTMLInputElement>('#knob').addEventListener('input', (event) => {
 
 $('#new').addEventListener('click', () => open(blank()));
 $('#tabs').addEventListener('click', (event) => {
-  const { tab, close } = (event.target as HTMLElement).dataset;
+  const { tab, close, closeCode, code } = (event.target as HTMLElement).dataset;
   if (close !== undefined) closeTab(Number(close));
+  else if (closeCode !== undefined) closeCodeTab(Number(closeCode));
   else if (tab === 'new') open(blank());
-  else if (tab !== undefined && Number(tab) !== active) switchTo(tabs[Number(tab)]);
+  else if (tab !== undefined) {
+    if (Number(tab) !== active) switchTo(tabs[Number(tab)]);
+    // The board and its code are two tabs over the same circuit.
+    if (codeTab) {
+      codeFull = code !== undefined;
+      render();
+    }
+  }
 });
 // Middle click closes a tab, instead of starting the browser's autoscroll.
 $('#tabs').addEventListener('mousedown', (event) => {
@@ -1338,7 +1393,9 @@ $('#tabs').addEventListener('mousedown', (event) => {
 });
 $('#tabs').addEventListener('auxclick', (event) => {
   const tab = (event.target as HTMLElement).closest<HTMLElement>('[data-index]');
-  if (event.button === 1 && tab) closeTab(Number(tab.dataset.index));
+  if (event.button !== 1 || !tab) return;
+  if (tab.dataset.code) closeCodeTab(Number(tab.dataset.index));
+  else closeTab(Number(tab.dataset.index));
 });
 $('#tabs').addEventListener('contextmenu', (event) => {
   event.preventDefault();
@@ -1354,6 +1411,50 @@ $('#tabs').addEventListener('contextmenu', (event) => {
     { label: t('keepOpen'), disabled: !it.preview, run: () => keepOpen(index) },
     { label: t('duplicateTab'), run: () => duplicateTab(index) },
   ]);
+});
+// Tabs can be dragged to a new place.
+let draggingTab = -1;
+/** Where a dragged tab would land: before or after the tab under the pointer. */
+function tabSlot(event: DragEvent): { index: number; after: boolean; element: HTMLElement } | null {
+  const element = (event.target as HTMLElement).closest<HTMLElement>('[data-index]');
+  if (draggingTab < 0 || !element) return null;
+  const box = element.getBoundingClientRect();
+  // The tab of the code stays next to its board, so it only has an "after".
+  return { index: Number(element.dataset.index), after: !!element.dataset.code || event.clientX > box.left + box.width / 2, element };
+}
+$('#tabs').addEventListener('dragstart', (event) => {
+  const tab = (event.target as HTMLElement).closest<HTMLElement>('[data-index]');
+  if (!tab || tab.dataset.code) return;
+  draggingTab = Number(tab.dataset.index);
+  event.dataTransfer?.setData('application/x-micro-tab', String(draggingTab));
+  tab.classList.add('dragging');
+});
+$('#tabs').addEventListener('dragover', (event) => {
+  const slot = tabSlot(event);
+  if (!slot) return;
+  event.preventDefault();
+  for (const element of $('#tabs').querySelectorAll('.drop-before, .drop-after')) element.classList.remove('drop-before', 'drop-after');
+  slot.element.classList.add(slot.after ? 'drop-after' : 'drop-before');
+});
+$('#tabs').addEventListener('drop', (event) => {
+  const slot = tabSlot(event);
+  if (!slot) return;
+  event.preventDefault();
+  const from = draggingTab;
+  draggingTab = -1;
+  let to = slot.index + (slot.after ? 1 : 0);
+  if (from < to) to--;
+  if (to === from) return renderTabs();
+  stash();
+  const current = tabs[active];
+  tabs.splice(to, 0, ...tabs.splice(from, 1));
+  active = tabs.indexOf(current);
+  saveDraft();
+  renderTabs();
+});
+$('#tabs').addEventListener('dragend', () => {
+  draggingTab = -1;
+  renderTabs();
 });
 $('#tabs').addEventListener('dblclick', (event) => {
   if ((event.target as HTMLElement).dataset.tab === undefined || !doc.preview) return;
@@ -1400,6 +1501,8 @@ window.addEventListener('keydown', (event) => {
   if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement) return;
   const command = event.ctrlKey || event.metaKey;
   const key = event.key.toLowerCase();
+  // The board is hidden while the code has the whole area.
+  if (codeFull && !command) return;
   if (key === ' ') spaceHeld = true;
   else if (key === 'delete' || key === 'backspace') removeSelected();
   else if (command && key === 'k') quickSearch();

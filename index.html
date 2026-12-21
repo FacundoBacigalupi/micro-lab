@@ -38,57 +38,62 @@
       <div class="splitter" id="split-side" role="separator" aria-orientation="vertical"></div>
       <section>
         <nav id="tabs"></nav>
-        <nav id="crumbs"></nav>
-        <div id="inspector" hidden><label><span data-text="name"></span> <input id="label" maxlength="12" /></label><input id="knob" type="range" min="0" max="1023" /></div>
-        <div id="board-options" hidden>
-          <label id="program-label"><span data-text="program"></span>
-            <select id="program">
-              <option value="blink" data-text="blink"></option>
-              <option value="counter" data-text="counter"></option>
-              <option value="echo" data-text="echo"></option>
-              <option value="custom" data-text="custom" disabled></option>
-            </select>
-          </label>
-          <button id="edit-code" data-text="editCode"></button>
-          <button id="load-hex" data-text="loadHex"></button>
-          <input id="hex-file" type="file" accept=".hex" hidden />
-        </div>
-        <svg id="board"><g id="scene"></g></svg>
-        <p id="empty" data-text="empty"></p>
-        <div class="splitter horizontal" id="split-analyzer" role="separator" aria-orientation="horizontal" hidden></div>
-        <div id="analyzer" hidden>
-          <div class="bar">
-            <strong data-text="analyzer"></strong>
-            <select id="span">
-              <option value="4000">4 s</option>
-              <option value="10000" selected>10 s</option>
-              <option value="30000">30 s</option>
-            </select>
-            <button id="clear" data-text="clear"></button>
+        <div id="work">
+          <div id="stage">
+          <nav id="crumbs"></nav>
+          <div id="inspector" hidden><label><span data-text="name"></span> <input id="label" maxlength="12" /></label><input id="knob" type="range" min="0" max="1023" /></div>
+          <div id="board-options" hidden>
+            <label id="program-label"><span data-text="program"></span>
+              <select id="program">
+                <option value="blink" data-text="blink"></option>
+                <option value="counter" data-text="counter"></option>
+                <option value="echo" data-text="echo"></option>
+                <option value="custom" data-text="custom" disabled></option>
+              </select>
+            </label>
+            <button id="edit-code" data-text="editCode"></button>
+            <button id="load-hex" data-text="loadHex"></button>
+            <input id="hex-file" type="file" accept=".hex" hidden />
           </div>
-          <svg id="waves"></svg>
+          <svg id="board"><g id="scene"></g></svg>
+          <p id="empty" data-text="empty"></p>
+          <div class="splitter horizontal" id="split-analyzer" role="separator" aria-orientation="horizontal" hidden></div>
+          <div id="analyzer" hidden>
+            <div class="bar">
+              <strong data-text="analyzer"></strong>
+              <select id="span">
+                <option value="4000">4 s</option>
+                <option value="10000" selected>10 s</option>
+                <option value="30000">30 s</option>
+              </select>
+              <button id="clear" data-text="clear"></button>
+            </div>
+            <svg id="waves"></svg>
+          </div>
+          <footer>
+            <span id="status"></span>
+            <span data-text="help"></span>
+          </footer>
         </div>
-        <footer>
-          <span id="status"></span>
-          <span data-text="help"></span>
-        </footer>
+        <div class="splitter" id="split-code" role="separator" aria-orientation="vertical" hidden></div>
+        <div id="code-panel" hidden>
+          <div class="bar">
+            <strong data-text="code"></strong>
+            <button id="compile" title="Ctrl+Enter" data-text="compile"></button>
+            <button id="code-place" class="icon"></button>
+            <button id="close-code" data-text="close"></button>
+          </div>
+          <textarea id="source" spellcheck="false" wrap="off"></textarea>
+          <pre id="compile-output"></pre>
+          <div class="bar"><strong data-text="serial"></strong></div>
+          <pre id="serial"></pre>
+          <form id="serial-form" class="bar">
+            <input id="serial-input" autocomplete="off" />
+            <button data-text="send"></button>
+          </form>
+        </div>
+        </div>
       </section>
-      <div class="splitter" id="split-code" role="separator" aria-orientation="vertical" hidden></div>
-      <div id="code-panel" hidden>
-        <div class="bar">
-          <strong data-text="code"></strong>
-          <button id="compile" title="Ctrl+Enter" data-text="compile"></button>
-          <button id="close-code" data-text="close"></button>
-        </div>
-        <textarea id="source" spellcheck="false" wrap="off"></textarea>
-        <pre id="compile-output"></pre>
-        <div class="bar"><strong data-text="serial"></strong></div>
-        <pre id="serial"></pre>
-        <form id="serial-form" class="bar">
-          <input id="serial-input" autocomplete="off" />
-          <button data-text="send"></button>
-        </form>
-      </div>
     </main>
     <script type="module" src="/src/main.ts"></script>
   </body>

@@ -136,6 +136,10 @@ const es = {
   'pause2': 'Pausar o seguir',
   searchTitle: 'Buscar (Ctrl+K)',
   searchButton: '🔍 Buscar',
+  codeInTab: 'Mover el código a una pestaña',
+  codeBeside: 'Volver el código al costado',
+  codeTabName: 'Código',
+  editCodeTab: 'Editar código en una pestaña',
 };
 
 export type Key = keyof typeof es;
@@ -276,6 +280,10 @@ const en: Record<Key, string> = {
   'pause2': 'Pause or resume',
   searchTitle: 'Search (Ctrl+K)',
   searchButton: '🔍 Search',
+  codeInTab: 'Move the code to a tab',
+  codeBeside: 'Move the code back beside the board',
+  codeTabName: 'Code',
+  editCodeTab: 'Edit code in a tab',
 };
 
 export type Language = 'es' | 'en';
