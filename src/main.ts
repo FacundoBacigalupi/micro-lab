@@ -265,7 +265,7 @@ function renderTabs(): void {
       .map((tab, i) => {
         const it = i === active ? doc : tab.doc;
         const name = escapeHtml((nameOf(it) || t('untitled')) + (it.dirty ? ' •' : ''));
-        return `<span class="tab ${i === active ? 'active' : ''} ${it.preview ? 'preview' : ''}"><button data-tab="${i}">${name}</button><button data-close="${i}" title="${t('close')}">✕</button></span>`;
+        return `<span data-index="${i}" class="tab ${i === active ? 'active' : ''} ${it.preview ? 'preview' : ''}"><button data-tab="${i}">${name}</button><button data-close="${i}" title="${t('close')}">✕</button></span>`;
       })
       .join('') + `<button data-tab="new" title="${t('new')}">+</button>`,
   );
@@ -584,11 +584,11 @@ function renderPalette(): void {
       `<button class="small" data-open="${escapeHtml(id)}" title="${t('openTitle')}">${t('open')}</button>` +
         (own ? `<button class="small" data-delete="${escapeHtml(id)}" title="${t('delete')}">✕</button>` : ''),
     );
-  const group = (id: string, title: string, items: string, fresh = false) =>
-    `<details data-group="${id}" class="${fresh ? 'fresh' : ''}" ${closedGroups.has(id) ? '' : 'open'}><summary>${title}</summary><ul>${items}</ul></details>`;
+  const group = (id: string, title: string, items: string) =>
+    `<details data-group="${id}" ${closedGroups.has(id) ? '' : 'open'}><summary>${title}</summary><ul>${items}</ul></details>`;
   const builtins = (types: BuiltinType[]) => types.map((type) => item(type, partName(type))).join('');
   const examples = (list: typeof EXAMPLES) => list.map((c) => chipItem(c.id, store.chipName(c.id)!, false)).join('');
-  // What Micro Lab adds to Logic Lab goes first and is marked as new.
+  // What Micro Lab adds to Logic Lab goes first.
   const isNew = (id: string) => ['ex-waves', 'ex-blink', 'ex-binary', 'ex-echo', 'ex-knob', 'ex-serial', 'ex-matrix', 'ex-fade', 'ex-servo', 'ex-lcd'].includes(id);
   const mine = group(
     'mine',
@@ -597,8 +597,8 @@ function renderPalette(): void {
   );
   $('#palette').innerHTML =
     mine +
-    group('micro', t('micro'), builtins(['arduino', 'matrix', 'lcd', 'servo', 'pot', 'probe']), true) +
-    group('micro-examples', t('microExamples'), examples(EXAMPLES.filter((c) => isNew(c.id))), true) +
+    group('micro', t('micro'), builtins(['arduino', 'matrix', 'lcd', 'servo', 'pot', 'probe'])) +
+    group('micro-examples', t('microExamples'), examples(EXAMPLES.filter((c) => isNew(c.id)))) +
     group('io', t('io'), builtins(BUILTINS.slice(0, 5))) +
     group('gates', t('gates'), builtins(BUILTINS.filter(isGate))) +
     group('examples', t('examples'), examples(EXAMPLES.filter((c) => !isNew(c.id))));
@@ -894,6 +894,14 @@ $('#tabs').addEventListener('click', (event) => {
   if (close !== undefined) closeTab(Number(close));
   else if (tab === 'new') open(blank());
   else if (tab !== undefined && Number(tab) !== active) switchTo(tabs[Number(tab)]);
+});
+// Middle click closes a tab, instead of starting the browser's autoscroll.
+$('#tabs').addEventListener('mousedown', (event) => {
+  if (event.button === 1) event.preventDefault();
+});
+$('#tabs').addEventListener('auxclick', (event) => {
+  const tab = (event.target as HTMLElement).closest<HTMLElement>('[data-index]');
+  if (event.button === 1 && tab) closeTab(Number(tab.dataset.index));
 });
 $('#tabs').addEventListener('dblclick', (event) => {
   if ((event.target as HTMLElement).dataset.tab === undefined || !doc.preview) return;

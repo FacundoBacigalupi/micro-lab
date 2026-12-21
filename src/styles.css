@@ -14,6 +14,7 @@
   --high: #3ddc84;
   --accent: #5aa9ff;
   --warning: #ffc857;
+  --list: #b4a0ff;
   font: 14px/1.4 system-ui, sans-serif;
 }
 
@@ -33,6 +34,7 @@
   --high: #12a150;
   --accent: #1f6fd6;
   --warning: #9a6200;
+  --list: #6d4fd0;
 }
 
 * { box-sizing: border-box; }
@@ -106,14 +108,16 @@ aside summary {
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: var(--muted);
+  color: var(--list);
   list-style: none;
   cursor: pointer;
 }
 aside summary::-webkit-details-marker { display: none; }
 aside summary::before { content: '▸'; font-size: 13px; transition: transform 0.12s; }
 aside details[open] > summary::before { transform: rotate(90deg); }
-aside summary:hover { color: var(--text); }
+aside summary:hover { filter: brightness(1.2); }
+aside .item { border-left: 3px solid var(--list); }
+aside button:not(:disabled):hover { border-color: var(--list); }
 aside ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 aside li { display: flex; gap: 4px; }
 aside .item { flex: 1; text-align: left; cursor: grab; }
@@ -131,11 +135,14 @@ section { flex: 1; position: relative; display: flex; flex-direction: column; mi
 }
 
 #tabs { display: flex; gap: 4px; padding: 4px 8px 0; overflow-x: auto; background: var(--panel); border-bottom: 1px solid var(--line); }
-#tabs button { border-radius: 6px 6px 0 0; border-bottom: 0; white-space: nowrap; }
-.tab { display: flex; }
-.tab.preview button:first-child { font-style: italic; }
-.tab button + button { border-left: 0; padding: 4px 7px; color: var(--muted); }
-.tab.active button { background: var(--bg); font-weight: 600; }
+#tabs button { white-space: nowrap; }
+#tabs > button { border-radius: 6px 6px 0 0; border-bottom: 0; }
+.tab { display: flex; align-items: center; border: 1px solid var(--line); border-bottom: 0; border-radius: 6px 6px 0 0; background: var(--surface); }
+.tab button { border: 0; background: none; }
+.tab button[data-close] { margin-right: 4px; padding: 0 5px; border-radius: 4px; color: var(--muted); }
+.tab button[data-close]:hover { background: var(--line); color: var(--text); }
+.tab.preview button[data-tab] { font-style: italic; }
+.tab.active { background: var(--bg); font-weight: 600; box-shadow: inset 0 2px var(--list); }
 #crumbs, #inspector, #board-options { position: absolute; top: 44px; display: flex; align-items: center; gap: 6px; }
 #crumbs { left: 10px; }
 #crumbs button:disabled { font-weight: 600; }
@@ -220,7 +227,3 @@ svg text.value { fill: var(--muted); font-size: 11px; }
 #waves text.time { fill: var(--muted); font-size: 10px; }
 #waves .grid { stroke: var(--line); }
 #waves .wave-line { fill: none; stroke: var(--high); stroke-width: 2; }
-
-/* What Micro Lab adds */
-aside .fresh summary { color: var(--accent); }
-aside .fresh .item { border-left: 3px solid var(--accent); }

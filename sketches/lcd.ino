@@ -1,7 +1,7 @@
 // A message and the seconds since the board started, on a 16x2 screen.
 #include <LiquidCrystal.h>
 
-LiquidCrystal screen(12, 11, 5, 4, 3, 2);  // RS, E, D4, D5, D6, D7
+LiquidCrystal screen(8, 9, 10, 11, 12, 13);  // RS, E, D4, D5, D6, D7
 
 void setup() {
   screen.begin(16, 2);

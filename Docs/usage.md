@@ -4,11 +4,11 @@ The interface is in Spanish or English, following the browser; the «English» /
 
 ## Lists
 
-Click a title on the left panel to fold or unfold its list; it is remembered. The blue lists hold what Micro Lab adds to Logic Lab.
+Click a title on the left panel to fold or unfold its list; it is remembered. The first lists after «My circuits» hold what Micro Lab adds to Logic Lab.
 
 ## Tabs
 
-«New» and «+» open a tab, so what you had stays where it was. «open» on an example or a chip shows it in a preview tab (title in italics) that closes when you leave it; changing the circuit or double clicking the tab keeps it. Only the visible tab runs.
+«New» and «+» open a tab, so what you had stays where it was. «open» on an example or a chip shows it in a preview tab (title in italics) that closes when you leave it; changing the circuit or double clicking the tab keeps it. Close a tab with its ✕ or a middle click. Only the visible tab runs.
 
 ## Building a circuit
 

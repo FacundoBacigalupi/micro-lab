@@ -272,12 +272,12 @@ const arm = sketch(
   ),
 );
 
-// Pins D12, D11, D5, D4, D3 and D2, as in the usual LiquidCrystal wiring.
+// Pins D8 to D13 in order, so that the six wires run straight across.
 const screen = sketch(
   'lcd',
   chip('ex-lcd', 'Arduino: pantalla', [
     ['u', 'arduino'],
-    ['l', 'lcd', ['u', 4], ['u', 3], ['u', 9], ['u', 8], ['u', 7], ['u', 6]],
+    ['l', 'lcd', ['u', 0], ['u', 1], ['u', 2], ['u', 3], ['u', 4], ['u', 5]],
   ]),
 );
 
