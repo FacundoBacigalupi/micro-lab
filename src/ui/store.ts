@@ -5,6 +5,7 @@ import { t, type Key } from './i18n';
 
 const LIBRARY_KEY = 'micro-lab.library';
 const DRAFT_KEY = 'micro-lab.draft';
+const TABS_KEY = 'micro-lab.tabs';
 
 /** What is on the board. `chipId` is set once it has been saved or opened. */
 export interface Doc {
@@ -12,6 +13,8 @@ export interface Doc {
   name: string;
   circuit: Circuit;
   dirty: boolean;
+  /** Shown in a tab that closes on leaving it, until changed or double clicked. */
+  preview?: boolean;
 }
 
 function read<T>(key: string, fallback: T): T {
@@ -63,12 +66,15 @@ export function deleteChip(id: string): void {
   persist();
 }
 
-export function loadDraft(): Doc {
-  return read<Doc>(DRAFT_KEY, { chipId: null, name: '', circuit: { parts: [], wires: [] }, dirty: false });
+export function loadTabs(): { docs: Doc[]; active: number } {
+  // Before there were tabs, only one board was kept.
+  const single = read<Doc>(DRAFT_KEY, { chipId: null, name: '', circuit: { parts: [], wires: [] }, dirty: false });
+  const saved = read(TABS_KEY, { docs: [single], active: 0 });
+  return saved.docs.length ? { docs: saved.docs, active: Math.min(saved.active, saved.docs.length - 1) } : { docs: [single], active: 0 };
 }
 
-export function saveDraft(doc: Doc): void {
-  localStorage.setItem(DRAFT_KEY, JSON.stringify(doc));
+export function saveTabs(docs: Doc[], active: number): void {
+  localStorage.setItem(TABS_KEY, JSON.stringify({ docs, active }));
 }
 
 export function exportLibrary(): string {

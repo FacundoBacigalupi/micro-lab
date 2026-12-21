@@ -18,7 +18,20 @@ const $ = <T extends Element = HTMLElement>(selector: string) => document.queryS
 const board = $<SVGSVGElement>('#board');
 const scene = $<SVGGElement>('#scene');
 
-let doc = store.loadDraft();
+/** Each open board keeps its own simulation, view and history. */
+interface Tab {
+  doc: store.Doc;
+  sim?: Simulator;
+  view?: { x: number; y: number; zoom: number };
+  history: string[];
+  analyzer: Analyzer;
+  coding: string | null;
+}
+
+const stored = store.loadTabs();
+const tabs: Tab[] = stored.docs.map((it) => ({ doc: it, history: [], analyzer: new Analyzer(), coding: null }));
+let active = stored.active;
+let doc = tabs[active].doc;
 /** Chips opened with a double click, outermost first. Read-only while inside. */
 let inside: { part: string; chip: string }[] = [];
 let selected = new Set<string>();
@@ -26,7 +39,9 @@ let view = { x: 40, y: 40, zoom: 1 };
 let sim = new Simulator(doc.circuit, store.resolve);
 let history: string[] = [];
 let spaceHeld = false;
-const analyzer = new Analyzer();
+let analyzer = tabs[active].analyzer;
+/** The Arduino whose code is open. */
+let coding: string | null = null;
 
 /** `io` is an Arduino pin, which can take either end of a wire. */
 type PinEnd = PinRef & { side: 'i' | 'o' | 'io' };
@@ -71,7 +86,7 @@ function remember(snapshot = JSON.stringify(doc.circuit)): void {
 /** Call after any structural change to the circuit. */
 function changed(): void {
   doc.dirty = true;
-  store.saveDraft(doc);
+  saveDraft();
   rebuild();
   render();
 }
@@ -156,42 +171,111 @@ function connect(a: PinEnd, b: PinEnd): void {
 
 // ---------------------------------------------------------------- documents
 
-function open(next: store.Doc): void {
-  if (doc.dirty && doc.circuit.parts.length && !confirm(t('discard'))) return;
-  doc = next;
+function saveDraft(): void {
+  if (doc.dirty) doc.preview = false;
+  tabs[active].doc = doc;
+  store.saveTabs(tabs.map((tab) => tab.doc), active);
+}
+
+/** Puts the current board away, keeping its memory, view and undo history. */
+function stash(): void {
+  tabs[active] = { doc, sim, view, history, analyzer, coding };
+}
+
+function show(index: number): void {
+  active = index;
+  const tab = tabs[index];
+  ({ doc, history, analyzer, coding } = tab);
   prune(doc.circuit);
   inside = [];
   selected.clear();
-  history = [];
-  sim = new Simulator(doc.circuit, store.resolve);
+  // Rebuilt from the previous one, since the chips it uses may have changed.
+  sim = new Simulator(doc.circuit, store.resolve, tab.sim);
   sim.setFrequency(frequency());
-  analyzer.clear();
-  store.saveDraft(doc);
+  $('#compile-output').textContent = '';
+  saveDraft();
   render();
-  fit();
+  if (tab.view) view = tab.view;
+  else fit();
   render();
   renderPalette();
+}
+
+const blank = (): store.Doc => ({ chipId: null, name: '', circuit: { parts: [], wires: [] }, dirty: false });
+const newTab = (next: store.Doc): Tab => ({ doc: next, history: [], analyzer: new Analyzer(), coding: null });
+
+/** Changes tab; a preview that is left behind is closed. */
+function switchTo(target: Tab): void {
+  stash();
+  const current = tabs[active];
+  if (current !== target && current.doc.preview) tabs.splice(active, 1);
+  show(tabs.indexOf(target));
+}
+
+/** Shows a board in its own tab, without touching the others. */
+function open(next: store.Doc): void {
+  stash();
+  const same = next.chipId ? tabs.find((tab) => tab.doc.chipId === next.chipId) : undefined;
+  if (same) return switchTo(same);
+  const tab = newTab(next);
+  // A preview or an untouched empty tab is replaced.
+  if (doc.preview || (!doc.chipId && !doc.circuit.parts.length)) tabs[active] = tab;
+  else tabs.push(tab);
+  show(tabs.indexOf(tab));
+}
+
+function closeTab(index: number): void {
+  stash();
+  const { doc: closing } = tabs[index];
+  if (closing.dirty && closing.circuit.parts.length && !confirm(t('discard'))) return;
+  tabs.splice(index, 1);
+  if (!tabs.length) tabs.push(newTab(blank()));
+  show(index < active || active >= tabs.length ? Math.max(0, active - 1) : active);
 }
 
 function openChip(id: string): void {
   const chip = store.resolve(id);
   if (!chip) return;
-  open({ chipId: id, name: chip.name, circuit: structuredClone(chip.circuit), dirty: false });
+  const isNewTab = !tabs.some((tab, i) => (i === active ? doc : tab.doc).chipId === id);
+  open({ chipId: id, name: chip.name, circuit: structuredClone(chip.circuit), dirty: false, preview: true });
   // Examples written as sketches open with their code and serial monitor in view.
-  const board = store.isOwn(id) ? undefined : doc.circuit.parts.find((p) => p.source);
-  coding = board && doc.chipId === id ? board.id : null;
-  $('#compile-output').textContent = '';
+  const board = isNewTab && !store.isOwn(id) ? doc.circuit.parts.find((p) => p.source) : undefined;
+  if (!board) return;
+  coding = board.id;
   render();
   fit();
   render();
 }
 
-/** Name of the board; empty while it has none. Examples are translated. */
-function docName(): string {
-  if (doc.chipId && store.resolve(doc.chipId)) return store.chipName(doc.chipId)!;
-  // Drafts saved before there was a second language stored the Spanish word.
-  return doc.name === 'Sin nombre' ? '' : doc.name;
+/** Replaces the contents only when they differ, so that clicks are not lost while running. */
+function fill(selector: string, html: string): void {
+  const element = $(selector);
+  if (element.dataset.html === html) return;
+  element.dataset.html = html;
+  element.innerHTML = html;
 }
+
+function renderTabs(): void {
+  fill(
+    '#tabs',
+    tabs
+      .map((tab, i) => {
+        const it = i === active ? doc : tab.doc;
+        const name = escapeHtml((nameOf(it) || t('untitled')) + (it.dirty ? ' •' : ''));
+        return `<span class="tab ${i === active ? 'active' : ''} ${it.preview ? 'preview' : ''}"><button data-tab="${i}">${name}</button><button data-close="${i}" title="${t('close')}">✕</button></span>`;
+      })
+      .join('') + `<button data-tab="new" title="${t('new')}">+</button>`,
+  );
+}
+
+/** Name of the board; empty while it has none. Examples are translated. */
+function nameOf(it: store.Doc): string {
+  if (it.chipId && store.resolve(it.chipId)) return store.chipName(it.chipId)!;
+  // Drafts saved before there was a second language stored the Spanish word.
+  return it.name === 'Sin nombre' ? '' : it.name;
+}
+
+const docName = () => nameOf(doc);
 
 function save(asNew: boolean): void {
   if (!doc.circuit.parts.length) return alert(t('emptyCircuit'));
@@ -203,8 +287,8 @@ function save(asNew: boolean): void {
     id = store.newId('chip');
   }
   store.saveChip({ id, name, circuit: doc.circuit });
-  doc = { ...doc, chipId: id, name, dirty: false };
-  store.saveDraft(doc);
+  doc = { ...doc, chipId: id, name, dirty: false, preview: false };
+  saveDraft();
   rebuild();
   render();
   renderPalette();
@@ -213,13 +297,13 @@ function save(asNew: boolean): void {
 function removeChip(id: string): void {
   const users = store.usersOf(id);
   if (users.length) return alert(t('usedBy', { names: users.map((c) => c.name).join(', ') }));
-  if (doc.circuit.parts.some((p) => chipId(p.type) === id)) return alert(t('onBoard'));
+  stash();
+  if (tabs.some((tab) => tab.doc.circuit.parts.some((p) => chipId(p.type) === id))) return alert(t('onBoard'));
   if (!confirm(t('confirmDelete', { name: store.chipName(id) ?? '' }))) return;
   store.deleteChip(id);
-  if (doc.chipId === id) {
-    doc = { ...doc, chipId: null, dirty: true };
-    store.saveDraft(doc);
-  }
+  for (const tab of tabs) if (tab.doc.chipId === id) tab.doc = { ...tab.doc, chipId: null, dirty: true };
+  doc = tabs[active].doc;
+  saveDraft();
   render();
   renderPalette();
 }
@@ -334,15 +418,19 @@ function render(): void {
   scene.innerHTML = [...circuit.wires].sort((a, b) => level(a) - level(b)).map(wire).join('') + dots + circuit.parts.map(part).join('') + overlay;
 
   const crumbs = [(docName() || t('untitled')) + (doc.dirty ? ' •' : ''), ...inside.map((level) => store.chipName(level.chip) ?? '?')];
-  $('#crumbs').innerHTML = crumbs
-    .map((name, i) => `<button data-depth="${i}" ${i === inside.length ? 'disabled' : ''}>${escapeHtml(name)}</button>`)
-    .join('<span>›</span>');
+  fill(
+    '#crumbs',
+    crumbs
+      .map((name, i) => `<button data-depth="${i}" ${i === inside.length ? 'disabled' : ''}>${escapeHtml(name)}</button>`)
+      .join('<span>›</span>'),
+  );
   $('#status').textContent = sim.unstable
     ? t('oscillates')
     : readOnly()
       ? t('readOnly')
       : '';
   $('#empty').hidden = circuit.parts.length > 0;
+  renderTabs();
   renderInspector();
   renderBoardOptions();
   renderCodePanel();
@@ -388,22 +476,22 @@ function renderInspector(): void {
   }
 }
 
-/** The selected part, if it is an Arduino that can be changed. */
+/** The selected part, if it is an Arduino. */
 function selectedBoard(): Part | undefined {
   const only = selected.size === 1 ? findPart([...selected][0]) : undefined;
-  return only?.type === 'arduino' && !readOnly() ? only : undefined;
+  return only?.type === 'arduino' ? only : undefined;
 }
 
 function renderBoardOptions(): void {
   const part = selectedBoard();
   $('#board-options').hidden = !part;
-  if (part) $<HTMLSelectElement>('#program').value = part.program ?? 'blink';
+  if (!part) return;
+  $<HTMLSelectElement>('#program').value = part.program ?? 'blink';
+  // Inside a chip the code can only be read.
+  for (const selector of ['#program-label', '#load-hex']) $(selector).hidden = readOnly();
 }
 
-/** The Arduino whose code is open. */
-let coding: string | null = null;
-
-const codingPart = () => doc.circuit.parts.find((p) => p.id === coding && p.type === 'arduino');
+const codingPart = () => shownCircuit().parts.find((p) => p.id === coding && p.type === 'arduino');
 
 function renderCodePanel(): void {
   const part = codingPart();
@@ -414,6 +502,8 @@ function renderCodePanel(): void {
     return;
   }
   const source = $<HTMLTextAreaElement>('#source');
+  source.readOnly = readOnly();
+  $('#compile').hidden = readOnly();
   if (source.dataset.part !== part.id || document.activeElement !== source) {
     source.dataset.part = part.id;
     const text = part.source ?? DEFAULT_SKETCH;
@@ -425,7 +515,7 @@ function renderCodePanel(): void {
 function renderSerial(): void {
   if (!coding) return;
   const serial = $('#serial');
-  const text = sim.serial(coding);
+  const text = sim.serial(pathOf(coding));
   if (serial.textContent !== text) {
     serial.textContent = text;
     serial.scrollTop = serial.scrollHeight;
@@ -435,7 +525,7 @@ function renderSerial(): void {
 async function compileCode(): Promise<void> {
   const part = codingPart();
   const button = $<HTMLButtonElement>('#compile');
-  if (!part || button.disabled) return;
+  if (!part || readOnly() || button.disabled) return;
   const board = doc;
   const source = $<HTMLTextAreaElement>('#source').value;
   const output = $('#compile-output');
@@ -482,16 +572,17 @@ function renderPalette(): void {
   const examples = (list: typeof EXAMPLES) => list.map((c) => chipItem(c.id, store.chipName(c.id)!, false)).join('');
   // What Micro Lab adds to Logic Lab goes first and is marked as new.
   const isNew = (id: string) => ['ex-waves', 'ex-blink', 'ex-binary', 'ex-echo', 'ex-knob', 'ex-serial', 'ex-matrix'].includes(id);
+  const mine = group(
+    'mine',
+    t('mine'),
+    store.library.map((c) => chipItem(c.id, c.name, true)).join('') || `<li class="hint">${t('none')}</li>`,
+  );
   $('#palette').innerHTML =
+    mine +
     group('micro', t('micro'), builtins(['arduino', 'matrix', 'pot', 'probe']), true) +
     group('micro-examples', t('microExamples'), examples(EXAMPLES.filter((c) => isNew(c.id))), true) +
     group('io', t('io'), builtins(BUILTINS.slice(0, 5))) +
     group('gates', t('gates'), builtins(BUILTINS.filter(isGate))) +
-    group(
-      'mine',
-      t('mine'),
-      store.library.map((c) => chipItem(c.id, c.name, true)).join('') || `<li class="hint">${t('none')}</li>`,
-    ) +
     group('examples', t('examples'), examples(EXAMPLES.filter((c) => !isNew(c.id))));
 }
 
@@ -595,7 +686,7 @@ function release(event: PointerEvent): void {
     if (done.moved) {
       remember(done.before);
       doc.dirty = true;
-      store.saveDraft(doc);
+      saveDraft();
     } else if (part && event.type === 'pointerup') {
       click(part);
     }
@@ -612,12 +703,13 @@ function click(part: Part): void {
   const inner = chipId(part.type);
   if (inner && double && store.resolve(inner)) {
     inside.push({ part: part.id, chip: inner });
+    coding = null;
     selected.clear();
     fit();
   } else if (part.type === 'switch' && !readOnly()) {
     part.on = !part.on;
     sim.setSource(part.id, part.on);
-    store.saveDraft(doc);
+    saveDraft();
   }
 }
 
@@ -693,6 +785,7 @@ $('#crumbs').addEventListener('click', (event) => {
   const depth = (event.target as HTMLElement).dataset.depth;
   if (depth === undefined) return;
   inside = inside.slice(0, Number(depth));
+  coding = null;
   selected.clear();
   fit();
   render();
@@ -709,7 +802,7 @@ $<HTMLInputElement>('#label').addEventListener('change', (event) => {
 
 $<HTMLSelectElement>('#program').addEventListener('change', (event) => {
   const part = selectedBoard();
-  if (part) setProgram(part, (event.target as HTMLSelectElement).value);
+  if (part && !readOnly()) setProgram(part, (event.target as HTMLSelectElement).value);
 });
 $('#edit-code').addEventListener('click', () => {
   coding = selectedBoard()?.id ?? null;
@@ -728,15 +821,15 @@ $('#compile').addEventListener('click', compileCode);
 $('#serial-form').addEventListener('submit', (event) => {
   event.preventDefault();
   const input = $<HTMLInputElement>('#serial-input');
-  if (coding) sim.send(coding, input.value + '\n');
+  if (coding) sim.send(pathOf(coding), input.value + '\n');
   input.value = '';
 });
 $<HTMLTextAreaElement>('#source').addEventListener('input', (event) => {
   const part = codingPart();
-  if (!part) return;
+  if (!part || readOnly()) return;
   part.source = (event.target as HTMLTextAreaElement).value;
   doc.dirty = true;
-  store.saveDraft(doc);
+  saveDraft();
 });
 $<HTMLTextAreaElement>('#source').addEventListener('keydown', (event) => {
   const source = event.target as HTMLTextAreaElement;
@@ -767,7 +860,7 @@ $<HTMLInputElement>('#hex-file').addEventListener('change', async (event) => {
 function turn(part: Part, value: number): void {
   part.value = Math.max(0, Math.min(1023, Math.round(value)));
   sim.setLevel(part.id, part.value);
-  store.saveDraft(doc);
+  saveDraft();
   record();
   render();
 }
@@ -777,9 +870,19 @@ $<HTMLInputElement>('#knob').addEventListener('input', (event) => {
   if (part?.type === 'pot' && !readOnly()) turn(part, Number((event.target as HTMLInputElement).value));
 });
 
-$('#new').addEventListener('click', () =>
-  open({ chipId: null, name: '', circuit: { parts: [], wires: [] }, dirty: false }),
-);
+$('#new').addEventListener('click', () => open(blank()));
+$('#tabs').addEventListener('click', (event) => {
+  const { tab, close } = (event.target as HTMLElement).dataset;
+  if (close !== undefined) closeTab(Number(close));
+  else if (tab === 'new') open(blank());
+  else if (tab !== undefined && Number(tab) !== active) switchTo(tabs[Number(tab)]);
+});
+$('#tabs').addEventListener('dblclick', (event) => {
+  if ((event.target as HTMLElement).dataset.tab === undefined || !doc.preview) return;
+  doc.preview = false;
+  saveDraft();
+  render();
+});
 $('#save').addEventListener('click', () => save(false));
 $('#save-as').addEventListener('click', () => save(true));
 $('#undo').addEventListener('click', undo);

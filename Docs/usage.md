@@ -6,6 +6,10 @@ The interface is in Spanish or English, following the browser; the «English» /
 
 Click a title on the left panel to fold or unfold its list; it is remembered. The blue lists hold what Micro Lab adds to Logic Lab.
 
+## Tabs
+
+«New» and «+» open a tab, so what you had stays where it was. «open» on an example or a chip shows it in a preview tab (title in italics) that closes when you leave it; changing the circuit or double clicking the tab keeps it. Only the visible tab runs.
+
 ## Building a circuit
 
 Drag parts from the left panel (or click them) and pull a wire from one pin to another. A wire goes from an output to an input, and an input takes a single wire: a new one replaces it. Unconnected inputs read 0.
@@ -43,7 +47,7 @@ Place «Probe» parts and connect them: the analyzer appears below the board wit
 - «open» loads a chip on the board to see or edit it. Saving it again changes every circuit that uses it.
 - Saving an example makes your own copy.
 - A chip cannot be placed inside itself, and cannot be deleted while another one uses it.
-- Double click a chip on the board to see its insides live (read only). The names at the top go back.
+- Double click a chip on the board to see its insides live (read only, including the code and serial monitor of an Arduino in it). The names at the top go back.
 
 ## Saving
 

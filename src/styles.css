@@ -130,7 +130,13 @@ section { flex: 1; position: relative; display: flex; flex-direction: column; mi
   background-image: radial-gradient(circle at 0 0, var(--dot) 1px, transparent 1.5px);
 }
 
-#crumbs, #inspector, #board-options { position: absolute; top: 10px; display: flex; align-items: center; gap: 6px; }
+#tabs { display: flex; gap: 4px; padding: 4px 8px 0; overflow-x: auto; background: var(--panel); border-bottom: 1px solid var(--line); }
+#tabs button { border-radius: 6px 6px 0 0; border-bottom: 0; white-space: nowrap; }
+.tab { display: flex; }
+.tab.preview button:first-child { font-style: italic; }
+.tab button + button { border-left: 0; padding: 4px 7px; color: var(--muted); }
+.tab.active button { background: var(--bg); font-weight: 600; }
+#crumbs, #inspector, #board-options { position: absolute; top: 44px; display: flex; align-items: center; gap: 6px; }
 #crumbs { left: 10px; }
 #crumbs button:disabled { font-weight: 600; }
 #inspector, #board-options { right: 10px; }
