@@ -3,7 +3,7 @@
 ## Analyzer
 
 - [ ] Probes inside chips are not recorded
-- [ ] Cursor to measure times and periods
+- [x] Cursors to measure times and periods
 
 ## Components
 

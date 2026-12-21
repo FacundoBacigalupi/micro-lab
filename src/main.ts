@@ -10,7 +10,7 @@ import { language, setLanguage, t, type Key } from './ui/i18n';
 import { elbow, junctions, route } from './ui/router';
 import { compileSketch, DEFAULT_SKETCH } from './ui/code';
 import * as store from './ui/store';
-import { drawWaves } from './ui/waves';
+import { drawWaves, snapToEdge, timeAt } from './ui/waves';
 import { showMenu, type MenuItem } from './ui/menu';
 import { openQuick, type Entry } from './ui/quick';
 import { theme, toggleTheme } from './ui/theme';
@@ -355,6 +355,7 @@ function show(index: number): void {
   prune(doc.circuit);
   inside = [];
   future = [];
+  cursors = [];
   selected.clear();
   // Rebuilt from the previous one, since the chips it uses may have changed.
   sim = new Simulator(doc.circuit, store.resolve, tab.sim);
@@ -670,6 +671,13 @@ function record(): void {
   for (const probe of probes()) analyzer.sample(probe.id, sim.time, sim.pin(probe.id, 'i', 0));
 }
 
+/** The two cursors of the analyzer, in simulated milliseconds. */
+let cursors: number[] = [];
+
+function formatTime(ms: number): string {
+  return ms >= 1000 ? `${(ms / 1000).toFixed(2).replace(/\.?0+$/, '')} s` : `${Math.round(ms)} ms`;
+}
+
 function renderAnalyzer(): void {
   const channels = probes();
   $('#analyzer').hidden = !channels.length;
@@ -682,9 +690,15 @@ function renderAnalyzer(): void {
     sim.time,
     Number($<HTMLSelectElement>('#span').value),
     chart.clientWidth,
+    cursors,
   );
   chart.setAttribute('height', String(height));
   chart.innerHTML = svg;
+  const [a, b] = cursors;
+  $('#measure').textContent =
+    b === undefined
+      ? t('measureHint')
+      : `A ${formatTime(a)} · B ${formatTime(b)} · Δ ${formatTime(Math.abs(b - a))}${a !== b ? ` · ${(1000 / Math.abs(b - a)).toFixed(2).replace(/\.?0+$/, '')} Hz` : ''}`;
 }
 
 function renderInspector(): void {
@@ -1707,7 +1721,19 @@ $('#step').addEventListener('click', () => {
 });
 $('#speed').addEventListener('change', () => sim.setFrequency(frequency()));
 $('#span').addEventListener('change', renderAnalyzer);
+$('#waves').addEventListener('click', (event) => {
+  const chart = $<SVGSVGElement>('#waves');
+  const span = Number($<HTMLSelectElement>('#span').value);
+  const channels = probes().map((p) => ({ name: p.label ?? '', changes: analyzer.trace(p.id) }));
+  // Nothing has happened to the right of "now".
+  const raw = Math.min(sim.time, timeAt(event.clientX - chart.getBoundingClientRect().left, sim.time, span, chart.clientWidth));
+  // Near an edge, the cursor sticks to it.
+  const time = snapToEdge(channels, raw, (span / chart.clientWidth) * 8);
+  cursors = cursors.length === 1 ? [cursors[0], time] : [time];
+  renderAnalyzer();
+});
 $('#clear').addEventListener('click', () => {
+  cursors = [];
   analyzer.clear();
   renderAnalyzer();
 });

@@ -54,7 +54,7 @@ The 16×2 screen is an HD44780 wired with four data lines, for the `LiquidCrysta
 
 ## Wave analyzer
 
-Place «Probe» parts and connect them: the analyzer appears below the board with one channel per probe, ordered from top to bottom and named after it. The span can be 4, 10 or 30 seconds, and «Clear» empties it. Pausing stops simulated time, so nothing new is drawn until «Run» or «Step».
+Place «Probe» parts and connect them: the analyzer appears below the board with one channel per probe, ordered from top to bottom and named after it. The span can be 4, 10 or 30 seconds, and «Clear» empties it. Click the waves to put the cursors A and B (they stick to a nearby edge); the readout above the chart gives the time between them and its frequency. Pausing stops simulated time, so nothing new is drawn until «Run» or «Step».
 
 ## Chips
 

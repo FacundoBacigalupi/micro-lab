@@ -285,5 +285,9 @@ body.resizing * { pointer-events: none; }
 #waves { display: block; width: 100%; }
 #waves text.channel { text-anchor: start; }
 #waves text.time { fill: var(--muted); font-size: 10px; }
+#waves { cursor: crosshair; }
+#waves .cursor { stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 4 3; }
+#waves text.cursor-name { fill: var(--accent); font-size: 11px; font-weight: 700; text-anchor: start; }
+#measure { margin-left: auto; margin-right: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 #waves .grid { stroke: var(--line); }
 #waves .wave-line { fill: none; stroke: var(--high); stroke-width: 2; }

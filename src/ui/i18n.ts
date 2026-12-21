@@ -184,6 +184,7 @@ const es = {
   'scText15': 'Esta ventana',
   shortcutsButton: 'Atajos',
   chipFromSelection: 'Hacer un circuito con la selección',
+  measureHint: 'Clic en las ondas para medir',
 };
 
 export type Key = keyof typeof es;
@@ -372,6 +373,7 @@ const en: Record<Key, string> = {
   'scText15': 'This window',
   shortcutsButton: 'Shortcuts',
   chipFromSelection: 'Make a circuit from the selection',
+  measureHint: 'Click the waves to measure',
 };
 
 export type Language = 'es' | 'en';
