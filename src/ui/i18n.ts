@@ -249,6 +249,9 @@ const es = {
   'ex-shift-4': 'Registro de desplazamiento',
   'ex-decoder-2': 'Decodificador 2 a 4',
   'ex-ram-4': 'Memoria de 4 bits',
+  selectSeveral: 'Seleccionar varias',
+  selectSeveralOn: 'Tocá las piezas para sumarlas o sacarlas de la selección.',
+  selectingSeveral: 'Seleccionando varias: {n}',
 };
 
 export type Key = keyof typeof es;
@@ -502,6 +505,9 @@ const en: Record<Key, string> = {
   'ex-shift-4': '4-bit shift register',
   'ex-decoder-2': '2-to-4 decoder',
   'ex-ram-4': '4-bit memory',
+  selectSeveral: 'Select several',
+  selectSeveralOn: 'Tap parts to add them to the selection or take them out.',
+  selectingSeveral: 'Selecting several: {n}',
 };
 
 export type Language = 'es' | 'en';

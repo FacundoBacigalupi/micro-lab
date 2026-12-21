@@ -26,7 +26,7 @@
 - [ ] Challenges: build each piece starting from NAND
 - [x] Touch: hold for the right-click menu, pinch to zoom, one finger on the background pans
 - [x] Touch: delete and select all are in the hold menu
-- [ ] Touch: select several parts without a keyboard
+- [x] Touch: «Select several» mode in the hold menu
 
 ## Project
 

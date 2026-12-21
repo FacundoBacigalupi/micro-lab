@@ -1073,7 +1073,7 @@ board.addEventListener('pointerdown', (event) => {
   if (partId && target.dataset.pin !== undefined) {
     if (!readOnly()) drag = { kind: 'wire', from: { part: partId, side: target.dataset.side as PinEnd['side'], pin: Number(target.dataset.pin) }, end: at };
   } else if (partId) {
-    if (event.shiftKey) {
+    if (event.shiftKey || multi) {
       if (!selected.delete(partId)) selected.add(partId);
     } else if (!selected.has(partId)) selected = new Set([partId]);
     const origins = new Map(shownCircuit().parts.filter((p) => selected.has(p.id)).map((p) => [p.id, { x: p.x, y: p.y }]));
@@ -1096,6 +1096,14 @@ board.addEventListener('pointerdown', (event) => {
 // ---------------------------------------------------------------- touch
 
 let pressTimer = 0;
+/** «Select several»: a touch adds the part to the selection or takes it out, as Shift does with a mouse. */
+let multi = false;
+
+function toggleMulti(): void {
+  multi = !multi;
+  if (multi) notify(t('selectSeveralOn'));
+  renderStatus();
+}
 
 /** A finger held still opens the menu a right click would. */
 function longPress(x: number, y: number, hit?: string): void {
@@ -1104,7 +1112,7 @@ function longPress(x: number, y: number, hit?: string): void {
     const still = drag && (drag.kind === 'pan' || drag.kind === 'move' ? !drag.moved : drag.kind === 'box');
     if (!still) return;
     release(new PointerEvent('pointercancel'));
-    if (hit && !selected.has(hit)) selected = new Set([hit]);
+    if (hit && !selected.has(hit)) selected = multi ? new Set([...selected, hit]) : new Set([hit]);
     render();
     boardMenu(x, y, hit);
   }, 550);
@@ -1188,6 +1196,9 @@ function release(event: PointerEvent): void {
   drag = null;
   if (done?.kind === 'pan' && done.button === 2 && !done.moved && event.type === 'pointerup') {
     boardMenu(event.clientX, event.clientY, done.hit);
+  } else if (done?.kind === 'pan' && !done.moved && !done.hit && event.pointerType === 'touch' && event.type === 'pointerup' && !multi) {
+    // A tap on the bare board drops the selection, since a finger cannot draw a box.
+    selected.clear();
   } else if (done?.kind === 'wire') {
     const to = pinAt(event.clientX, event.clientY);
     if (to) connect(done.from, to);
@@ -1425,6 +1436,7 @@ function boardMenu(x: number, y: number, hit?: string): void {
     items.push(
       'separator',
       { label: t('chipFromSelection'), disabled: locked, run: chipFromSelection },
+      { label: t('selectSeveral'), checked: multi, run: toggleMulti },
       { label: t('duplicate'), hint: 'Ctrl+D', disabled: locked, run: duplicateSelected },
       { label: t('copy'), hint: 'Ctrl+C', run: copySelected },
       { label: t('cut'), hint: 'Ctrl+X', disabled: locked, run: cutSelected },
@@ -1442,6 +1454,7 @@ function boardMenu(x: number, y: number, hit?: string): void {
       { label: t('pasteHere'), hint: 'Ctrl+V', disabled: locked || !clipboard, run: () => paste(at) },
       'separator',
       { label: t('selectAll'), hint: 'Ctrl+A', run: () => { selected = new Set(shownCircuit().parts.map((p) => p.id)); render(); } },
+      { label: t('selectSeveral'), checked: multi, run: toggleMulti },
       { label: t('fit'), run: () => { fit(); render(); } },
       'separator',
       { label: t('undo'), hint: 'Ctrl+Z', disabled: locked || !history.length, run: undo },
@@ -2003,6 +2016,7 @@ window.addEventListener('keydown', (event) => {
     render();
   } else if (key === 'escape') {
     selected.clear();
+    multi = false;
     render();
   } else return;
   event.preventDefault();
@@ -2056,7 +2070,7 @@ function renderStatus(): void {
   $('#status-run').classList.toggle('paused', !running);
   setText('#status-time', `${(sim.time / 1000).toFixed(1)} s · ${frequency()} Hz`);
   setText('#status-prop', t('propagation') + ': ' + (gateDelay ? t('delayed', { ms: gateDelay }) : t('instant')));
-  setText('#status-sel', selected.size ? t('statusSelected', { n: selected.size }) : '');
+  setText('#status-sel', multi ? t('selectingSeveral', { n: selected.size }) : selected.size ? t('statusSelected', { n: selected.size }) : '');
   setText('#status-zoom', `${Math.round(view.zoom * 100)} %`);
 }
 

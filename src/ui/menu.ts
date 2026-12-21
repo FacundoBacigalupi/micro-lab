@@ -1,7 +1,7 @@
 /** A small context menu with submenus, closed by clicking elsewhere or pressing Escape. */
 export type MenuItem =
   | 'separator'
-  | { label: string; run?: () => void; hint?: string; disabled?: boolean; items?: MenuItem[] };
+  | { label: string; run?: () => void; hint?: string; disabled?: boolean; checked?: boolean; items?: MenuItem[] };
 
 let open: HTMLElement | null = null;
 let whenClosed: (() => void) | undefined;
@@ -25,7 +25,7 @@ function build(items: MenuItem[]): HTMLElement {
     const row = document.createElement('div');
     row.className = 'menu-item' + (item.disabled ? ' disabled' : '');
     const label = document.createElement('span');
-    label.textContent = item.label;
+    label.textContent = (item.checked ? '✓ ' : '') + item.label;
     row.append(label);
     if (item.hint || item.items) {
       const hint = document.createElement('small');

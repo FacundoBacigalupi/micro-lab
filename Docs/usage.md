@@ -44,6 +44,7 @@ Drag parts from the left panel (or click them) and pull a wire from one pin to a
 | Move the view | Right drag, Space+drag, or middle drag on the background; on a touch screen, one finger on the background |
 | Zoom | Mouse wheel, or pinch with two fingers; «View → Fit» fits the circuit |
 | Context menu | Right click, or hold a finger still on a part, a wire or the background |
+| Select several | Shift+click or drag a box; on a touch screen, «Select several» in the hold menu, then tap each part (Esc or the same entry ends it). A tap on the bare board drops the selection |
 
 The simulation can be paused, stepped (the ⏭ button, to the next clock edge) and set from 0.5 to 16 Hz; the same are in the «Simulation» menu.
 
