@@ -211,10 +211,10 @@ export function drawPart(part: Part, level: (side: 'i' | 'o', index: number) => 
   } else if (part.type === 'eeprom') {
     svg += `<rect class="body" width="${w}" height="${h}" rx="6"/>`;
     pins.inputs.forEach((name, i) => (svg += `<text class="pin-name" x="9" y="${44 + i * GRID}">${name}</text>`));
-    svg += `<text class="value" x="110" y="52">25LC256</text>`;
+    svg += `<text class="pin-name" x="${w - 9}" y="44" text-anchor="end">SO</text><text class="value" x="100" y="${h - 8}">25LC256</text>`;
     // The first 8 bytes, two rows of four.
     (extra.bytes ?? []).forEach((byte, i) => {
-      svg += `<text class="${byte === 0xff ? 'unlit' : 'lit-text'}" x="${60 + (i % 4) * 36}" y="${84 + Math.floor(i / 4) * 22}">${byte.toString(16).padStart(2, '0').toUpperCase()}</text>`;
+      svg += `<text class="${byte === 0xff ? 'unlit' : 'lit-text'}" x="${60 + (i % 4) * 36}" y="${68 + Math.floor(i / 4) * 22}">${byte.toString(16).padStart(2, '0').toUpperCase()}</text>`;
     });
   } else if (part.type === 'buzzer') {
     const hertz = extra.pitch ?? 0;

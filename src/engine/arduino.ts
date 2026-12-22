@@ -21,7 +21,7 @@ import {
 } from 'avr8js';
 import { I2cBus, type I2cDevice } from './i2c';
 import type { Mcu, McuModel } from './mcu';
-import { SpiBus, type SpiDevice } from './spi';
+import { SpiBus, waveform, type SpiDevice } from './spi';
 import { PROGRAMS } from './programs';
 
 const CYCLES_PER_MS = 16_000;
@@ -113,7 +113,21 @@ export class Arduino implements Mcu {
       readByte: () => twi.completeRead(0xff),
     };
     const spi = new AVRSPI(this.cpu, spiConfig, CYCLES_PER_MS * 1000);
-    spi.onByte = (value) => spi.completeTransfer(this.spi.transfer(value));
+    // The byte takes as long as the clock of the bus says; the lines of the bus move meanwhile, so the circuit can see them.
+    spi.onByte = (value) => {
+      const back = this.spi.transfer(value);
+      const total = spi.transferCycles;
+      for (const edge of waveform(value, back, 8, spi.spiMode, spi.dataOrder === 'lsbFirst')) {
+        this.cpu.addClockEvent(() => {
+          this.lines = { sck: edge.sck, mosi: edge.mosi, miso: edge.miso, busy: true };
+          this.onChange(this.time);
+        }, Math.max(1, Math.round(edge.at * total)));
+      }
+      this.cpu.addClockEvent(() => {
+        this.lines.busy = false;
+        spi.completeTransfer(back);
+      }, total);
+    };
     this.usart = new AVRUSART(this.cpu, usart0Config, CYCLES_PER_MS * 1000);
     this.usart.onByteTransmit = (byte) => {
       this.serial = (this.serial + String.fromCharCode(byte)).slice(-4000);
@@ -144,6 +158,21 @@ export class Arduino implements Mcu {
 
   private readonly i2c = new I2cBus();
   private readonly spi = new SpiBus();
+  /** The lines of the SPI bus as the last transfer left them; the clock goes back to its idle level when none is on. */
+  private lines = { sck: 0, mosi: 0, miso: 0, busy: false };
+
+  spiMiso(): number {
+    return this.lines.miso;
+  }
+
+  /** What the SPI controller puts on D11 (MOSI) and D13 (SCK) while it is on, instead of the port. */
+  private spiLevel(pin: number): number | undefined {
+    const control = this.cpu.data[spiConfig.SPCR];
+    if (!(control & 0x40) || !(control & 0x10)) return undefined;
+    if (pin === 11) return this.lines.mosi;
+    if (pin === 13) return this.lines.busy ? this.lines.sck : (control >> 3) & 1;
+    return undefined;
+  }
 
   attachSpi(_bus: number, devices: SpiDevice[]): void {
     this.spi.set(devices);
@@ -177,6 +206,8 @@ export class Arduino implements Mcu {
   drive(pin: number, external: number | null): number {
     const [port, bit] = this.port(pin);
     const state = port.pinState(bit);
+    const spi = this.spiLevel(pin);
+    if (spi !== undefined && state !== PinState.Input && state !== PinState.InputPullUp) return spi;
     // With nothing wired, the internal pull-up holds the pin high.
     const input = external ?? (state === PinState.InputPullUp ? 1 : 0);
     port.setPin(bit, input === 1);

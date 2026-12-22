@@ -23,3 +23,37 @@ export class SpiBus {
     return device ? device.transfer(byte) : 0xff;
   }
 }
+
+/** A change on the lines of an SPI bus, `at` being the moment inside the transfer, from 0 to 1. */
+export interface SpiEdge {
+  at: number;
+  sck: number;
+  mosi: number;
+  miso: number;
+}
+
+/**
+ * The lines of one transfer, as a logic analyzer would see them: the data lines change and the clock pulses once
+ * per bit, with the idle level and the phase that the SPI mode says (0 to 3: bit 1 of the mode is the idle level of
+ * the clock, bit 0 whether data is sampled on the second edge). The clock is idle again before the end.
+ */
+export function waveform(out: number, back: number, bits: number, mode: number, lsbFirst: boolean): SpiEdge[] {
+  const idle = (mode >> 1) & 1;
+  const late = (mode & 1) === 1;
+  const bit = (value: number, i: number) => (value >> (lsbFirst ? i : bits - 1 - i)) & 1;
+  const active = idle ^ 1;
+  const edges: SpiEdge[] = [];
+  for (let i = 0; i < bits; i++) {
+    const start = i / bits;
+    const mosi = bit(out, i);
+    const miso = bit(back, i);
+    if (late) {
+      // Modes 1 and 3: the data changes with the first edge and is sampled on the second.
+      edges.push({ at: start, sck: active, mosi, miso }, { at: (i + 0.5) / bits, sck: idle, mosi, miso });
+    } else {
+      // Modes 0 and 2: the data is there before the first edge, which samples it.
+      edges.push({ at: start, sck: idle, mosi, miso }, { at: (i + 0.5) / bits, sck: active, mosi, miso }, { at: (i + 0.9) / bits, sck: idle, mosi, miso });
+    }
+  }
+  return edges;
+}

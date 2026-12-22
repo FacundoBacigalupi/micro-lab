@@ -12,7 +12,8 @@
 - [x] Buzzer, with sound, and a melody example
 - [x] OLED screen (SSD1306, 128×64) on the I²C bus of the Uno and of the Pico
 - [x] SPI on the Uno (hardware `SPI.h`) and an EEPROM 25LC256 on it
-- [ ] Draw the SPI and I²C signals (SCK, MOSI, CS, SDA, SCL) so that the analyzer can see them; today only whole bytes are delivered
+- [x] SPI lines drawn for the analyzer (SCK, MOSI and the answer on SO), at the speed of the bus
+- [ ] The same for I²C: SDA and SCL as signals, with start, stop and acknowledge
 - [ ] More I²C and SPI devices (a sensor, an SPI screen), I²C reading from a device, and I²C on the ATtiny85 (it has USI, not TWI)
 - [ ] OLED: the scroll commands, the contrast and a screen of other sizes
 

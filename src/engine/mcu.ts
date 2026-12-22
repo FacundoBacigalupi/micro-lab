@@ -32,6 +32,8 @@ export interface Mcu {
   attachI2c?(bus: number, devices: I2cDevice[]): void;
   /** Puts these devices on SPI bus number `bus` of the chip (see `McuModel.spi`), in place of the ones before. */
   attachSpi?(bus: number, devices: SpiDevice[]): void;
+  /** The level the selected device puts on MISO of SPI bus `bus`, as of the bit being shifted. */
+  spiMiso?(bus: number): number;
 }
 
 export interface McuModel {

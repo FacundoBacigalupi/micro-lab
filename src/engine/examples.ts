@@ -322,7 +322,8 @@ const echo = board(
 );
 
 /** An example whose Arduino runs one of the sketches in `sketches/`. */
-function sketch(name: keyof typeof sketches, def: ChipDef): ChipDef {
+function sketch(name: keyof typeof sketches, def: ChipDef, wires: Circuit['wires'] = []): ChipDef {
+  def.circuit.wires.push(...wires);
   const part = def.circuit.parts.find((p) => p.type === 'arduino' || p.type === 'attiny85' || p.type === 'pico')!;
   const built = sketches[name] as { source: string; hex?: string; bin?: string };
   const code = built.bin ? wordsOf(Uint8Array.from(atob(built.bin), (c) => c.charCodeAt(0))) : parseHex(built.hex!);
@@ -420,7 +421,13 @@ const memoryEeprom = sketch(
     ['u', 'arduino'],
     // CS on D10, SCK on D13 and SI (MOSI) on D11: outputs 2, 5 and 3 of the board.
     ['m', 'eeprom', ['u', 2], ['u', 5], ['u', 3]],
+    // What the analyzer can look at: the clock, the data going out and the answer coming back.
+    ['sck', 'probe', ['u', 5]],
+    ['mosi', 'probe', ['u', 3]],
+    ['miso', 'probe', ['m', 0]],
   ]),
+  // The answer of the memory comes back to D12, the tenth input of the board.
+  [{ id: 'so', from: { part: 'm', pin: 0 }, to: { part: 'u', pin: 10 } }],
 );
 
 const picoEeprom = sketch(
@@ -429,7 +436,12 @@ const picoEeprom = sketch(
     ['u', 'pico'],
     // CS on GP17, SCK on GP18 and SI (MOSI) on GP19.
     ['m', 'eeprom', ['u', 17], ['u', 18], ['u', 19]],
+    ['sck', 'probe', ['u', 18]],
+    ['mosi', 'probe', ['u', 19]],
+    ['miso', 'probe', ['m', 0]],
   ]),
+  // The answer of the memory comes back to GP16.
+  [{ id: 'so', from: { part: 'm', pin: 0 }, to: { part: 'u', pin: 16 } }],
 );
 
 const picoOled = sketch(

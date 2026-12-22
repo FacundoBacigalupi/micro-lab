@@ -10,6 +10,7 @@ import { EXAMPLES } from '../src/engine/examples';
 import { NOTES, noteText } from '../src/engine/notes';
 import { pinsOf } from '../src/engine/parts';
 import { Eeprom25 } from '../src/engine/eeprom';
+import { waveform } from '../src/engine/spi';
 import { Oled } from '../src/engine/oled';
 import { parseHex } from '../src/engine/programs';
 import { Simulator } from '../src/engine/simulator';
@@ -1155,5 +1156,46 @@ describe('SPI EEPROM 25LC256', () => {
     sim.advance(3000);
     expect(new TextDecoder().decode(sim.eeprom('m')!.slice(0, 9))).toBe('MICRO LAB');
     expect(sim.serial('u')).toContain('read back: MICRO LAB');
+  }, 60000);
+  it('draws the lines of a transfer: one clock pulse per bit, the data before each one', () => {
+    const edges = waveform(0b10100000, 0b01, 8, 0, false);
+    const rises = edges.filter((e, i) => e.sck === 1 && (i === 0 || edges[i - 1].sck === 0));
+    expect(rises).toHaveLength(8);
+    // On each rise the data line carries the bits of the byte, the most significant first.
+    expect(rises.map((e) => e.mosi)).toEqual([1, 0, 1, 0, 0, 0, 0, 0]);
+    expect(rises.map((e) => e.miso)).toEqual([0, 0, 0, 0, 0, 0, 0, 1]);
+    expect(edges.at(-1)!.sck).toBe(0);
+    // Mode 2 idles high and the clock pulses low.
+    expect(waveform(0, 0, 8, 2, false)[0].sck).toBe(1);
+  });
+  it('shows the clock, the data and the answer on the wires of the Uno example', () => {
+    const example = EXAMPLES.find((e) => e.id === 'ex-eeprom')!;
+    const sim = new Simulator(example.circuit, () => undefined);
+    let pulses = 0;
+    let before = 0;
+    let answers = 0;
+    sim.advance(300, () => {
+      const sck = sim.pin('sck', 'i', 0);
+      if (sck && !before) pulses++;
+      before = sck;
+      if (sim.pin('miso', 'i', 0)) answers++;
+    });
+    // 1 + 3 + 10 bytes to write, 1 + 3 + 10 to read: more than a hundred clock pulses, and ones coming back from the memory.
+    expect(pulses).toBeGreaterThan(100);
+    expect(answers).toBeGreaterThan(0);
+    expect(sim.serial('u')).toContain('read back: MICRO LAB');
+  }, 60000);
+  it('shows the clock on the wires of the Pico example', () => {
+    const example = EXAMPLES.find((e) => e.id === 'ex-pico-eeprom')!;
+    const sim = new Simulator(example.circuit, () => undefined);
+    let pulses = 0;
+    let before = 0;
+    sim.advance(1500, () => {
+      const sck = sim.pin('sck', 'i', 0);
+      if (sck && !before) pulses++;
+      before = sck;
+    });
+    expect(pulses).toBeGreaterThan(100);
+    expect(new TextDecoder().decode(sim.eeprom('m')!.slice(0, 9))).toBe('MICRO LAB');
   }, 60000);
 });

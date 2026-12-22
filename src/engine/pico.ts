@@ -2,13 +2,14 @@ import { GPIOPinState, RP2040, USBCDC } from 'rp2040js';
 import { bootromB1 } from './bootrom';
 import { I2cBus, type I2cDevice } from './i2c';
 import type { Mcu, McuModel } from './mcu';
-import { SpiBus, type SpiDevice } from './spi';
+import { SpiBus, waveform, type SpiDevice } from './spi';
 
 /** The clock the chip creates for itself: a counter of simulated nanoseconds with alarms. */
 interface SimClock {
   readonly nanos: number;
   readonly nanosToNextAlarm: number;
   tick(deltaNanos: number): void;
+  createAlarm(callback: () => void): { schedule(deltaNanos: number): void };
 }
 
 /** The system clock of the chip: every instruction takes some number of cycles at 125 MHz. */
@@ -58,10 +59,26 @@ export class Pico implements Mcu {
     this.chip.spi.forEach((controller, index) => {
       const bus = this.spiBuses[index];
       controller.onTransmit = (value) => {
-        const bytes = controller.dataBits > 8 ? 2 : 1;
+        const bits = controller.dataBits;
+        const bytes = bits > 8 ? 2 : 1;
         let back = 0;
         for (let i = bytes - 1; i >= 0; i--) back = (back << 8) | bus.transfer((value >> (8 * i)) & 0xff);
-        controller.completeTransmit(back);
+        // The word takes as long as the clock of the bus says; the lines move meanwhile, so the circuit can see them.
+        const total = (bits / Math.max(1, controller.clockFrequency)) * 1e9;
+        for (const edge of waveform(value, back, bits, controller.spiMode, false)) {
+          this.clock
+            .createAlarm(() => {
+              this.lines[index] = { sck: edge.sck, mosi: edge.mosi, miso: edge.miso, busy: true };
+              this.onChange(this.time);
+            })
+            .schedule(Math.max(1, edge.at * total));
+        }
+        this.clock
+          .createAlarm(() => {
+            this.lines[index].busy = false;
+            controller.completeTransmit(back);
+          })
+          .schedule(Math.max(2, total));
       };
     });
     // Both I²C controllers hand what the program says to the devices on their bus.
@@ -80,6 +97,12 @@ export class Pico implements Mcu {
 
   private readonly buses = [new I2cBus(), new I2cBus()];
   private readonly spiBuses = [new SpiBus(), new SpiBus()];
+  /** The lines of each SPI bus as the last transfer left them. */
+  private readonly lines = [0, 1].map(() => ({ sck: 0, mosi: 0, miso: 0, busy: false }));
+
+  spiMiso(bus: number): number {
+    return this.lines[bus]?.miso ?? 0;
+  }
 
   attachSpi(bus: number, devices: SpiDevice[]): void {
     this.spiBuses[bus]?.set(devices);
@@ -126,6 +149,13 @@ export class Pico implements Mcu {
   drive(pin: number, external: number | null): number {
     const gpio = this.chip.gpio[pin];
     const state = gpio.value;
+    // A pin the SPI controller owns (function 1) follows the lines of the bus.
+    const bus = PICO.spi!.findIndex((s) => s.sck.pin === pin || s.mosi.pin === pin);
+    if (bus >= 0 && gpio.functionSelect === 1 && this.chip.spi[bus].enabled) {
+      const line = this.lines[bus];
+      if (PICO.spi![bus].mosi.pin === pin) return line.mosi;
+      return line.busy ? line.sck : (this.chip.spi[bus].spiMode >> 1) & 1;
+    }
     // With nothing wired, a pull-up holds the pin high.
     const input = external ?? (state === GPIOPinState.InputPullUp ? 1 : 0);
     gpio.setInputValue(input === 1);

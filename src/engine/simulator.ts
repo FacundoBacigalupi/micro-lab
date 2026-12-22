@@ -73,7 +73,7 @@ export class Simulator {
   private gates: Gate[] = [];
   private sources: Source[] = [];
   private boards: Board[] = [];
-  private devices = new Map<string, { inputs: number[]; device: Device }>();
+  private devices = new Map<string, { inputs: number[]; device: Device; /** Signal of the output pin of a device that has one. */ output?: number; /** The board and SPI bus it answers on. */ spi?: { board: Board; bus: number } }>();
   private pendingBoards: { path: string; part: Part }[] = [];
   private onEvent?: () => void;
   private pendingDevices: { path: string; type: keyof typeof DEVICES; pins: number }[] = [];
@@ -139,7 +139,7 @@ export class Simulator {
     for (const { path, type, pins } of this.pendingDevices) {
       // Like memories, a device keeps what it shows while the circuit is edited.
       const device = previous?.devices.get(path)?.device ?? new DEVICES[type]();
-      this.devices.set(path, { inputs: Array.from({ length: pins }, (_, i) => this.pins.get(`${path}:i${i}`) ?? 0), device });
+      this.devices.set(path, { inputs: Array.from({ length: pins }, (_, i) => this.pins.get(`${path}:i${i}`) ?? 0), device, output: this.pins.get(`${path}:o0`) });
     }
     this.attachBuses();
     for (const source of this.sources) {
@@ -164,6 +164,7 @@ export class Simulator {
   private attachBuses(): void {
     const screens = [...this.devices.values()].filter((entry) => entry.device instanceof Oled);
     const memories = [...this.devices.values()].filter((entry) => entry.device instanceof Eeprom25);
+    for (const entry of memories) entry.spi = undefined;
     for (const board of this.boards) {
       board.model.i2c?.forEach((bus, index) => {
         const signal = ({ pin, analog }: PinSpec): number | undefined => (analog ? board.analogOut[board.model.analog.indexOf(pin)] : board.outputs[board.model.outputs.indexOf(pin)]);
@@ -174,7 +175,9 @@ export class Simulator {
       });
       board.model.spi?.forEach(({ sck, mosi }, index) => {
         const signal = ({ pin, analog }: PinSpec): number | undefined => (analog ? board.analogOut[board.model.analog.indexOf(pin)] : board.outputs[board.model.outputs.indexOf(pin)]);
-        const wired = memories.filter(({ inputs }) => inputs[1] === signal(sck) && inputs[2] === signal(mosi)).map(({ device }) => device as Eeprom25);
+        const here = memories.filter(({ inputs }) => inputs[1] === signal(sck) && inputs[2] === signal(mosi));
+        for (const entry of here) entry.spi = { board, bus: index };
+        const wired = here.map(({ device }) => device as Eeprom25);
         board.arduino.attachSpi?.(index, wired);
       });
     }
@@ -211,6 +214,7 @@ export class Simulator {
         this.build(chip.circuit, resolve, `${path}/`, pending, new Set(stack).add(id));
       } else if (part.type === 'matrix' || part.type === 'servo' || part.type === 'lcd' || part.type === 'buzzer' || part.type === 'oled' || part.type === 'eeprom') {
         this.pendingDevices.push({ path, type: part.type, pins: pins.inputs.length });
+        if (pins.outputs.length) this.signal(`${path}:o0`);
       } else if (modelOf(part.type)) {
         this.pendingBoards.push({ path, part });
         pins.outputs.forEach((_, i) => this.signal(`${path}:o${i}`));
@@ -423,6 +427,15 @@ export class Simulator {
           }
         });
         board.analog.forEach((signal, index) => board.arduino.setAnalog(board.model.analog[index], this.levels.get(signal) ?? this.values[signal] * 1023));
+      }
+      // What a memory on SPI answers goes out on its SO pin, bit by bit as the bus shifts it.
+      for (const { device, output, spi } of this.devices.values()) {
+        if (output === undefined || !spi || !(device instanceof Eeprom25)) continue;
+        const level = device.selected() ? (spi.board.arduino.spiMiso?.(spi.bus) ?? 0) : 0;
+        if (this.values[output] !== level) {
+          this.set(output, level);
+          changed = true;
+        }
       }
       if (!changed) {
         this.stepDevices();
