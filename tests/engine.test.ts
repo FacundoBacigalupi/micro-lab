@@ -1170,6 +1170,13 @@ describe('I²C temperature sensor', () => {
     expect(bus.connect(0x3c, false)).toBe(false);
     expect(bus.read()).toBe(0xff);
   });
+  it('is read by the Pico too', { timeout: 120_000 }, () => {
+    const example = EXAMPLES.find((e) => e.id === 'ex-pico-thermo')!;
+    const sim = new Simulator(example.circuit, () => undefined);
+    sim.setLevel('P1', 512);
+    sim.advance(3000);
+    expect(sim.serial('u')).toContain('Temperature: 25.');
+  });
   it('is read by the Arduino, which prints the temperature and lights D13 when it is hot', { timeout: 120_000 }, () => {
     const example = EXAMPLES.find((e) => e.id === 'ex-thermo')!;
     const sim = new Simulator(example.circuit, () => undefined);

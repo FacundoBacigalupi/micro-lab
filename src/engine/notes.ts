@@ -192,6 +192,10 @@ export const NOTES: Record<string, Text[]> = {
     { es: 'Una Raspberry Pi Pico que sube y baja el brillo de un LED en GP16 con analogWrite.', en: 'A Raspberry Pi Pico that raises and lowers the brightness of an LED on GP16 with analogWrite.' },
     { es: 'Es PWM: el pin se prende y apaga muy rápido y el LED muestra el promedio. La Pico tiene un bloque de hardware que lo hace solo.', en: 'It is PWM: the pin switches on and off very fast and the LED shows the average. The Pico has a hardware block that does it by itself.' },
   ],
+  'ex-pico-thermo': [
+    { es: 'El mismo sensor de temperatura LM75 en una Raspberry Pi Pico: SDA en GP4 y SCL en GP5. La perilla en T es el calor.', en: 'The same LM75 temperature sensor on a Raspberry Pi Pico: SDA on GP4 and SCL on GP5. The knob on T is the heat.' },
+    { es: 'El programa pregunta el registro 0 y lee dos bytes; escribe la temperatura por USB serie (abrí el monitor) y prende el LED de la placa desde los 30 grados.', en: 'The sketch asks for register 0 and reads two bytes; it writes the temperature on USB serial (open the monitor) and turns on the board light from 30 degrees up.' },
+  ],
   'ex-pico-oled': [
     { es: 'La misma pantalla OLED en una Raspberry Pi Pico: SDA en GP4 y SCL en GP5, que es lo que usa Wire por defecto en la Pico.', en: 'The same OLED screen on a Raspberry Pi Pico: SDA on GP4 and SCL on GP5, which is what Wire uses by default on the Pico.' },
     { es: 'El programa es el mismo que el del Arduino: cambia el chip, no el código que habla con la pantalla.', en: 'The sketch is the same as the Arduino one: the chip changes, not the code that talks to the screen.' },

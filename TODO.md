@@ -14,8 +14,8 @@
 - [x] SPI on the Uno (hardware `SPI.h`) and an EEPROM 25LC256 on it
 - [x] SPI lines drawn for the analyzer (SCK, MOSI and the answer on SO), at the speed of the bus
 - [x] The same for I²C: SDA and SCL as signals, with start, stop and acknowledge (on the Uno and the Pico, 100 kHz)
-- [x] I²C reading from a device, with a temperature sensor (LM75) and an example
-- [ ] More I²C and SPI devices (an SPI screen, a clock chip), the sensor on the Pico, and I²C on the ATtiny85 (it has USI, not TWI)
+- [x] I²C reading from a device, with a temperature sensor (LM75) and an example, on the Uno and on the Pico
+- [ ] More I²C and SPI devices (an SPI screen, a clock chip), and I²C on the ATtiny85 (it has USI, not TWI)
 - [ ] OLED: the scroll commands, the contrast and a screen of other sizes
 
 ## Gates

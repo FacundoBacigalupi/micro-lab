@@ -289,6 +289,12 @@ export const CALLOUTS: Record<string, Callout[]> = {
     c('GP16', 'Cuanto más tiempo pasa prendido el pin, más brilla el LED.', 'The longer the pin spends on, the brighter the LED.', 'top'),
     c('pin16', 'La sonda muestra los pulsos: se ensanchan al subir el brillo.', 'The probe shows the pulses: they get wider as the brightness goes up.', 'bottom'),
   ],
+  'ex-pico-thermo': [
+    c('P1', 'La perilla hace de calor: de 0 a 50 grados.', 'The knob stands for heat: from 0 to 50 degrees.', 'top'),
+    c('t', 'Sensor LM75: contesta por I²C (dirección 0x48) con la temperatura.', 'LM75 sensor: it answers over I²C (address 0x48) with the temperature.', 'top'),
+    c('u:GP4', 'GP4 es SDA: datos de I²C, la pregunta y la respuesta.', 'GP4 is SDA: I²C data, the question and the answer.', 'right'),
+    c('u:GP5', 'GP5 es SCL: el reloj de I²C.', 'GP5 is SCL: the I²C clock.', 'right'),
+  ],
   'ex-pico-oled': [
     c('u:GP4', 'GP4 es SDA: el cable de datos de I²C.', 'GP4 is SDA: the I²C data wire.', 'right'),
     c('u:GP5', 'GP5 es SCL: el reloj de I²C.', 'GP5 is SCL: the I²C clock.', 'right'),

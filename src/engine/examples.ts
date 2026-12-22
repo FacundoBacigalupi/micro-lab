@@ -529,6 +529,18 @@ const picoFade = sketch(
   ]),
 );
 
+const picoThermo = sketch(
+  'pico-thermo',
+  chip('ex-pico-thermo', 'Raspberry Pi Pico: sensor de temperatura', [
+    ['P1', 'pot'],
+    ['u', 'pico'],
+    // SDA on GP4 and SCL on GP5; the knob goes to the pin T of the sensor.
+    ['t', 'thermo', ['u', 4], ['u', 5], ['P1', 0]],
+    ['sda', 'probe', ['u', 4]],
+    ['scl', 'probe', ['u', 5]],
+  ]),
+);
+
 const picoOled = sketch(
   'pico-oled',
   chip('ex-pico-oled', 'Raspberry Pi Pico: pantalla OLED', [
@@ -721,6 +733,7 @@ export const EXAMPLES: ChipDef[] = [
   picoEeprom,
   picoFade,
   picoOled,
+  picoThermo,
 ];
 
 applyNotes(EXAMPLES);
