@@ -679,6 +679,36 @@ describe('ATtiny85', () => {
     expect(lights(1050)).toEqual([0, 1]);
   });
 
+  it('reads a knob on A1 and sets the brightness of PB0 with PWM', () => {
+    const example = EXAMPLES.find((c) => c.id === 'ex-tiny-knob')!;
+    const sim = new Simulator(example.circuit, resolve);
+    // The duty of PB0 over a stretch of 40 ms: the fraction of the time it is high.
+    const brightness = () => {
+      let high = 0;
+      let total = 0;
+      sim.advance(40, () => {});
+      for (let i = 0; i < 400; i++) {
+        sim.advance(0.1);
+        high += sim.pin('PB0', 'i', 0);
+        total++;
+      }
+      return high / total;
+    };
+    sim.setLevel('P1', 0);
+    sim.advance(50);
+    expect(brightness()).toBeLessThan(0.1);
+    expect(sim.pin('PB1', 'i', 0)).toBe(0);
+    sim.setLevel('P1', 1023);
+    sim.advance(50);
+    expect(brightness()).toBeGreaterThan(0.9);
+    expect(sim.pin('PB1', 'i', 0)).toBe(1);
+    sim.setLevel('P1', 256);
+    sim.advance(50);
+    expect(brightness()).toBeGreaterThan(0.15);
+    expect(brightness()).toBeLessThan(0.4);
+    expect(sim.pin('PB1', 'i', 0)).toBe(0);
+  }, 60000);
+
   it('sets the overflow flag of timer 0 after 256 cycles at full speed', () => {
     // sbi DDRB,0 ; TCCR0B = 1 ; loop: in r17,TIFR ; sbrs r17,1 ; rjmp loop ; clear the flag ; toggle PB0 ; rjmp loop
     const code = [0x9ab8, 0xe001, 0xbf03, 0xb718, 0xff11, 0xcffd, 0xe012, 0xbf18, 0x9ab0, 0xcff9];

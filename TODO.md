@@ -75,7 +75,7 @@
 - [x] Examples for what had none: the seven-segment display and the constants, a ring of gates with delay (an oscillator), PWM on the Pico
 - [x] OLED example with single dots (a buffer and `setPixel`, a bouncing dot)
 - [x] Examples for I²C on the analyzer (probes on SDA and SCL in both OLED examples)
-- [ ] An example for the ATtiny85 analog inputs
+- [x] ATtiny85 example with a knob on an analog input (analogRead, PWM on PB0)
 
 - [x] Challenges: from NAND only, and to match a truth table (12 so far)
 - [x] A limit on gates in some challenges (XOR 4, half adder 5, full adder 9)

@@ -106,6 +106,11 @@ export const NOTES: Record<string, Text[]> = {
     { es: 'Un ATtiny85 con un programa en C++ (abrí la pestaña de código): PB0 cambia cada 500 ms y PB1 cada 300 ms.', en: 'An ATtiny85 with a C++ sketch (open the code tab): PB0 changes every 500 ms and PB1 every 300 ms.' },
     { es: 'Usa millis(), que cuenta el tiempo con el timer 0 del chip. Las ondas muestran que no están sincronizadas.', en: 'It uses millis(), which counts time with the chip\'s timer 0. The waves show they are not in step.' },
   ],
+  'ex-tiny-knob': [
+    { es: 'Un ATtiny85 con una perilla (potenciómetro) en A1, que es el pin PB2. analogRead la convierte en un número de 0 a 1023.', en: 'An ATtiny85 with a knob (potentiometer) on A1, which is the pin PB2. analogRead turns it into a number from 0 to 1023.' },
+    { es: 'El programa divide ese número por 4 (para que entre en 0 a 255) y lo manda con analogWrite a PB0: es PWM, pulsos rápidos cuyo ancho da el brillo.', en: 'The sketch divides that number by 4 (to fit 0 to 255) and sends it with analogWrite to PB0: it is PWM, fast pulses whose width sets the brightness.' },
+    { es: 'PB1 se prende solo cuando la perilla pasa de la mitad. Girá la perilla y mirá las sondas.', en: 'PB1 turns on only when the knob goes past the middle. Turn the knob and watch the probes.' },
+  ],
   'ex-pico-blink': [
     { es: 'Una Raspberry Pi Pico (chip RP2040) con un programa en C++ que parpadea GP25, el LED de la placa.', en: 'A Raspberry Pi Pico (RP2040 chip) with a C++ sketch that blinks GP25, the on-board LED.' },
     { es: 'También escribe «on» y «off» por Serial: abrí el monitor serie para leerlos.', en: 'It also writes "on" and "off" to Serial: open the serial monitor to read them.' },

@@ -175,6 +175,12 @@ export const CALLOUTS: Record<string, Callout[]> = {
     c('u:PB0', 'PB0 cambia cada 500 ms y PB1 cada 300 ms: usa millis() para medir el tiempo sin frenar.', 'PB0 changes every 500 ms and PB1 every 300 ms: it uses millis() to measure time without stopping.', 'right'),
     c('p0', 'Las ondas no están sincronizadas: se ve que los periodos son distintos.', 'The waves are not in step: you can see the periods are different.', 'bottom'),
   ],
+  'ex-tiny-knob': [
+    c('P1', 'Perilla (potenciómetro): da un valor de 0 a 1023. Girala con el mouse o la rueda.', 'Knob (potentiometer): gives a value from 0 to 1023. Turn it with the mouse or the wheel.', 'top'),
+    c('u:A1', 'A1 (PB2) es una entrada analógica: analogRead la convierte en un número.', 'A1 (PB2) is an analog input: analogRead turns it into a number.', 'left'),
+    c('u:PB0', 'PB0 saca PWM: pulsos rápidos. Cuanto más ancho el pulso, más brilla el LED.', 'PB0 outputs PWM: fast pulses. The wider the pulse, the brighter the LED.', 'right'),
+    c('u:PB1', 'PB1 se prende solo con la perilla en la mitad de arriba.', 'PB1 turns on only with the knob in the upper half.', 'right'),
+  ],
   'ex-pico-blink': [
     c('u', 'Raspberry Pi Pico: una placa con el chip RP2040, mucho más potente que un Arduino Uno.', 'Raspberry Pi Pico: a board with the RP2040 chip, much more powerful than an Arduino Uno.', 'left'),
     c('u:GP25 (LED)', 'GP25: está conectado al LED que trae la placa.', 'GP25: connected to the LED the board has.', 'right'),

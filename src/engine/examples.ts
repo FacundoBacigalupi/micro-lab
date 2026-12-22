@@ -292,6 +292,20 @@ const tinyCode = sketch(
   ]),
 );
 
+const tinyKnob = sketch(
+  'tiny-knob',
+  chip('ex-tiny-knob', 'ATtiny85: perilla y brillo', [
+    ['P1', 'pot'],
+    ['u', 'attiny85'],
+    ['PB0', 'led', ['u', 0]],
+    ['PB1', 'led', ['u', 1]],
+    ['p0', 'probe', ['u', 0]],
+    ['p1', 'probe', ['u', 1]],
+  ]),
+  // The knob goes to A1 (PB2), the first analog pin after the five digital ones.
+  [{ id: 'a1', from: { part: 'P1', pin: 0 }, to: { part: 'u', pin: 5 } }],
+);
+
 const picoBlink = sketch(
   'pico-blink',
   chip('ex-pico-blink', 'Raspberry Pi Pico: parpadeo', [
@@ -675,6 +689,7 @@ export const EXAMPLES: ChipDef[] = [
   blink,
   tinyAlternate,
   tinyCode,
+  tinyKnob,
   picoBlink,
   binary,
   echo,
