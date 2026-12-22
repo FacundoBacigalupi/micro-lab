@@ -4,6 +4,7 @@ import { compile, findCli } from '../server/compile';
 import { UNO } from '../src/engine/arduino';
 import { PICO_TEST_BLINK } from '../src/engine/pico';
 import { Analyzer, duty } from '../src/engine/analyzer';
+import { CHALLENGES, check } from '../src/engine/challenges';
 import { EXAMPLES } from '../src/engine/examples';
 import { pinsOf } from '../src/engine/parts';
 import { parseHex } from '../src/engine/programs';
@@ -718,5 +719,55 @@ describe('Raspberry Pi Pico', () => {
     // Each half period is about 1000 passes of a 3-cycle loop at 125 MHz: 24 µs.
     expect(toggles).toBeGreaterThan(30);
     expect(toggles).toBeLessThan(60);
+  });
+});
+
+describe('challenges', () => {
+  const part = (id: string, type: string, y: number) => ({ id, type, x: 0, y }) as Circuit['parts'][number];
+  const wire = (id: string, a: string, b: string, pin = 0) => ({ id, from: { part: a, pin: 0 }, to: { part: b, pin } });
+  const nandNot: Circuit = {
+    parts: [part('s', 'switch', 0), part('g', 'nand', 0), part('l', 'led', 0)],
+    wires: [wire('1', 's', 'g'), wire('2', 's', 'g', 1), wire('3', 'g', 'l')],
+  };
+  const find = (id: string) => CHALLENGES.find((c) => c.id === id)!;
+
+  it('accepts a NOT made of one NAND', () => {
+    expect(check(find('nand-not'), nandNot, () => undefined)).toEqual({ ok: true });
+  });
+
+  it('rejects a circuit with other gates when only NAND is allowed', () => {
+    const circuit = structuredClone(nandNot);
+    circuit.parts[1].type = 'not';
+    expect(check(find('nand-not'), circuit, () => undefined)).toMatchObject({ ok: false, problem: 'parts', type: 'not' });
+  });
+
+  it('says when the pins do not match', () => {
+    expect(check(find('nand-and'), nandNot, () => undefined)).toMatchObject({ ok: false, problem: 'inputs', expected: 2, found: 1 });
+  });
+
+  it('names the row that fails', () => {
+    const andGate: Circuit = {
+      parts: [part('a', 'switch', 0), part('b', 'switch', 10), part('g', 'and', 0), part('l', 'led', 0)],
+      wires: [wire('1', 'a', 'g'), wire('2', 'b', 'g', 1), wire('3', 'g', 'l')],
+    };
+    expect(check(find('nand-and'), andGate, () => undefined)).toMatchObject({ ok: false, problem: 'parts', type: 'and' });
+    const wrong = check({ ...find('nand-or'), only: undefined }, andGate, () => undefined);
+    expect(wrong).toMatchObject({ ok: false, problem: 'wrong', row: { inputs: [0, 1], expected: [1], got: [0] } });
+    expect(check({ ...find('nand-and'), only: undefined }, andGate, () => undefined)).toEqual({ ok: true });
+  });
+
+  it('counts the gates inside chips of the library', () => {
+    const chip: ChipDef = { id: 'c1', name: 'X', circuit: nandNot };
+    const circuit: Circuit = {
+      parts: [part('s', 'switch', 0), part('c', 'chip:c1', 0), part('l', 'led', 0)],
+      wires: [wire('1', 's', 'c'), wire('2', 'c', 'l')],
+    };
+    expect(check(find('nand-not'), circuit, (id) => (id === 'c1' ? chip : undefined))).toEqual({ ok: true });
+  });
+
+  it('every challenge can be solved by its own answer table', () => {
+    for (const challenge of CHALLENGES) {
+      expect(challenge.answer(challenge.inputs.map(() => 0))).toHaveLength(challenge.outputs.length);
+    }
   });
 });
