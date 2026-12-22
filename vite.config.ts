@@ -10,6 +10,8 @@ const compiler: Connect.NextHandleFunction = (request, response) => {
 };
 
 export default defineConfig({
+  // Relative paths, so the built page works from any folder (GitHub Pages serves it from /micro-lab/).
+  base: './',
   plugins: [
     {
       name: 'arduino-compiler',

@@ -44,7 +44,7 @@
 
 ## Project
 
-- [ ] Publish the site (for example, GitHub Pages)
+- [ ] Publish the site: the workflow `.github/workflows/pages.yml` and relative paths are ready, but it has not been run (Pages must be turned on in the repository settings with «GitHub Actions» as the source, then run the workflow by hand); it has no compiler
 - [ ] Tests for the editor: `npm run check:editor` drives the real page (point a note, frame a selection, resize it) but only those steps; the rest of the editor is not covered
 - [x] Checked in a browser: «Point at…», «Remove the arrow», «Frame the selection» and the frame grip
 - [x] Export and import checked in a browser (a chip with its folder survives; a wrong file is refused)
