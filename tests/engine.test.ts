@@ -790,3 +790,17 @@ describe('tutorial', () => {
     expect(check(TUTORIAL.find((c) => c.id === 'tut-add2')!, circuit, resolve)).toEqual({ ok: true });
   });
 });
+
+describe('gate limit', () => {
+  it('a XOR of four NANDs fits and one of five does not', () => {
+    const p = (id: string, type: string, y: number) => ({ id, type, x: 0, y }) as Circuit['parts'][number];
+    const w = (id: string, a: string, b: string, pin = 0) => ({ id, from: { part: a, pin: 0 }, to: { part: b, pin } });
+    const four: Circuit = {
+      parts: [p('a', 'switch', 0), p('b', 'switch', 1), p('g1', 'nand', 0), p('g2', 'nand', 0), p('g3', 'nand', 0), p('g4', 'nand', 0), p('q', 'led', 0)],
+      wires: [w('1', 'a', 'g1'), w('2', 'b', 'g1', 1), w('3', 'a', 'g2'), w('4', 'g1', 'g2', 1), w('5', 'g1', 'g3'), w('6', 'b', 'g3', 1), w('7', 'g2', 'g4'), w('8', 'g3', 'g4', 1), w('9', 'g4', 'q')],
+    };
+    const xor = CHALLENGES.find((c) => c.id === 'nand-xor')!;
+    expect(check(xor, four, () => undefined)).toEqual({ ok: true });
+    expect(check({ ...xor, max: 3 }, four, () => undefined)).toMatchObject({ ok: false, problem: 'size', expected: 3, found: 4 });
+  });
+});

@@ -19,6 +19,8 @@ export interface Challenge {
   answer: (bits: number[]) => number[];
   /** Gates the circuit may use: without it any gate is fine. */
   only?: string[];
+  /** Most gates the circuit may use, counting those inside chips. */
+  max?: number;
   group: 'nand' | 'table' | 'tutorial';
   /** Advice shown while working on it, and what to do once it is done. */
   hint?: Text;
@@ -54,21 +56,21 @@ export const CHALLENGES: Challenge[] = [
     answer: ([a, b]) => [(a | b) ^ 1],
   },
   {
-    id: 'nand-xor', group: 'nand', only: NAND_ONLY, inputs: ['A', 'B'], outputs: ['Q'],
+    id: 'nand-xor', group: 'nand', only: NAND_ONLY, max: 4, inputs: ['A', 'B'], outputs: ['Q'],
     title: { es: 'XOR con NAND', en: 'XOR from NAND' },
-    goal: { es: 'Armá una XOR usando solo NAND (alcanzan cuatro).', en: 'Build an XOR using only NAND gates (four are enough).' },
+    goal: { es: 'Armá una XOR usando solo NAND, con cuatro como máximo.', en: 'Build an XOR using only NAND gates, four at most.' },
     answer: ([a, b]) => [a ^ b],
   },
   {
-    id: 'nand-half-adder', group: 'nand', only: NAND_ONLY, inputs: ['A', 'B'], outputs: ['SUM', 'CARRY'],
+    id: 'nand-half-adder', group: 'nand', only: NAND_ONLY, max: 5, inputs: ['A', 'B'], outputs: ['SUM', 'CARRY'],
     title: { es: 'Semisumador con NAND', en: 'Half adder from NAND' },
-    goal: { es: 'Sumá dos bits: SUM arriba y CARRY abajo, solo con NAND.', en: 'Add two bits: SUM on top and CARRY below, with NAND only.' },
+    goal: { es: 'Sumá dos bits: SUM arriba y CARRY abajo, solo con NAND y con cinco como máximo.', en: 'Add two bits: SUM on top and CARRY below, with NAND only and five at most.' },
     answer: ([a, b]) => [a ^ b, a & b],
   },
   {
-    id: 'nand-full-adder', group: 'nand', only: NAND_ONLY, inputs: ['A', 'B', 'CIN'], outputs: ['SUM', 'COUT'],
+    id: 'nand-full-adder', group: 'nand', only: NAND_ONLY, max: 9, inputs: ['A', 'B', 'CIN'], outputs: ['SUM', 'COUT'],
     title: { es: 'Sumador completo con NAND', en: 'Full adder from NAND' },
-    goal: { es: 'Sumá tres bits (A, B y el acarreo de entrada), solo con NAND.', en: 'Add three bits (A, B and the carry in), with NAND only.' },
+    goal: { es: 'Sumá tres bits (A, B y el acarreo de entrada), solo con NAND y con nueve como máximo.', en: 'Add three bits (A, B and the carry in), with NAND only and nine at most.' },
     answer: ([a, b, c]) => [a ^ b ^ c, (a & b) | (c & (a ^ b))],
   },
   {
@@ -152,7 +154,7 @@ export const TUTORIAL: Challenge[] = [
 export interface Verdict {
   ok: boolean;
   /** What is wrong, as a code the interface turns into text. */
-  problem?: 'inputs' | 'outputs' | 'parts' | 'wrong';
+  problem?: 'inputs' | 'outputs' | 'parts' | 'size' | 'wrong';
   /** Details: counts for pin problems, the part type that is not allowed, or the failing row. */
   expected?: number;
   found?: number;
@@ -176,6 +178,17 @@ function typesUsed(circuit: Circuit, resolve: ChipResolver, seen = new Set<strin
   return found;
 }
 
+/** How many gates `circuit` has, counting each use of a chip with everything inside it. */
+export function gateCount(circuit: Circuit, resolve: ChipResolver, depth = 0): number {
+  if (depth > 20) return 0;
+  return circuit.parts.reduce((sum, part) => {
+    const id = chipId(part.type);
+    if (id === undefined) return sum + (isGate(part.type) ? 1 : 0);
+    const chip = resolve(id);
+    return sum + (chip ? gateCount(chip.circuit, resolve, depth + 1) : 0);
+  }, 0);
+}
+
 /** Tries the circuit with every combination of inputs and compares it with the challenge. */
 export function check(challenge: Challenge, circuit: Circuit, resolve: ChipResolver): Verdict {
   const ports = chipPorts({ id: '', name: '', circuit });
@@ -194,6 +207,10 @@ export function check(challenge: Challenge, circuit: Circuit, resolve: ChipResol
     const got = ports.outputs.map((part) => sim.pin(part.id, 'i', 0));
     const expected = challenge.answer(inputs);
     if (got.some((value, i) => value !== expected[i])) return { ok: false, problem: 'wrong', row: { inputs, expected, got } };
+  }
+  if (challenge.max !== undefined) {
+    const used = gateCount(circuit, resolve);
+    if (used > challenge.max) return { ok: false, problem: 'size', expected: challenge.max, found: used };
   }
   return { ok: true };
 }

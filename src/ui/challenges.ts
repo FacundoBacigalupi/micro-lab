@@ -68,6 +68,7 @@ function begin(challenge: Challenge, circuit: () => Circuit): void {
     result.textContent =
       verdict.problem === 'inputs' ? t('challengeNeedInputs', { expected: verdict.expected!, found: verdict.found! })
       : verdict.problem === 'outputs' ? t('challengeNeedOutputs', { expected: verdict.expected!, found: verdict.found! })
+      : verdict.problem === 'size' ? t('challengeSize', { expected: verdict.expected!, found: verdict.found! })
       : verdict.problem === 'parts' ? t('challengeParts', { type: verdict.type!.toUpperCase() })
       : t('challengeWrong', { inputs: bits(verdict.row!.inputs), expected: bits(verdict.row!.expected), got: bits(verdict.row!.got) });
   });
