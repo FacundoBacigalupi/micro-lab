@@ -1,3 +1,4 @@
+import { chip } from './examples';
 import { chipId, chipPorts, isGate } from './parts';
 import { Simulator } from './simulator';
 import type { ChipResolver, Circuit } from './types';
@@ -23,7 +24,9 @@ export interface Challenge {
   only?: string[];
   /** Most gates the circuit may use, counting those inside chips. */
   max?: number;
-  group: 'nand' | 'table' | 'memory' | 'tutorial';
+  group: 'nand' | 'table' | 'memory' | 'fix' | 'tutorial';
+  /** A circuit that does not work yet, opened in a new tab when the challenge starts. */
+  start?: Circuit;
   /** Advice shown while working on it, and what to do once it is done. */
   hint?: Text;
   after?: Text;
@@ -32,9 +35,35 @@ export interface Challenge {
 const bit = (value: boolean | number): number => (value ? 1 : 0);
 const NAND_ONLY = ['nand'];
 
+const broken = (parts: Parameters<typeof chip>[2]): Circuit => chip('', '', parts).circuit;
+
 const hold = (set: number[], expect: (number | null)[]) => ({ set, expect });
 
 export const CHALLENGES: Challenge[] = [
+  {
+    id: 'fix-half-adder', group: 'fix', inputs: ['A', 'B'], outputs: ['SUM', 'CARRY'],
+    title: { es: 'Arreglá el medio sumador', en: 'Fix the half adder' },
+    goal: { es: 'Este sumador de dos bits da mal el resultado cuando A y B están encendidos a la vez (1 + 1 debería dar SUM = 0 y CARRY = 1). Encontrá la compuerta equivocada y cambiala.', en: 'This two-bit adder gets it wrong when A and B are both on (1 + 1 should give SUM = 0 and CARRY = 1). Find the wrong gate and change it.' },
+    hint: { es: 'Probá todas las combinaciones con los interruptores y compará SUM con lo que debería ser. Para cambiar una compuerta, borrala y poné otra.', en: 'Try every combination with the switches and compare SUM with what it should be. To change a gate, delete it and place another.' },
+    start: broken([['A', 'switch'], ['B', 'switch'], ['sum', 'or', 'A', 'B'], ['carry', 'and', 'A', 'B'], ['SUM', 'led', 'sum'], ['CARRY', 'led', 'carry']]),
+    answer: ([a, b]) => [a ^ b, a & b],
+  },
+  {
+    id: 'fix-full-adder', group: 'fix', inputs: ['A', 'B', 'CIN'], outputs: ['SUM', 'COUT'],
+    title: { es: 'Arreglá el sumador completo', en: 'Fix the full adder' },
+    goal: { es: 'La suma sale bien pero el acarreo de salida (COUT) casi nunca se enciende. Mirá cómo se juntan los dos acarreos parciales.', en: 'The sum is right but the carry out (COUT) almost never turns on. Look at how the two partial carries are joined.' },
+    hint: { es: 'Los dos acarreos parciales nunca son 1 a la vez, y COUT debería encenderse si cualquiera de los dos lo está.', en: 'The two partial carries are never 1 at the same time, and COUT should turn on if either of them is.' },
+    start: broken([['A', 'switch'], ['B', 'switch'], ['CIN', 'switch'], ['x', 'xor', 'A', 'B'], ['s', 'xor', 'x', 'CIN'], ['c1', 'and', 'A', 'B'], ['c2', 'and', 'x', 'CIN'], ['c', 'and', 'c1', 'c2'], ['SUM', 'led', 's'], ['COUT', 'led', 'c']]),
+    answer: ([a, b, c]) => [a ^ b ^ c, (a & b) | (c & (a ^ b))],
+  },
+  {
+    id: 'fix-mux', group: 'fix', inputs: ['A', 'B', 'S'], outputs: ['Q'],
+    title: { es: 'Arreglá el multiplexor', en: 'Fix the multiplexer' },
+    goal: { es: 'Q debería ser A cuando S está apagado y B cuando está encendido, pero salen cambiados. Hay un cable que va a donde no debe.', en: 'Q should be A when S is off and B when S is on, but they come out swapped. One wire goes where it should not.' },
+    hint: { es: 'Fijate qué señal entra en cada AND: una debería recibir S y la otra lo contrario de S.', en: 'Look at which signal enters each AND: one should get S and the other the opposite of S.' },
+    start: broken([['A', 'switch'], ['B', 'switch'], ['S', 'switch'], ['n', 'not', 'S'], ['a', 'and', 'A', 'S'], ['b', 'and', 'B', 'n'], ['q', 'or', 'a', 'b'], ['Q', 'led', 'q']]),
+    answer: ([a, b, s]) => [s ? b : a],
+  },
   {
     id: 'sr-latch', group: 'memory', inputs: ['S', 'R'], outputs: ['Q', '!Q'],
     title: { es: 'Latch SR', en: 'SR latch' },

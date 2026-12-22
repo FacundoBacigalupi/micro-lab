@@ -947,3 +947,29 @@ describe('bus', () => {
     expect(busWires(circuit, find, ['r', 'n'], () => 'w')).toBeNull();
   });
 });
+
+describe('challenges with a broken circuit', () => {
+  const fix = (id: string) => CHALLENGES.find((c) => c.id === id)!;
+  const rewire = (circuit: Circuit, wire: string, from: string) => {
+    circuit.wires.find((w) => w.id === wire)!.from.part = from;
+  };
+  it('each one starts out wrong', () => {
+    for (const id of ['fix-half-adder', 'fix-full-adder', 'fix-mux']) {
+      expect(check(fix(id), fix(id).start!, () => undefined)).toMatchObject({ ok: false, problem: 'wrong' });
+    }
+  });
+  it('changing the wrong gate fixes the half adder and the full adder', () => {
+    const half = structuredClone(fix('fix-half-adder').start!);
+    half.parts.find((p) => p.id === 'sum')!.type = 'xor';
+    expect(check(fix('fix-half-adder'), half, () => undefined)).toEqual({ ok: true });
+    const full = structuredClone(fix('fix-full-adder').start!);
+    full.parts.find((p) => p.id === 'c')!.type = 'or';
+    expect(check(fix('fix-full-adder'), full, () => undefined)).toEqual({ ok: true });
+  });
+  it('swapping the two wires fixes the multiplexer', () => {
+    const mux = structuredClone(fix('fix-mux').start!);
+    rewire(mux, 'a.1', 'n');
+    rewire(mux, 'b.1', 'S');
+    expect(check(fix('fix-mux'), mux, () => undefined)).toEqual({ ok: true });
+  });
+});

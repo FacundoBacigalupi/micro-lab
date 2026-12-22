@@ -11,7 +11,7 @@ type Ref = string | [string, number];
  * Small builder for the built-in library: list the parts with what feeds each
  * input, and the layout is computed from the depth of every part.
  */
-function chip(id: string, name: string, parts: [string, BuiltinType | `chip:${string}`, ...Ref[]][]): ChipDef {
+export function chip(id: string, name: string, parts: [string, BuiltinType | `chip:${string}`, ...Ref[]][]): ChipDef {
   const circuit: Circuit = { parts: [], wires: [] };
   const inputs = new Map(parts.map(([key, , ...refs]) => [key, refs.map((r) => (Array.isArray(r) ? r : ([r, 0] as const)))]));
   const depth = new Map<string, number>();

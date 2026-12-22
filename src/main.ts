@@ -1933,7 +1933,10 @@ function topMenu(name: string): MenuItem[] {
     return [
       { label: t('searchLabel'), hint: 'Ctrl+K', run: () => quickSearch(null) },
       { label: t('extensions'), hint: 'Ctrl+Shift+X', run: showExtensions },
-      { label: t('challenges'), run: () => openChallenges(shownCircuit) },
+      { label: t('challenges'), run: () => openChallenges(shownCircuit, (challenge) => {
+        stash();
+        open({ chipId: null, name: challenge.title[language], circuit: structuredClone(challenge.start!), dirty: true });
+      }) },
       { label: t('fit'), run: () => { fit(); render(); } },
       'separator',
       { label: mark(!serialHidden, t('showSerial')), run: () => setSerialHidden(!serialHidden) },

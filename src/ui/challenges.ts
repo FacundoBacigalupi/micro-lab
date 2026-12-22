@@ -26,8 +26,9 @@ export function leaveChallenge(): void {
 }
 
 /** Shows the goal of a challenge with a button to check the circuit that `circuit()` returns. */
-function begin(challenge: Challenge, circuit: () => Circuit): void {
+function begin(challenge: Challenge, circuit: () => Circuit, load: (challenge: Challenge) => void): void {
   leaveChallenge();
+  if (challenge.start) load(challenge);
   bar = document.createElement('div');
   bar.id = 'challenge-bar';
   const info = document.createElement('div');
@@ -61,7 +62,7 @@ function begin(challenge: Challenge, circuit: () => Circuit): void {
       leaveChallenge();
       const next = TUTORIAL[TUTORIAL.indexOf(challenge) + 1];
       if (challenge.after) notify(say(challenge.after));
-      if (next) begin(next, circuit);
+      if (next) begin(next, circuit, load);
       return;
     }
     const bits = (list: (number | null)[]) => list.map((v) => v ?? '-').join('');
@@ -76,7 +77,7 @@ function begin(challenge: Challenge, circuit: () => Circuit): void {
 }
 
 /** The window with the list of challenges. */
-export function openChallenges(circuit: () => Circuit): void {
+export function openChallenges(circuit: () => Circuit, load: (challenge: Challenge) => void): void {
   dialog?.remove();
   dialog = document.createElement('div');
   dialog.className = 'quick';
@@ -101,10 +102,10 @@ export function openChallenges(circuit: () => Circuit): void {
   box.addEventListener('pointerdown', (event) => event.target === box && close());
   window.addEventListener('keydown', onKey, true);
   const done = solved();
-  for (const group of ['tutorial', 'nand', 'table', 'memory'] as const) {
+  for (const group of ['tutorial', 'fix', 'nand', 'table', 'memory'] as const) {
     const heading = document.createElement('p');
     heading.className = 'ch-group';
-    heading.textContent = t(group === 'tutorial' ? 'challengeTutorial' : group === 'nand' ? 'challengeNand' : group === 'memory' ? 'challengeMemory' : 'challengeTable');
+    heading.textContent = t(group === 'tutorial' ? 'challengeTutorial' : group === 'nand' ? 'challengeNand' : group === 'memory' ? 'challengeMemory' : group === 'fix' ? 'challengeFix' : 'challengeTable');
     list.append(heading);
     for (const challenge of group === 'tutorial' ? TUTORIAL : CHALLENGES.filter((c) => c.group === group)) {
       const card = document.createElement('div');
@@ -121,7 +122,7 @@ export function openChallenges(circuit: () => Circuit): void {
       start.textContent = t('challengeStart');
       start.addEventListener('click', () => {
         close();
-        begin(challenge, circuit);
+        begin(challenge, circuit, load);
       });
       card.append(info, start);
       list.append(card);
