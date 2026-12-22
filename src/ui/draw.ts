@@ -168,6 +168,7 @@ export function drawPart(part: Part, level: (side: 'i' | 'o', index: number) => 
   } else if (part.type === 'clock') {
     svg += `<rect class="body" width="40" height="40" rx="6"/>`;
     svg += `<path class="${level('o', 0) ? 'wave lit-stroke' : 'wave'}" d="M8 27 V13 H20 V27 H32 V13"/>`;
+    svg += `<text class="value" x="20" y="-6">${part.freq ?? 1} Hz</text>`;
   } else if (part.type === 'led') {
     svg += `<circle class="body" cx="20" cy="20" r="18"/>`;
     const brightness = extra.brightness ?? level('i', 0);

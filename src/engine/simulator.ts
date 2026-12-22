@@ -104,13 +104,14 @@ export class Simulator {
   /** `longestPath` until the delays change. */
   private pathCache?: number;
   private events: Pending[] = [];
-  private clockLevel = 0;
+  /** Every clock part, each with its own period: when it flips next and the level it holds. */
+  private clocks: { signal: number; path: string; own?: number; half: number; next: number; level: number }[] = [];
+  /** The frequency of a clock that has none of its own, in Hz. */
+  private defaultHertz = 1;
   /** Simulated time in milliseconds. */
   time = 0;
   /** Clock flips so far, to know when a redraw is needed. */
   edges = 0;
-  private halfPeriod = 500;
-  private nextEdge = 500;
 
   constructor(circuit: Circuit, resolve: ChipResolver, previous?: Simulator) {
     const pending: { key: string; path: string }[] = [];
@@ -125,28 +126,37 @@ export class Simulator {
 
     if (previous) {
       // Keep the state of memories while the circuit is being edited.
-      this.clockLevel = previous.clockLevel;
       this.time = previous.time;
       this.edges = previous.edges;
-      this.halfPeriod = previous.halfPeriod;
+      this.defaultHertz = previous.defaultHertz;
       this.gateDelay = previous.gateDelay;
       this.variation = previous.variation;
-      this.nextEdge = previous.nextEdge;
       for (let s = 1; s < this.keys.length; s++) {
         const old = previous.signalOf.get(this.keys[s]);
         if (old !== undefined) this.values[s] = previous.values[old];
       }
     }
+    // A clock that keeps its path and its frequency keeps its phase while the circuit is being edited.
+    this.clocks = this.sources
+      .filter((source) => source.part.type === 'clock')
+      .map((source) => {
+        const own = source.part.freq && source.part.freq > 0 ? source.part.freq : undefined;
+        const half = 500 / (own ?? this.defaultHertz);
+        const old = previous?.clocks.find((c) => c.path === source.path);
+        const same = old && old.own === own && old.half === half;
+        return { signal: source.signal, path: source.path, own, half, next: same ? old.next : this.time + half, level: old?.level ?? 0 };
+      });
     for (const { path, part } of this.pendingBoards) this.boot(path, part, previous);
     for (const { path, type, pins } of this.pendingDevices) {
       // Like memories, a device keeps what it shows while the circuit is edited.
       const device = previous?.devices.get(path)?.device ?? new DEVICES[type]();
+      if (device instanceof RealTimeClock) device.timeOf = () => this.time;
       this.devices.set(path, { inputs: Array.from({ length: pins }, (_, i) => this.pins.get(`${path}:i${i}`) ?? 0), device, output: this.pins.get(`${path}:o0`) });
     }
     this.attachBuses();
     for (const source of this.sources) {
       if (source.part.type === 'switch') this.values[source.signal] = source.part.on ? 1 : 0;
-      else if (source.part.type === 'clock') this.values[source.signal] = this.clockLevel;
+      else if (source.part.type === 'clock') this.values[source.signal] = this.clocks.find((c) => c.signal === source.signal)?.level ?? 0;
       else if (source.part.type === 'high') this.values[source.signal] = 1;
       else if (source.part.type === 'pot') {
         const level = source.part.value ?? 512;
@@ -391,7 +401,8 @@ export class Simulator {
   tooFast(): { path: number; half: number } | null {
     if (!this.sources.some((s) => s.part.type === 'clock')) return null;
     const path = this.longestPath();
-    return path > this.halfPeriod ? { path, half: this.halfPeriod } : null;
+    const half = Math.min(...this.clocks.map((c) => c.half));
+    return path > half ? { path, half } : null;
   }
 
   private delayed(): boolean {
@@ -547,10 +558,21 @@ export class Simulator {
     this.propagate();
   }
 
-  /** Sets the clock speed; the next edge comes half a period from now. */
+  /** Sets the frequency of the clocks that have none of their own; their next edge comes half a period from now. */
   setFrequency(hertz: number): void {
-    this.halfPeriod = 500 / hertz;
-    this.nextEdge = this.time + this.halfPeriod;
+    this.defaultHertz = hertz;
+    for (const clock of this.clocks) {
+      if (clock.own !== undefined) continue;
+      clock.half = 500 / hertz;
+      clock.next = this.time + clock.half;
+    }
+  }
+
+  /** When the first clock flips next, or Infinity when the circuit has none. */
+  private nextEdge(): number {
+    let next = Infinity;
+    for (const clock of this.clocks) next = Math.min(next, clock.next);
+    return next;
   }
 
   /**
@@ -563,13 +585,21 @@ export class Simulator {
     let now = this.time;
     while (now < end) {
       const due = this.events.length ? Math.max(now, this.events[0].time) : Infinity;
-      now = Math.min(end, this.nextEdge, due, this.boards.length ? now + SLICE : end);
+      const edge = this.nextEdge();
+      now = Math.min(end, edge, due, this.boards.length ? now + SLICE : end);
       for (const board of this.boards) board.arduino.run(now);
       this.time = now;
       if (this.flushEvents(now)) onEdge?.();
-      if (now === this.nextEdge) {
-        this.nextEdge += this.halfPeriod;
-        this.tick();
+      if (now === edge) {
+        // Every clock due at this instant flips, then the circuit settles once.
+        for (const clock of this.clocks) {
+          if (clock.next > now) continue;
+          clock.level ^= 1;
+          clock.next += clock.half;
+          this.set(clock.signal, clock.level);
+        }
+        this.edges++;
+        this.propagate();
         onEdge?.();
       }
     }
@@ -577,9 +607,9 @@ export class Simulator {
     this.onEvent = undefined;
   }
 
-  /** Jumps to the next clock edge. */
+  /** Jumps to the next clock edge (half a second on if there is no clock). */
   step(onEdge?: () => void): void {
-    this.advance(this.nextEdge - this.time, onEdge);
+    this.advance(Math.min(this.nextEdge() - this.time, 500), onEdge);
   }
 
   /** Turns the potentiometer at a path. */
@@ -591,12 +621,12 @@ export class Simulator {
     this.propagate();
   }
 
-  /** Flips every clock in the circuit. */
+  /** Flips every clock in the circuit now, whatever its period. */
   tick(): void {
-    this.clockLevel ^= 1;
     this.edges++;
-    for (const source of this.sources) {
-      if (source.part.type === 'clock') this.set(source.signal, this.clockLevel);
+    for (const clock of this.clocks) {
+      clock.level ^= 1;
+      this.set(clock.signal, clock.level);
     }
     this.propagate();
   }

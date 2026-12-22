@@ -14,7 +14,13 @@ export class RealTimeClock implements I2cDevice {
   private pointer = 0;
   private expectPointer = true;
   /** The simulated time (ms) now, as the circuit last told it. */
-  private now = 0;
+  private told = 0;
+  /** Where to ask for the time: the circuit sets it, so that the clock does not depend on being told. */
+  timeOf?: () => number;
+
+  private get now(): number {
+    return this.timeOf ? this.timeOf() : this.told;
+  }
   /** The time of day, in seconds, at the moment `setAt`. */
   private setSeconds = 0;
   private setAt = 0;
@@ -39,7 +45,7 @@ export class RealTimeClock implements I2cDevice {
   }
 
   step(_levels?: number[], time = 0): void {
-    this.now = time;
+    this.told = time;
   }
 
   start(): void {

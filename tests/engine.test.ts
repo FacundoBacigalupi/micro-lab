@@ -301,6 +301,36 @@ describe('time and analyzer', () => {
     expect(sim.time).toBe(750);
   });
 
+  it('gives every clock its own frequency, and keeps its phase when the circuit is edited', () => {
+    const circuit: Circuit = {
+      parts: [
+        { id: 'slow', type: 'clock', x: 0, y: 0, freq: 2 },
+        { id: 'fast', type: 'clock', x: 0, y: 100, freq: 8 },
+        { id: 'plain', type: 'clock', x: 0, y: 200 },
+      ],
+      wires: [],
+    };
+    const sim = new Simulator(circuit, resolve);
+    sim.setFrequency(4); // only for the clock that has none of its own
+    const flips: Record<string, number> = { slow: 0, fast: 0, plain: 0 };
+    const last: Record<string, number> = { slow: 0, fast: 0, plain: 0 };
+    sim.advance(2000, () => {
+      for (const id of Object.keys(flips)) {
+        const level = sim.pin(id, 'o', 0);
+        if (level !== last[id]) flips[id]++;
+        last[id] = level;
+      }
+    });
+    // Two flips per period: 2 Hz is 8 flips in two seconds, 8 Hz is 32 and the plain one follows the general 4 Hz: 16.
+    expect(flips).toEqual({ slow: 8, fast: 32, plain: 16 });
+    // Editing the circuit does not restart the clocks.
+    const edited = new Simulator({ ...circuit, parts: [...circuit.parts, { id: 'x', type: 'clock', x: 0, y: 300, freq: 1 }] }, resolve, sim);
+    expect(edited.time).toBe(sim.time);
+    edited.advance(100);
+    // The slow clock's next flip (at 2250 ms) is still ahead, so it holds its level.
+    expect(edited.pin('slow', 'o', 0)).toBe(sim.pin('slow', 'o', 0));
+  });
+
   it('shows each counter bit at half the frequency of the previous one', () => {
     const sim = new Simulator(resolve('ex-waves')!.circuit, resolve);
     const analyzer = new Analyzer();

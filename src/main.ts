@@ -135,6 +135,7 @@ function addPart(type: Part['type'], at: Point): void {
   remember();
   const part: Part = { id: store.newId('p'), type, x: 0, y: 0 };
   if (type === 'note') part.label = t('noteText');
+  if (type === 'clock') part.freq = 1;
   if (type === 'frame') Object.assign(part, { label: t('frameTitle'), w: 240, h: 160 });
   if (type === 'switch' || type === 'button' || type === 'led' || type === 'probe' || type === 'pot') {
     // Inputs and outputs get a name, since it becomes the pin name of a chip.
@@ -424,7 +425,6 @@ function show(index: number): void {
   selected.clear();
   // Rebuilt from the previous one, since the chips it uses may have changed.
   sim = new Simulator(doc.circuit, store.resolve, tab.sim);
-  sim.setFrequency(frequency());
   sim.setGateDelay(gateDelay, variation);
   $('#compile-output').textContent = '';
   glow.clear();
@@ -874,6 +874,8 @@ function renderInspector(): void {
   inspector.hidden = !nameable && !gates.length;
   $('#delay-label').hidden = !gates.length;
   $('#name-label').hidden = !nameable;
+  $('#freq-label').hidden = !(only?.type === 'clock' && !readOnly());
+  if (only?.type === 'clock' && document.activeElement !== $('#freq')) $<HTMLInputElement>('#freq').value = String(only.freq ?? 1);
   if (gates.length) {
     const input = $<HTMLInputElement>('#delay');
     $('#knob').hidden = true;
@@ -1781,6 +1783,15 @@ $<HTMLInputElement>('#delay').addEventListener('change', (event) => {
   changed();
 });
 
+$<HTMLInputElement>('#freq').addEventListener('change', (event) => {
+  const part = selected.size === 1 ? findPart([...selected][0]) : undefined;
+  const hertz = Number((event.target as HTMLInputElement).value);
+  if (part?.type !== 'clock' || readOnly() || !(hertz > 0)) return;
+  remember();
+  part.freq = Math.min(hertz, 1000);
+  changed();
+});
+
 $<HTMLInputElement>('#label').addEventListener('change', (event) => {
   const input = event.target as HTMLInputElement;
   const part = findPart(input.dataset.part ?? '');
@@ -2041,11 +2052,10 @@ function topMenu(name: string): MenuItem[] {
       'separator',
       {
         label: t('clockSpeed'),
-        items: [0.5, 1, 4, 16].map((hz) => ({
-          label: mark(frequency() === hz, `${hz} Hz`),
+        items: [0.25, 0.5, 1, 2, 5, 10].map((times) => ({
+          label: mark(speed() === times, `×${times}`),
           run: () => {
-            $<HTMLSelectElement>('#speed').value = String(hz);
-            sim.setFrequency(hz);
+            $<HTMLSelectElement>('#speed').value = String(times);
           },
         })),
       },
@@ -2173,7 +2183,8 @@ window.addEventListener('resize', () => render());
 let running = true;
 let last = performance.now();
 
-function frequency(): number {
+/** How many times faster than real time the simulation runs. */
+function speed(): number {
   return Number($<HTMLSelectElement>('#speed').value);
 }
 
@@ -2185,7 +2196,7 @@ function frame(now: number): void {
   const elapsed = Math.min(50, Math.max(0, now - last));
   last = now;
   if (running) {
-    sim.advance(elapsed, record);
+    sim.advance(elapsed * speed(), record);
     // While dragging, the next pointer event redraws anyway.
     if (!drag) {
       // Redrawing the board is only needed when something on it flipped.
@@ -2232,7 +2243,7 @@ function setText(selector: string, text: string): void {
 function renderStatus(): void {
   setText('#status-run', t(running ? 'statusRunning' : 'statusPaused'));
   $('#status-run').classList.toggle('paused', !running);
-  setText('#status-time', `${(sim.time / 1000).toFixed(1)} s · ${frequency()} Hz`);
+  setText('#status-time', `${(sim.time / 1000).toFixed(1)} s · ×${speed()}`);
   setText('#status-prop', t('propagation') + ': ' + (gateDelay ? t('delayed', { ms: gateDelay }) : t('instant')));
   setText('#status-sel', multi ? t('selectingSeveral', { n: selected.size }) : selected.size ? t('statusSelected', { n: selected.size }) : '');
   setText('#status-zoom', `${Math.round(view.zoom * 100)} %`);
@@ -2257,7 +2268,6 @@ function stepOnce(): void {
 
 $('#play').addEventListener('click', togglePlay);
 $('#step').addEventListener('click', stepOnce);
-$('#speed').addEventListener('change', () => sim.setFrequency(frequency()));
 $('#span').addEventListener('change', renderAnalyzer);
 $('#waves').addEventListener('click', (event) => {
   const chart = $<SVGSVGElement>('#waves');
@@ -2318,7 +2328,6 @@ prune(doc.circuit);
 translate();
 renderPalette();
 fit();
-sim.setFrequency(frequency());
 sim.setGateDelay(gateDelay, variation);
 render();
 fit();

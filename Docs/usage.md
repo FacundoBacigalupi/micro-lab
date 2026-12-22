@@ -51,7 +51,7 @@ Drag parts from the left panel (or click them) and pull a wire from one pin to a
 | Context menu | Right click, or hold a finger still on a part, a wire or the background |
 | Select several | Shift+click or drag a box; on a touch screen, «Select several» in the hold menu, then tap each part (Esc or the same entry ends it). A tap on the bare board drops the selection |
 
-The simulation can be paused, stepped (the ⏭ button, to the next clock edge) and set from 0.5 to 16 Hz; the same are in the «Simulation» menu.
+The simulation can be paused, stepped (the ⏭ button, to the next clock edge) and run at ×0.25, ×0.5, ×1, ×2, ×5 or ×10 of real time; the same are in the «Simulation» menu. The speed changes how fast time passes for everything (the boards too, which always run at their real frequency in simulated time); at ×10 a busy board may not keep up with the page. Each «Clock» part has its own frequency in Hz (select it and change «Frequency (Hz)»; new clocks start at 1 Hz, and one without a value follows 1 Hz), so two clocks in a circuit can run at different rates.
 
 ## Arduino
 

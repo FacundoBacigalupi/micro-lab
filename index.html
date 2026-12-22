@@ -20,10 +20,12 @@
       <button id="play" class="icon"></button>
       <button id="step" class="icon" data-icon="step" data-tip="step"></button>
       <select id="speed">
-        <option value="0.5" data-text="slow"></option>
-        <option value="1" selected>1 Hz</option>
-        <option value="4">4 Hz</option>
-        <option value="16">16 Hz</option>
+        <option value="0.25">×0.25</option>
+        <option value="0.5">×0.5</option>
+        <option value="1" selected>×1</option>
+        <option value="2">×2</option>
+        <option value="5">×5</option>
+        <option value="10">×10</option>
       </select>
       <button id="search" class="icon" data-icon="search" data-tip="searchTitle"></button>
       <button id="settings" class="icon" data-icon="gear" data-tip="settings" aria-haspopup="menu"></button>
@@ -46,6 +48,7 @@
           <div id="inspector" hidden>
             <label id="name-label"><span data-text="name"></span> <input id="label" maxlength="12" /></label>
             <label id="delay-label"><span data-text="gateDelayLabel"></span> <input id="delay" type="number" min="0" step="1" /></label>
+            <label id="freq-label"><span data-text="clockFreqLabel"></span> <input id="freq" type="number" min="0.001" step="any" /></label>
             <input id="knob" type="range" min="0" max="1023" />
           </div>
           <div id="board-options" hidden>
