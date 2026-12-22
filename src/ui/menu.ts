@@ -1,14 +1,17 @@
-/** A small context menu with submenus, closed by clicking elsewhere or pressing Escape. */
+/** A small context menu with submenus, closed by clicking elsewhere or pressing Escape, and moved with the arrow keys and Enter. */
 export type MenuItem =
   | 'separator'
   | { label: string; run?: () => void; hint?: string; disabled?: boolean; checked?: boolean; items?: MenuItem[] };
 
 let open: HTMLElement | null = null;
 let whenClosed: (() => void) | undefined;
+/** The menu (or submenu) the arrow keys move in. */
+let level: HTMLElement | null = null;
 
 export function closeMenu(): void {
   open?.remove();
   open = null;
+  level = null;
   const done = whenClosed;
   whenClosed = undefined;
   done?.();
@@ -76,8 +79,45 @@ window.addEventListener('pointerdown', (event) => {
   const bar = (event.target as Element).closest?.('[data-menu-top]');
   if (open && !bar && !open.contains(event.target as Node)) closeMenu();
 }, true);
+const rowsOf = (menu: HTMLElement) => [...menu.children].filter((row): row is HTMLElement => row.classList.contains('menu-item') && !row.classList.contains('disabled'));
+const focusOn = (menu: HTMLElement, row?: HTMLElement) => {
+  for (const other of menu.querySelectorAll('.menu-item.focus')) other.classList.remove('focus');
+  row?.classList.add('focus');
+};
+
 window.addEventListener('keydown', (event) => {
-  if (open && event.key === 'Escape') closeMenu();
+  if (!open) return;
+  if (event.key === 'Escape') return closeMenu();
+  const menu = level ?? open;
+  const rows = rowsOf(menu);
+  const at = rows.findIndex((row) => row.classList.contains('focus'));
+  const stop = () => {
+    event.preventDefault();
+    event.stopPropagation();
+  };
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    stop();
+    if (!rows.length) return;
+    const next = event.key === 'ArrowDown' ? (at + 1) % rows.length : (at <= 0 ? rows.length : at) - 1;
+    focusOn(menu, rows[next]);
+  } else if (event.key === 'ArrowRight' && at >= 0) {
+    // Opens the submenu of the row, if it has one, and moves into it.
+    const sub = rows[at].querySelector<HTMLElement>(':scope > .submenu');
+    if (!sub) return;
+    stop();
+    rows[at].dispatchEvent(new Event('pointerenter'));
+    level = sub;
+    focusOn(sub, rowsOf(sub)[0]);
+  } else if (event.key === 'ArrowLeft' && menu !== open) {
+    stop();
+    const row = menu.parentElement!;
+    row.dispatchEvent(new Event('pointerleave'));
+    level = row.parentElement;
+    focusOn(menu);
+  } else if ((event.key === 'Enter' || event.key === ' ') && at >= 0) {
+    stop();
+    rows[at].click();
+  }
 }, true);
 window.addEventListener('blur', closeMenu);
 window.addEventListener('resize', closeMenu);

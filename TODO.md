@@ -137,5 +137,6 @@ Everyone hosts it on their own machine, so it has to be easy to install and open
 - [x] Resizable panels, code in its own tab, tabs that can be reordered
 - [ ] Hold the side panel's folders inside folders
 - [ ] Split the editor in two to see two circuits side by side
-- [ ] Keyboard navigation of the side panel and the menus
+- [x] Keyboard navigation of the menus (arrows, Enter, Escape; checked in a browser, submenus included)
+- [ ] Keyboard navigation of the side panel
 - [x] Remember the open code (panel or tab) and the selection between visits (saved when the page is hidden or left; checked in a browser). Only the selection of the active tab is kept
