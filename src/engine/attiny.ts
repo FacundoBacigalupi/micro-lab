@@ -1,6 +1,8 @@
 import { AVRADC, AVRIOPort, AVRTimer, ADCMuxInputType, ADCReference, avrInstruction, CPU, PinState, timer0Config, type ADCConfig, type AVRPortConfig, type AVRTimerConfig } from 'avr8js';
 import type { Mcu, McuModel } from './mcu';
 
+type AVRInterruptConfig = Parameters<CPU['queueInterrupt']>[0];
+
 /** The internal oscillator, 8 MHz, which is how the usual ATtiny cores run it. */
 const CYCLES_PER_MS = 8_000;
 
@@ -55,7 +57,27 @@ const adc: ADCConfig = {
   adcReferences: [ADCReference.AVCC, ADCReference.AREF, ADCReference.Internal1V1, ADCReference.Internal1V1],
 };
 
-/** An emulated ATtiny85: pins PB0 to PB4, timer 0, an analog converter and no serial port. */
+/**
+ * Timer 1 of the ATtiny85, as far as PWM on PB4 (OC1B) and PB1 (OC1A) goes. Registers, in the data space: TCCR1 0x50
+ * (CS13:0 are the prescaler, COM1A1:0 bits 5:4, PWM1A bit 6), GTCCR 0x4C (PWM1B is bit 6, COM1B1:0 bits 5:4), TCNT1 0x4F,
+ * OCR1A 0x4E, OCR1B 0x4B and OCR1C 0x4D (the top of the count).
+ */
+const T1 = { TCCR1: 0x50, GTCCR: 0x4c, TCNT1: 0x4f, OCR1A: 0x4e, OCR1B: 0x4b, OCR1C: 0x4d };
+
+/** Timer 1 interrupts: flags in TIFR (0x58), enables in TIMSK (0x59), vectors one word apart (compare A the 4th, overflow the 5th, compare B the 10th). */
+const T1_INTERRUPTS: Record<'A' | 'B' | 'OVF', AVRInterruptConfig> = {
+  A: { address: 3, flagRegister: 0x58, flagMask: 1 << 6, enableRegister: 0x59, enableMask: 1 << 6 },
+  B: { address: 9, flagRegister: 0x58, flagMask: 1 << 5, enableRegister: 0x59, enableMask: 1 << 5 },
+  OVF: { address: 4, flagRegister: 0x58, flagMask: 1 << 2, enableRegister: 0x59, enableMask: 1 << 2 },
+};
+
+/** The two PWM outputs of timer 1: where their mode bits are, their compare register and their pin. */
+const CHANNELS = [
+  { control: T1.TCCR1, ocr: T1.OCR1A, pin: 1 },
+  { control: T1.GTCCR, ocr: T1.OCR1B, pin: 4 },
+];
+
+/** An emulated ATtiny85: pins PB0 to PB4, timers 0 and 1 (PWM only), an analog converter and no serial port. */
 export class Attiny85 implements Mcu {
   private cpu: CPU;
   private port: AVRIOPort;
@@ -75,7 +97,135 @@ export class Attiny85 implements Mcu {
     this.port = new AVRIOPort(this.cpu, portB);
     new AVRTimer(this.cpu, timer0);
     this.adc = new AVRADC(this.cpu, adc);
-    this.port.addListener(() => this.onChange(this.time));
+    this.startTimer1();
+    this.port.addListener(() => {
+      // The pin may have just become an output: the PWM of timer 1 starts driving it then.
+      if (!this.pwmEvent && CHANNELS.some((channel) => this.cpu.data[channel.control] & 0x40)) this.plan();
+      this.onChange(this.time);
+    });
+  }
+
+  /** The level timer 1 puts on each of its pins while its PWM is on, and the cycle at which its count was last at zero. */
+  private pwm = [0, 0];
+  private origin = 0;
+  private pwmEvent: ReturnType<CPU['addClockEvent']> | null = null;
+
+  private startTimer1(): void {
+    const { cpu } = this;
+    // After a reset the top of the count is 255.
+    cpu.data[T1.OCR1C] = 0xff;
+    const prescale = () => (cpu.data[T1.TCCR1] & 15 ? 1 << ((cpu.data[T1.TCCR1] & 15) - 1) : 0);
+    // A register write keeps the count where it was, even if the prescaler or the top changes with it.
+    const watch = (address: number, after?: (value: number) => void) => {
+      cpu.writeHooks[address] = (value) => {
+        const before = this.count();
+        cpu.data[address] = value;
+        after?.(value);
+        if (prescale()) this.origin = cpu.cycles - before * prescale();
+        this.plan();
+        return true;
+      };
+    };
+    for (const address of [T1.TCCR1, T1.GTCCR, T1.OCR1A, T1.OCR1B, T1.OCR1C]) watch(address);
+    cpu.writeHooks[T1.TCNT1] = (value) => {
+      cpu.data[T1.TCNT1] = value;
+      this.origin = cpu.cycles - value * (prescale() || 1);
+      this.plan();
+      return true;
+    };
+    cpu.readHooks[T1.TCNT1] = () => this.count();
+    // TIFR and TIMSK are shared with timer 0, whose hooks stay: after them, the bits of timer 1 are taken care of here.
+    const flags = Object.values(T1_INTERRUPTS);
+    const ownFlags = flags.reduce((mask, interrupt) => mask | interrupt.flagMask, 0);
+    const timer0Flags = cpu.writeHooks[0x58];
+    cpu.writeHooks[0x58] = (value, oldValue, address, mask) => {
+      const before = cpu.data[0x58];
+      timer0Flags?.(value, oldValue, address, mask);
+      // Writing a one clears a flag; the other flags of timer 1 stay as they were.
+      cpu.data[0x58] = (cpu.data[0x58] & ~ownFlags) | (before & ownFlags & ~value);
+      for (const interrupt of flags) if (value & interrupt.flagMask) cpu.clearInterrupt(interrupt);
+      return true;
+    };
+    const timer0Enables = cpu.writeHooks[0x59];
+    cpu.writeHooks[0x59] = (value, oldValue, address, mask) => {
+      const done = timer0Enables?.(value, oldValue, address, mask);
+      for (const interrupt of flags) cpu.updateInterruptEnable(interrupt, value);
+      cpu.data[0x59] = value;
+      this.plan();
+      return done ?? true;
+    };
+  }
+
+  /** Raises a flag of timer 1 and, if its interrupt is enabled, asks the processor for it. */
+  private raise(interrupt: AVRInterruptConfig): void {
+    const { cpu } = this;
+    cpu.data[interrupt.flagRegister] |= interrupt.flagMask;
+    if (cpu.data[interrupt.enableRegister] & interrupt.enableMask) cpu.queueInterrupt(interrupt);
+  }
+
+  /** The value of TCNT1 now: the cycles since the count was at zero, in steps of the prescaler, up to the top. */
+  private count(): number {
+    const { data } = this.cpu;
+    const code = data[T1.TCCR1] & 15;
+    if (!code) return data[T1.TCNT1];
+    const top = data[T1.OCR1C];
+    return Math.floor((this.cpu.cycles - this.origin) / (1 << (code - 1))) % (top + 1);
+  }
+
+  /** Whether a channel of timer 1 drives its pin: PWM on, a compare mode chosen and the pin an output. */
+  private pwmOn(channel: number): boolean {
+    const { data } = this.cpu;
+    const { control, pin } = CHANNELS[channel];
+    return (data[control] & 0x40) !== 0 && (data[control] & 0x30) !== 0 && (data[portB.DDR] & (1 << pin)) !== 0 && (data[T1.TCCR1] & 15) !== 0;
+  }
+
+  /** Works out the level of each channel now and schedules the next time one changes or a flag is raised. */
+  private plan(): void {
+    const { cpu } = this;
+    if (this.pwmEvent) cpu.clearClockEvent(this.pwmEvent);
+    this.pwmEvent = null;
+    const { data } = cpu;
+    const code = data[T1.TCCR1] & 15;
+    if (!code) return;
+    const prescale = 1 << (code - 1);
+    const top = data[T1.OCR1C];
+    const period = (top + 1) * prescale;
+    const phase = (((cpu.cycles - this.origin) % period) + period) % period;
+    const counter = Math.floor(phase / prescale);
+    let wait = Infinity;
+    // Only the flags whose interrupt is enabled are followed: a sketch that polls TIFR is not supported.
+    const watched = (interrupt: AVRInterruptConfig) => (data[interrupt.enableRegister] & interrupt.enableMask) !== 0;
+    const due: { interrupt: AVRInterruptConfig; cycle: number }[] = [];
+    const ahead = (interrupt: AVRInterruptConfig, at: number) => {
+      const delta = at > phase ? at - phase : at + period - phase;
+      due.push({ interrupt, cycle: cpu.cycles + delta });
+      wait = Math.min(wait, delta);
+    };
+    if (watched(T1_INTERRUPTS.OVF)) ahead(T1_INTERRUPTS.OVF, period);
+    if (watched(T1_INTERRUPTS.A) && data[T1.OCR1A] <= top) ahead(T1_INTERRUPTS.A, data[T1.OCR1A] * prescale);
+    if (watched(T1_INTERRUPTS.B) && data[T1.OCR1B] <= top) ahead(T1_INTERRUPTS.B, data[T1.OCR1B] * prescale);
+    CHANNELS.forEach(({ control, ocr }, channel) => {
+      if (!this.pwmOn(channel)) return;
+      const compare = data[ocr];
+      // Non-inverting (COM1x1:0 = 10): set at zero, cleared when the count reaches OCR1x. Inverting (11) is the opposite.
+      const inverted = (data[control] & 0x30) === 0x30;
+      const high = counter < compare;
+      const level = high !== inverted ? 1 : 0;
+      if (level !== this.pwm[channel]) {
+        this.pwm[channel] = level;
+        this.onChange(this.time);
+      }
+      // A compare value of 0 or above the top never changes the output within the period.
+      if (compare === 0 || compare > top) return;
+      wait = Math.min(wait, (high ? compare * prescale : period) - phase);
+    });
+    if (wait === Infinity) return;
+    this.pwmEvent = cpu.addClockEvent(() => {
+      this.pwmEvent = null;
+      // The flags whose time has come; an instruction may have run past it, so this is not an equality.
+      for (const { interrupt, cycle } of due) if (cycle <= cpu.cycles) this.raise(interrupt);
+      this.plan();
+    }, Math.max(1, wait));
   }
 
   get time(): number {
@@ -102,6 +252,9 @@ export class Attiny85 implements Mcu {
   }
 
   drive(pin: number, external: number | null): number {
+    // While the PWM of timer 1 is on, it drives PB1 or PB4 whatever the port says.
+    const channel = CHANNELS.findIndex((c) => c.pin === pin);
+    if (channel >= 0 && this.pwmOn(channel)) return this.pwm[channel];
     const state = this.port.pinState(pin);
     // With nothing wired, the internal pull-up holds the pin high.
     const input = external ?? (state === PinState.InputPullUp ? 1 : 0);
