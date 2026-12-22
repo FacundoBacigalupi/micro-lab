@@ -146,6 +146,20 @@ if (out && inn) {
   await click(body[0], body[1]);
   const high = await ev(`document.querySelectorAll('.wire.high').length`);
   log(high === 1, 'turning the switch on lights the wire (' + high + ')');
+  // Pulses along the wires: turned on in the Simulation menu, a change of level sends one down the wire.
+  await ev(`document.querySelector('[data-menu-top="sim"]').click(); 1`); await wait(300);
+  const pulseItem = await ev(`(()=>{const s=[...document.querySelectorAll('.menu-item span')].find(s=>s.textContent==='Pulses travelling along wires');if(!s)return null;const r=s.getBoundingClientRect();return [r.x+5,r.y+5]})()`);
+  log(!!pulseItem, 'the Simulation menu offers pulses along the wires');
+  if (pulseItem) {
+    await click(pulseItem[0], pulseItem[1]);
+    await click(body[0], body[1]);
+    const seen = await ev(`document.querySelectorAll('.wire .pulse').length`);
+    log(seen >= 1, 'a pulse travels along the wire when the switch changes (' + seen + ')');
+    await wait(1200);
+    log((await ev(`document.querySelectorAll('.wire .pulse').length`)) === 0, 'the pulse is gone after it arrives');
+    await click(body[0], body[1]);
+    await click(body[0], body[1]);
+  }
 }
 // The right half of the light, away from the wire that comes in on its left.
 const ledBox = await centre(`[data-part="${ledId}"]`);

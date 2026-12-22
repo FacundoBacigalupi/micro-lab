@@ -736,6 +736,13 @@ board.addEventListener('pointerleave', () => setHoverNet(''));
 
 let drawnEdges = 0;
 
+/** A pulse runs along a wire for this long (simulated ms) after its level changes: it follows the simulated time, so it stops with the pause. */
+const PULSE_MS = 300;
+let showPulses = localStorage.getItem('micro-lab.pulses') === '1';
+/** When each wire last changed level (simulated ms), and the level it had when the board was last drawn. */
+const pulses = new Map<string, number>();
+const wireLevels = new Map<string, boolean>();
+
 /** Ten periods of Arduino's usual PWM. */
 const GLOW_WINDOW = 20.4;
 
@@ -769,7 +776,19 @@ function render(): void {
     const d = 'M' + paths.get(w.id)!.map((p) => `${p.x} ${p.y}`).join(' L');
     const high = sim.pin(pathOf(w.from.part), 'o', w.from.pin);
     const net = `${w.from.part}:${w.from.pin}`;
-    return `<g data-wire="${escapeHtml(w.id)}" data-net="${escapeHtml(net)}" class="wire ${high ? 'high' : ''} ${net === hoverNet ? 'net' : ''} ${selected.has(w.id) ? 'selected' : ''} ${inBus.has(w.id) ? 'member' : ''}"><path class="grab" d="${d}"/><path class="line" d="${d}"/></g>`;
+    // A wire that changed level sends a short bright stretch from its start to its end.
+    const key = `${active}:${w.id}`;
+    const before = wireLevels.get(key);
+    wireLevels.set(key, !!high);
+    if (showPulses && before !== undefined && before !== !!high) pulses.set(key, sim.time);
+    let pulse = '';
+    const since = pulses.get(key);
+    if (since !== undefined) {
+      const progress = (sim.time - since) / PULSE_MS;
+      if (!showPulses || progress >= 1 || progress < 0) pulses.delete(key);
+      else pulse = `<path class="pulse ${high ? 'high' : ''}" d="${d}" pathLength="100" style="stroke-dasharray:8 200;stroke-dashoffset:${(8 - progress * 108).toFixed(1)}"/>`;
+    }
+    return `<g data-wire="${escapeHtml(w.id)}" data-net="${escapeHtml(net)}" class="wire ${high ? 'high' : ''} ${net === hoverNet ? 'net' : ''} ${selected.has(w.id) ? 'selected' : ''} ${inBus.has(w.id) ? 'member' : ''}"><path class="grab" d="${d}"/><path class="line" d="${d}"/>${pulse}</g>`;
   };
   /** One thick line for a bus, along the middle wire of the group, with its name and how many wires it carries. */
   const bus = (wires: Wire[]) => {
@@ -2224,6 +2243,16 @@ function topMenu(name: string): MenuItem[] {
         })),
       },
       {
+        label: t('pulses'),
+        checked: showPulses,
+        run: () => {
+          showPulses = !showPulses;
+          localStorage.setItem('micro-lab.pulses', showPulses ? '1' : '0');
+          pulses.clear();
+          render();
+        },
+      },
+      {
         label: t('variation'),
         items: [0, 0.1, 0.25, 0.5].map((fraction) => ({
           label: mark(variation === fraction, `${fraction * 100} %`),
@@ -2364,6 +2393,10 @@ function frame(now: number): void {
       // Redrawing the board is only needed when something on it flipped.
       // A bus moves thousands of times a second: the board is redrawn at most about 20 times a second, the waves every frame.
       if (sim.edges !== drawnEdges && now - lastDraw >= 50) {
+        lastDraw = now;
+        render();
+      } else if (showPulses && pulses.size && now - lastDraw >= 50) {
+        // A pulse is on its way along a wire.
         lastDraw = now;
         render();
       } else renderAnalyzer();
