@@ -135,7 +135,7 @@ Everyone hosts it on their own machine, so it has to be easy to install and open
 - [x] Right-click menus, quick search, recents and favourites, drop a wire to add a part, insert a gate in a wire
 - [x] Copy, paste, align, redo, notes and a shortcuts window
 - [x] Resizable panels, code in its own tab, tabs that can be reordered
-- [ ] Hold the side panel's folders inside folders
+- [x] Folders inside folders in the side panel (a folder is named with its path, `Outer/Inner`; right click → «New folder inside»; renaming moves what is inside; removing moves it up). Moving a circuit goes through the menu or by dragging onto the folder, as before
 - [ ] Split the editor in two to see two circuits side by side
 - [x] Keyboard navigation of the menus (arrows, Enter, Escape; checked in a browser, submenus included)
 - [ ] Keyboard navigation of the side panel

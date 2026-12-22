@@ -1026,7 +1026,7 @@ const CLOSED_KEY = 'micro-lab.closed-groups';
 const closedGroups = new Set<string>(JSON.parse(localStorage.getItem(CLOSED_KEY) ?? '[]') as string[]);
 
 /** What is being named in the side panel, in place. */
-type Editing = { kind: 'new-folder' } | { kind: 'folder'; name: string } | { kind: 'chip'; id: string };
+type Editing = { kind: 'new-folder'; parent?: string } | { kind: 'folder'; name: string } | { kind: 'chip'; id: string };
 let editing: Editing | null = null;
 
 function startEditing(what: Editing): void {
@@ -1036,6 +1036,8 @@ function startEditing(what: Editing): void {
     const folder = store.library.find((c) => c.id === what.id)?.folder;
     if (folder) closedGroups.delete(`folder:${folder}`);
   }
+  // The folders on the way down to where the name is typed are open.
+  for (let at = what.kind === 'new-folder' ? what.parent : undefined; at; at = store.parentFolder(at)) closedGroups.delete(`folder:${at}`);
   renderPalette();
   const input = $<HTMLInputElement>('#palette input.inline');
   input.focus();
@@ -1047,8 +1049,10 @@ function finishEditing(value: string | null): void {
   editing = null;
   const name = value?.trim();
   if (what && name) {
-    if (what.kind === 'new-folder') store.addFolder(name);
-    else if (what.kind === 'folder' && name !== what.name) store.changeFolder(what.name, name);
+    // A folder keeps the folder it is in: only its own name is typed.
+    const inside = (parent?: string) => (parent ? `${parent}/${name.replace(/\//g, '-')}` : name.replace(/\//g, '-'));
+    if (what.kind === 'new-folder') store.addFolder(inside(what.parent));
+    else if (what.kind === 'folder' && inside(store.parentFolder(what.name)) !== what.name) store.changeFolder(what.name, inside(store.parentFolder(what.name)));
     else if (what.kind === 'chip') store.renameChip(what.id, name);
   }
   renderPalette();
@@ -1079,20 +1083,19 @@ function renderPalette(): void {
 
   const tool = (action: string, name: string, icon: string, title: string) =>
     `<button class="tool" data-${action}="${escapeHtml(name)}" title="${title}">${icon}</button>`;
-  const newFolder = editing?.kind === 'new-folder' ? `<div class="folder-new">${nameBox('')}</div>` : '';
-  const folders = store
-    .folders()
-    .map((name) =>
-      group(
-        `folder:${name}`,
-        editing?.kind === 'folder' && editing.name === name ? nameBox(name) : escapeHtml(name),
-        own(name),
-        'sub folder',
-        tool('rename', name, '✎', t('rename')) + tool('remove', name, '✕', t('delete')),
-        `data-folder="${escapeHtml(name)}"`,
-      ),
-    )
-    .join('');
+  const newFolder = (parent?: string) => (editing?.kind === 'new-folder' && editing.parent === parent ? `<div class="folder-new">${nameBox('')}</div>` : '');
+  const allFolders = store.folders();
+  /** A folder with the folders inside it, and then its circuits. */
+  const folderGroup = (name: string): string =>
+    group(
+      `folder:${name}`,
+      editing?.kind === 'folder' && editing.name === name ? nameBox(store.folderTitle(name)) : escapeHtml(store.folderTitle(name)),
+      newFolder(name) + allFolders.filter((other) => store.parentFolder(other) === name).map(folderGroup).join('') + own(name),
+      'sub folder',
+      tool('rename', name, '✎', t('rename')) + tool('remove', name, '✕', t('delete')),
+      `data-folder="${escapeHtml(name)}"`,
+    );
+  const folders = allFolders.filter((name) => store.parentFolder(name) === undefined).map(folderGroup).join('');
   /** A shortcut to a part or circuit, listed again where it is used often. */
   const quick = (types: string[]) =>
     list(
@@ -1121,7 +1124,7 @@ function renderPalette(): void {
     (pinned.length ? group('favourites', t('favourites'), quick(pinned)) : '') +
     (recents.length ? group('recent', t('recent'), quick(recents)) : '') +
     // Dropping a circuit on the heading takes it out of its folder.
-    group('mine', t('mine'), newFolder + folders + own(undefined) + hint, 'top', tool('new-folder', '', '+', t('newFolder')), 'data-folder=""') +
+    group('mine', t('mine'), newFolder() + folders + own(undefined) + hint, 'top', tool('new-folder', '', '+', t('newFolder')), 'data-folder=""') +
     (partGroups ? group('parts', t('parts'), partGroups) : '') +
     (exampleGroups ? group('examples', t('examples'), exampleGroups) : '') +
     (partGroups || exampleGroups ? '' : `<p class="hint">${t('extNone')}</p>`);
@@ -1724,6 +1727,7 @@ palette.addEventListener('contextmenu', (event) => {
     const name = folder.dataset.folder;
     items.push(
       { label: t('rename'), run: () => startEditing({ kind: 'folder', name }) },
+      { label: t('newFolderInside'), run: () => startEditing({ kind: 'new-folder', parent: name }) },
       { label: t('deleteFolder'), run: () => (store.changeFolder(name), renderPalette()) },
     );
   } else if (target.closest('[data-group="mine"]') || !target.closest('[data-group]')) {

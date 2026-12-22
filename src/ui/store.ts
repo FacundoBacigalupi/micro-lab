@@ -105,9 +105,20 @@ export function renameChip(id: string, name: string): void {
 const FOLDERS_KEY = 'micro-lab.folders';
 const created = read<string[]>(FOLDERS_KEY, []);
 
-/** Folders of the library, the empty ones included. */
-export const folders = (): string[] =>
-  [...new Set([...created, ...library.flatMap((c) => c.folder ?? [])])].sort((a, b) => a.localeCompare(b));
+/** A folder inside another is named with the path of its parent, `Parent/Child`. */
+export const parentFolder = (name: string): string | undefined => (name.includes('/') ? name.slice(0, name.lastIndexOf('/')) : undefined);
+export const folderTitle = (name: string): string => name.slice(name.lastIndexOf('/') + 1);
+
+/** Folders of the library, the empty ones and the parents of the nested ones included. */
+export const folders = (): string[] => {
+  const all = new Set<string>();
+  for (const name of [...created, ...library.flatMap((c) => c.folder ?? [])]) {
+    // Every folder on the way down to this one exists too.
+    for (let at = name.indexOf('/'); at >= 0; at = name.indexOf('/', at + 1)) all.add(name.slice(0, at));
+    all.add(name);
+  }
+  return [...all].sort((a, b) => a.localeCompare(b));
+};
 
 function persistFolders(): void {
   localStorage.setItem(FOLDERS_KEY, JSON.stringify(created));
@@ -118,13 +129,24 @@ export function addFolder(name: string): void {
   persistFolders();
 }
 
-/** Renames a folder, or removes it when `to` is undefined; its chips are kept. */
+/**
+ * Renames a folder, or removes it when `to` is undefined; its chips are kept. What is inside it follows: renamed
+ * with it, or, when it is removed, moved up to the folder it was in.
+ */
 export function changeFolder(from: string, to?: string): void {
-  if (to) addFolder(to);
-  const index = created.indexOf(from);
-  if (index >= 0 && from !== to) created.splice(index, 1);
+  const target = to ?? parentFolder(from);
+  const move = (name: string): string | undefined => {
+    if (name === from) return to;
+    if (!name.startsWith(`${from}/`)) return name;
+    const rest = name.slice(from.length + 1);
+    return target ? `${target}/${rest}` : rest;
+  };
+  const moved = created.flatMap((name) => move(name) ?? []);
+  created.splice(0, created.length, ...new Set(moved));
+  if (to && !created.includes(to)) created.push(to);
   persistFolders();
-  for (const chip of library) if (chip.folder === from) chip.folder = to;
+  // The circuits of a removed folder go up to the folder it was in.
+  for (const chip of library) if (chip.folder) chip.folder = chip.folder === from ? target : move(chip.folder);
   persist();
 }
 
