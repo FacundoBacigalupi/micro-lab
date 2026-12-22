@@ -309,6 +309,11 @@ const es = {
   'ex-oled': 'Arduino: pantalla OLED',
   'ex-pico-oled': 'Raspberry Pi Pico: pantalla OLED',
   'ex-eeprom': 'Arduino: memoria EEPROM por SPI',
+  'ex-seg7': 'Display de 7 segmentos',
+  'ex-ring': 'Anillo de compuertas',
+  'ex-pico-fade': 'Raspberry Pi Pico: brillo (PWM)',
+  timing: 'Retardo y tiempo',
+  displayExamples: 'Pantallas',
   'ex-pico-eeprom': 'Raspberry Pi Pico: memoria EEPROM por SPI',
 };
 
@@ -623,6 +628,11 @@ const en: Record<Key, string> = {
   'ex-oled': 'Arduino: OLED screen',
   'ex-pico-oled': 'Raspberry Pi Pico: OLED screen',
   'ex-eeprom': 'Arduino: SPI EEPROM memory',
+  'ex-seg7': 'Seven-segment display',
+  'ex-ring': 'Gate ring',
+  'ex-pico-fade': 'Raspberry Pi Pico: brightness (PWM)',
+  timing: 'Delay and timing',
+  displayExamples: 'Displays',
   'ex-pico-eeprom': 'Raspberry Pi Pico: SPI EEPROM memory',
 };
 

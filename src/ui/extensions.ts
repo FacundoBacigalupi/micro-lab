@@ -41,9 +41,10 @@ const BUILT_IN: Extension[] = [
       { id: 'math', title: 'arithmetic', ids: ['half-adder', 'full-adder', 'adder-4', 'mux-4', 'decoder-2', 'alu-bit', 'alu-4'] },
       { id: 'memory', title: 'memory', ids: ['sr-latch', 'd-latch', 'd-flip-flop', 'register-4', 'shift-4', 'ram-4', 'counter-4', 'waves'] },
       { id: 'computer', title: 'computer', ids: ['rom-8', 'cpu'] },
+      { id: 'timing', title: 'timing', ids: ['ring'] },
     ],
   },
-  { id: 'displays', name: 'extDisplays', description: 'extDisplaysText', parts: ['hex', 'seg7', 'matrix', 'lcd', 'oled'], examples: [] },
+  { id: 'displays', name: 'extDisplays', description: 'extDisplaysText', parts: ['hex', 'seg7', 'matrix', 'lcd', 'oled'], examples: [{ id: 'displays', title: 'displayExamples', ids: ['seg7'] }] },
   {
     id: 'arduino-uno',
     name: 'extArduino',
@@ -57,7 +58,7 @@ const BUILT_IN: Extension[] = [
     name: 'extPico',
     description: 'extPicoText',
     parts: ['pico'],
-    examples: [{ id: 'pico', title: 'picoExamples', ids: ['pico-blink', 'pico-oled', 'pico-eeprom'] }],
+    examples: [{ id: 'pico', title: 'picoExamples', ids: ['pico-blink', 'pico-fade', 'pico-oled', 'pico-eeprom'] }],
   },
   { id: 'esp32', name: 'extEsp32', description: 'extEsp32Text', planned: true, parts: [], examples: [] },
   {

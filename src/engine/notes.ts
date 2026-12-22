@@ -160,6 +160,21 @@ export const NOTES: Record<string, Text[]> = {
     { es: 'La misma memoria EEPROM en una Raspberry Pi Pico: SCK en GP18, SI (MOSI) en GP19 y CS en GP17. Son los pines por defecto de SPI en la Pico.', en: 'The same EEPROM on a Raspberry Pi Pico: SCK on GP18, SI (MOSI) on GP19 and CS on GP17. These are the default SPI pins on the Pico.' },
     { es: 'El programa casi no cambia respecto del Arduino: solo el pin de CS.', en: 'The sketch hardly changes from the Arduino one: only the CS pin.' },
   ],
+  'ex-seg7': [
+    { es: 'Dos displays de 7 segmentos: siete barritas que se prenden por separado y, juntas, dibujan los dígitos.', en: 'Two seven-segment displays: seven bars that light separately and, together, draw the digits.' },
+    { es: 'El de la izquierda se maneja a mano: cada interruptor prende un segmento. Probá armar un 0, un 1 o una E.', en: 'The left one is driven by hand: each switch lights one segment. Try making a 0, a 1 or an E.' },
+    { es: 'El de la derecha usa constantes: «alto» siempre vale 1 y «bajo» siempre vale 0, así que muestra un 2 que no cambia.', en: 'The right one uses constants: "high" is always 1 and "low" always 0, so it shows a 2 that never changes.' },
+  ],
+  'ex-ring': [
+    { es: 'Tres NOT en círculo: cada una invierte lo que le manda la anterior, y la última vuelve a la primera.', en: 'Three NOTs in a circle: each inverts what the previous one sends, and the last goes back to the first.' },
+    { es: 'Nunca se asienta: cuando una cambia, la siguiente cambia un instante después. Eso es un oscilador, un reloj hecho solo con compuertas.', en: 'It never settles: when one changes, the next changes a moment later. That is an oscillator, a clock made of gates alone.' },
+    { es: 'Cada compuerta tarda 1 ms en responder (lo dice el cartel debajo). Tres compuertas, dos cambios por vuelta: la onda dura 6 ms.', en: 'Each gate takes 1 ms to answer (the label under it says so). Three gates, two changes per turn: the wave lasts 6 ms.' },
+    { es: 'Probá seleccionar una NOT y cambiar su «Retardo (ms)»: la onda se hace más lenta o más rápida. Sin retardo no tendría tiempo de cambiar y no oscilaría.', en: 'Try selecting a NOT and changing its "Delay (ms)": the wave gets slower or faster. With no delay it would have no time to change and would not oscillate.' },
+  ],
+  'ex-pico-fade': [
+    { es: 'Una Raspberry Pi Pico que sube y baja el brillo de un LED en GP16 con analogWrite.', en: 'A Raspberry Pi Pico that raises and lowers the brightness of an LED on GP16 with analogWrite.' },
+    { es: 'Es PWM: el pin se prende y apaga muy rápido y el LED muestra el promedio. La Pico tiene un bloque de hardware que lo hace solo.', en: 'It is PWM: the pin switches on and off very fast and the LED shows the average. The Pico has a hardware block that does it by itself.' },
+  ],
   'ex-pico-oled': [
     { es: 'La misma pantalla OLED en una Raspberry Pi Pico: SDA en GP4 y SCL en GP5, que es lo que usa Wire por defecto en la Pico.', en: 'The same OLED screen on a Raspberry Pi Pico: SDA on GP4 and SCL on GP5, which is what Wire uses by default on the Pico.' },
     { es: 'El programa es el mismo que el del Arduino: cambia el chip, no el código que habla con la pantalla.', en: 'The sketch is the same as the Arduino one: the chip changes, not the code that talks to the screen.' },

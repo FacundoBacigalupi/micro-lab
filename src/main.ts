@@ -757,17 +757,18 @@ function render(): void {
 
   // Live wires are drawn last so that they stay visible where paths meet.
   const level = (w: Wire) => sim.pin(pathOf(w.from.part), 'o', w.from.pin);
-  // Frames go behind everything and the arrows of the notes on top of it.
+  // Frames and the notes that point go behind the wires, so that a wire that crosses one is still seen; the arrows go on top.
+  const behind = (p: Part) => p.type === 'frame' || (p.type === 'note' && !!p.target);
   const arrows = circuit.parts
     .map((p) => arrowPath(p, circuit.parts))
     .filter((d): d is string => d !== null)
     .map((d) => `<path class="callout-arrow" d="${d}"/>`)
     .join('');
   scene.innerHTML =
-    circuit.parts.filter((p) => p.type === 'frame').map(part).join('') +
+    circuit.parts.filter(behind).map(part).join('') +
     [...circuit.wires].sort((a, b) => level(a) - level(b)).map(wire).join('') +
     dots +
-    circuit.parts.filter((p) => p.type !== 'frame').map(part).join('') +
+    circuit.parts.filter((p) => !behind(p)).map(part).join('') +
     arrows +
     overlay;
 

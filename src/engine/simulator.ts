@@ -158,6 +158,13 @@ export class Simulator {
     this.gates.forEach((_, i) => this.enqueue(i));
     this.propagate();
     this.settling = false;
+    // A loop that never settles (a ring of an odd number of NOTs) is not wrong when the gates take time: it
+    // oscillates, and that is what it is for. Let it run in simulated time instead of leaving it stuck.
+    if (this.unstable && this.delayed()) {
+      this.unstable = false;
+      this.gates.forEach((_, i) => this.enqueue(i));
+      this.propagate();
+    }
   }
 
   /** Puts each screen that is wired to the SDA and SCL pins of a chip on that chip's I²C bus. */

@@ -448,6 +448,47 @@ const picoEeprom = sketch(
 place(memoryEeprom, { sck: [500, 260], mosi: [500, 360], miso: [500, 460] });
 place(picoEeprom, { sck: [500, 160], mosi: [500, 260], miso: [500, 360] });
 
+// Seven-segment displays: one lit by hand, one by constants.
+const display7 = chip('ex-seg7', 'Display de 7 segmentos', [
+  ['a', 'switch'],
+  ['b', 'switch'],
+  ['c', 'switch'],
+  ['d', 'switch'],
+  ['e', 'switch'],
+  ['f', 'switch'],
+  ['g', 'switch'],
+  ['hand', 'seg7', 'a', 'b', 'c', 'd', 'e', 'f', 'g'],
+  ['one', 'high'],
+  ['zero', 'low'],
+  // A 2: segments a, b, d, e and g on; c and f off.
+  ['fixed', 'seg7', 'one', 'one', 'zero', 'one', 'one', 'zero', 'one'],
+]);
+place(display7, {
+  a: [60, 40], b: [60, 100], c: [60, 160], d: [60, 220], e: [60, 280], f: [60, 340], g: [60, 400],
+  hand: [260, 120], one: [440, 100], zero: [440, 220], fixed: [600, 100],
+});
+
+// A ring of three NOT gates, each taking 1 ms: it never settles, it oscillates, with a period of 6 ms.
+const ring = chip('ex-ring', 'Anillo de compuertas', [
+  ['n1', 'not', 'n3'],
+  ['n2', 'not', 'n1'],
+  ['n3', 'not', 'n2'],
+  ['p1', 'probe', 'n1'],
+  ['p2', 'probe', 'n2'],
+  ['p3', 'probe', 'n3'],
+]);
+for (const part of ring.circuit.parts) if (part.type === 'not') part.delay = 1;
+place(ring, { n1: [100, 60], n2: [320, 60], n3: [540, 60], p1: [100, 240], p2: [320, 240], p3: [540, 240] });
+
+const picoFade = sketch(
+  'pico-fade',
+  chip('ex-pico-fade', 'Raspberry Pi Pico: brillo (PWM)', [
+    ['u', 'pico'],
+    ['GP16', 'led', ['u', 16]],
+    ['pin16', 'probe', ['u', 16]],
+  ]),
+);
+
 const picoOled = sketch(
   'pico-oled',
   chip('ex-pico-oled', 'Raspberry Pi Pico: pantalla OLED', [
@@ -613,6 +654,7 @@ export const EXAMPLES: ChipDef[] = [
   shift4,
   counter4,
   waves,
+  ring,
   programMemory,
   cpu,
   blink,
@@ -628,9 +670,11 @@ export const EXAMPLES: ChipDef[] = [
   arm,
   screen,
   melody,
+  display7,
   screenOled,
   memoryEeprom,
   picoEeprom,
+  picoFade,
   picoOled,
 ];
 

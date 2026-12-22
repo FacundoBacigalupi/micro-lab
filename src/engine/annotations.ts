@@ -253,6 +253,23 @@ export const CALLOUTS: Record<string, Callout[]> = {
     c('m', 'EEPROM de 32 kB: guarda bytes. Abajo ves los primeros 8.', '32 kB EEPROM: it stores bytes. Below you see the first 8.', 'bottom'),
     c('sck', 'Sondas: el reloj, lo que se manda y lo que se contesta.', 'Probes: the clock, what is sent and what is answered.', 'right'),
   ],
+  'ex-seg7': [
+    c('a', 'Cada interruptor prende una barrita del display: a (arriba), b, c, d (abajo), e, f y g (al medio).', 'Each switch lights one bar of the display: a (top), b, c, d (bottom), e, f and g (middle).', 'left'),
+    c('hand', 'Display de 7 segmentos: con sus siete barritas se arman los números y algunas letras.', 'Seven-segment display: its seven bars make the numbers and some letters.', 'top'),
+    c('one', 'Constante «alto»: siempre vale 1, sin necesidad de un interruptor.', 'The "high" constant: it is always 1, with no need for a switch.', 'top'),
+    c('zero', 'Constante «bajo»: siempre vale 0.', 'The "low" constant: it is always 0.', 'bottom'),
+    c('fixed', 'Este display tiene cada barrita atada a una constante: muestra siempre un 2.', 'Each bar of this display is tied to a constant: it always shows a 2.', 'bottom'),
+  ],
+  'ex-ring': [
+    c('n1', 'NOT: invierte lo que recibe, pero tarda 1 ms en hacerlo.', 'NOT: inverts what it gets, but takes 1 ms to do it.', 'top'),
+    c('n3', 'La última vuelve a la primera: así el círculo nunca se queda quieto.', 'The last one goes back to the first: that is why the circle never rests.', 'top'),
+    c('p2', 'Sondas: las tres ondas son iguales pero cada una llega 1 ms después que la anterior.', 'Probes: the three waves are the same but each arrives 1 ms after the one before.', 'bottom'),
+  ],
+  'ex-pico-fade': [
+    c('u:GP16', 'GP16 hace PWM: se prende y apaga miles de veces por segundo.', 'GP16 does PWM: it switches on and off thousands of times a second.', 'right'),
+    c('GP16', 'Cuanto más tiempo pasa prendido el pin, más brilla el LED.', 'The longer the pin spends on, the brighter the LED.', 'top'),
+    c('pin16', 'La sonda muestra los pulsos: se ensanchan al subir el brillo.', 'The probe shows the pulses: they get wider as the brightness goes up.', 'bottom'),
+  ],
   'ex-pico-oled': [
     c('u:GP4', 'GP4 es SDA: el cable de datos de I²C.', 'GP4 is SDA: the I²C data wire.', 'right'),
     c('u:GP5', 'GP5 es SCL: el reloj de I²C.', 'GP5 is SCL: the I²C clock.', 'right'),
@@ -280,6 +297,8 @@ export const GROUPS: Record<string, Group[]> = {
   'ex-blink': [g('Arduino', 'Arduino', ['u'])],
   'ex-binary': [g('Lo que se ve', 'What you see', ['hex', 'D8', 'D9', 'D10'])],
   'ex-echo': [g('Entrada', 'Input', ['D2']), g('Salida', 'Output', ['D13'])],
+  'ex-seg7': [g('A mano', 'By hand', ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'hand']), g('Con constantes', 'With constants', ['one', 'zero', 'fixed'])],
+  'ex-ring': [g('El anillo', 'The ring', ['n1', 'n2', 'n3'])],
   'ex-eeprom': [g('Bus SPI', 'SPI bus', ['m']), g('Analizador', 'Analyzer', ['sck', 'mosi', 'miso'])],
   'ex-pico-eeprom': [g('Bus SPI', 'SPI bus', ['m']), g('Analizador', 'Analyzer', ['sck', 'mosi', 'miso'])],
 };

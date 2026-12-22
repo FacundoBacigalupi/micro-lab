@@ -72,6 +72,8 @@
 
 - [x] Frames and notes that point (an arrow to a part or a pin), in the editor and in the examples
 - [x] Every example explains each part and pin with notes that point, for someone who knows nothing
+- [x] Examples for what had none: the seven-segment display and the constants, a ring of gates with delay (an oscillator), PWM on the Pico
+- [ ] Examples for I²C on the analyzer and for the ATtiny85 analog inputs, once their signals are drawn
 
 - [x] Challenges: from NAND only, and to match a truth table (12 so far)
 - [x] A limit on gates in some challenges (XOR 4, half adder 5, full adder 9)

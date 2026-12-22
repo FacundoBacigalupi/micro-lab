@@ -1199,3 +1199,37 @@ describe('SPI EEPROM 25LC256', () => {
     expect(new TextDecoder().decode(sim.eeprom('m')!.slice(0, 9))).toBe('MICRO LAB');
   }, 60000);
 });
+
+describe('examples of displays, delay and PWM', () => {
+  it('shows a 2 on the display with constants and lights the segments that the switches set', () => {
+    const example = EXAMPLES.find((e) => e.id === 'ex-seg7')!;
+    const sim = new Simulator(example.circuit, () => undefined);
+    // Segments a, b, d, e and g of the fixed display are high; c and f are low.
+    const levels = [0, 1, 2, 3, 4, 5, 6].map((i) => sim.pin('fixed', 'i', i));
+    expect(levels).toEqual([1, 1, 0, 1, 1, 0, 1]);
+    sim.setSource('c', true);
+    expect(sim.pin('hand', 'i', 2)).toBe(1);
+  });
+  it('oscillates as a ring of three gates with a delay each, once every 6 ms', () => {
+    const example = EXAMPLES.find((e) => e.id === 'ex-ring')!;
+    const sim = new Simulator(example.circuit, () => undefined);
+    expect(sim.unstable).toBe(false);
+    let rises = 0;
+    let before = sim.pin('n1', 'o', 0);
+    sim.advance(60, () => {
+      const now = sim.pin('n1', 'o', 0);
+      if (now && !before) rises++;
+      before = now;
+    });
+    expect(rises).toBeGreaterThan(8);
+    expect(rises).toBeLessThan(12);
+  });
+  it('fades an LED on the Pico with the PWM block', () => {
+    const example = EXAMPLES.find((e) => e.id === 'ex-pico-fade')!;
+    const sim = new Simulator(example.circuit, () => undefined);
+    let edges = 0;
+    sim.advance(400, () => edges++);
+    // Hundreds of pulses at the PWM frequency, not a few blinks.
+    expect(edges).toBeGreaterThan(200);
+  }, 60000);
+});

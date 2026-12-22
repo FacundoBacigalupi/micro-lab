@@ -64,9 +64,15 @@ export function annotate(defs: ChipDef[]): void {
     const taken: Box[] = parts.filter((p) => p.type !== 'frame').map(boxOf);
     // The arrows already drawn, so that a note put later does not sit on one.
     const lines: [Point, Point][] = [];
+    // Frame edges and title tabs: a note keeps off them, but an arrow may cross them.
+    const edges: Box[] = [];
     frames.forEach((frame, i) => {
       const { title } = GROUPS[def.id][i];
-      taken.push({ x: frame.x + 14, y: frame.y - 13, w: Math.max(title.es.length, title.en.length) * 8 + 20, h: 26 });
+      edges.push({ x: frame.x + 14, y: frame.y - 13, w: Math.max(title.es.length, title.en.length) * 8 + 20, h: 26 });
+      // A note goes wholly inside a frame or wholly outside it: its four edges are in the way too.
+      const { w, h } = size(frame);
+      edges.push({ x: frame.x - 3, y: frame.y - 3, w: w + 6, h: 6 }, { x: frame.x - 3, y: frame.y + h - 3, w: w + 6, h: 6 });
+      edges.push({ x: frame.x - 3, y: frame.y - 3, w: 6, h: h + 6 }, { x: frame.x + w - 3, y: frame.y - 3, w: 6, h: h + 6 });
     });
     (CALLOUTS[def.id] ?? []).forEach((callout, i) => {
       const [id, pin] = callout.target.split(':');
@@ -78,7 +84,7 @@ export function annotate(defs: ChipDef[]): void {
       const at = found ? pinPosition(target, found.side, found.index) : null;
       const aim = at ? { x: target.x + at.x, y: target.y + at.y } : centre(boxOf(target));
       const side = at ? (at.x <= 0 ? 'left' : 'right') : (callout.side ?? 'top');
-      Object.assign(note, place(boxOf(note), boxOf(target), side, aim, !!at, taken, lines));
+      Object.assign(note, place(boxOf(note), boxOf(target), side, aim, !!at, taken, lines, edges));
       lines.push([centre(boxOf(note)), aim]);
       parts.push(note);
       taken.push(boxOf(note));
@@ -106,7 +112,7 @@ function crosses(a: Point, b: Point, boxes: Box[]): boolean {
  * The spot for a note of the size `note` beside `target` that touches none of `taken`: the closest one to `aim`,
  * with a little extra cost for the sides other than the one wanted, and a lot for an arrow that would cross a part.
  */
-function place(note: Box, target: Box, wanted: 'top' | 'bottom' | 'left' | 'right', aim: Point, toPin: boolean, taken: Box[], lines: [Point, Point][]): Point {
+function place(note: Box, target: Box, wanted: 'top' | 'bottom' | 'left' | 'right', aim: Point, toPin: boolean, taken: Box[], lines: [Point, Point][], edges: Box[]): Point {
   let best: (Point & { cost: number }) | undefined;
   // The part itself is no obstacle for an arrow that goes to the part, but it is for one that goes to a pin.
   const solid = toPin ? taken : taken.filter((other) => !(other.x === target.x && other.y === target.y && other.w === target.w && other.h === target.h));
@@ -119,7 +125,7 @@ function place(note: Box, target: Box, wanted: 'top' | 'bottom' | 'left' | 'righ
         const x = side === 'left' ? target.x - note.w - gap : side === 'right' ? target.x + target.w + gap : snap(target.x + (target.w - note.w) / 2) + along;
         const y = side === 'top' ? target.y - note.h - gap : side === 'bottom' ? target.y + target.h + gap : snap(target.y + (target.h - note.h) / 2) + along;
         const box = { x: snap(x), y: snap(y), w: note.w, h: note.h };
-        if (taken.some((other) => touches(box, other, 10))) continue;
+        if (taken.some((other) => touches(box, other, 10)) || edges.some((other) => touches(box, other, 4))) continue;
         const from = centre(box);
         const cost = Math.hypot(from.x - aim.x, from.y - aim.y) + (side === wanted ? 0 : 120) + (crosses(from, aim, solid) ? 400 : 0) + (lines.some(([a, b]) => crosses(a, b, [box])) ? 400 : 0);
         if (!best || cost < best.cost) best = { x: box.x, y: box.y, cost };
