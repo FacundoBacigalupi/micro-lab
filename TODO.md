@@ -70,6 +70,9 @@
 
 ## Learning and showing off
 
+- [x] Frames and notes that point (an arrow to a part or a pin), in the editor and in the examples
+- [x] Every example explains each part and pin with notes that point, for someone who knows nothing
+
 - [x] Challenges: from NAND only, and to match a truth table (12 so far)
 - [x] A limit on gates in some challenges (XOR 4, half adder 5, full adder 9)
 - [x] Challenges that remember, tried in sequence: SR latch, D latch, D flip-flop

@@ -31,7 +31,7 @@ export const groupTitle = (e: Extension, title: string): string => (e.custom ? t
 
 const BUILT_IN: Extension[] = [
   { id: 'io', name: 'extIo', description: 'extIoText', core: true, parts: ['switch', 'button', 'clock', 'led', 'high', 'low'], examples: [] },
-  { id: 'notes', name: 'extNotes', description: 'extNotesText', core: true, parts: ['note'], examples: [] },
+  { id: 'notes', name: 'extNotes', description: 'extNotesText', core: true, parts: ['note', 'frame'], examples: [] },
   {
     id: 'gates',
     name: 'extGates',

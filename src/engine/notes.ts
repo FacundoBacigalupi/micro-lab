@@ -1,3 +1,4 @@
+import { CALLOUTS, GROUPS } from './annotations';
 import type { Text } from './challenges';
 import type { ChipDef, Part } from './types';
 
@@ -184,9 +185,11 @@ export function applyNotes(defs: ChipDef[]): void {
   }
 }
 
-/** The text a note shows: a lookup for the examples' notes, and the label as written for the others. */
+/** The text a note or a frame shows: a lookup for the examples' notes, and the label as written for the others. */
 export function noteText(label: string | undefined, language: 'es' | 'en'): string {
-  const match = /^note:([^:]+):(\d+)$/.exec(label ?? '');
+  const match = /^(note|callout|frame):([^:]+):(\d+)$/.exec(label ?? '');
   if (!match) return label ?? '';
-  return NOTES[match[1]]?.[Number(match[2])]?.[language] ?? '';
+  const [, kind, id, n] = match;
+  const text = kind === 'note' ? NOTES[id]?.[Number(n)] : kind === 'callout' ? CALLOUTS[id]?.[Number(n)]?.text : GROUPS[id]?.[Number(n)]?.title;
+  return text?.[language] ?? '';
 }

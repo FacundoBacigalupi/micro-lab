@@ -12,7 +12,7 @@ export interface Point {
   y: number;
 }
 
-export const BUILTINS: BuiltinType[] = ['switch', 'button', 'clock', 'led', 'hex', 'probe', 'arduino', 'attiny85', 'pico', 'pot', 'matrix', 'servo', 'buzzer', 'oled', 'eeprom', 'lcd', 'note', 'high', 'low', 'seg7', 'not', 'and', 'or', 'nand', 'nor', 'xor', 'xnor'];
+export const BUILTINS: BuiltinType[] = ['switch', 'button', 'clock', 'led', 'hex', 'probe', 'arduino', 'attiny85', 'pico', 'pot', 'matrix', 'servo', 'buzzer', 'oled', 'eeprom', 'lcd', 'note', 'frame', 'high', 'low', 'seg7', 'not', 'and', 'or', 'nand', 'nor', 'xor', 'xnor'];
 
 /** Gates are called the same in every language. */
 export function partName(type: BuiltinType): string {
@@ -28,6 +28,20 @@ export const escapeHtml = (text: string) =>
 const isBox = (part: Part) => modelOf(part.type) !== undefined || chipId(part.type) !== undefined;
 
 const boxTitle = (part: Part) => modelOf(part.type)?.title ?? chipName(chipId(part.type)!);
+
+/** A sentence cut into lines no longer than `max` letters, for the notes that point. */
+export function wrapText(text: string, max = 30): string[] {
+  const lines: string[] = [];
+  let line = '';
+  for (const word of text.split(/\s+/).filter(Boolean)) {
+    if (line && line.length + word.length + 1 > max) {
+      lines.push(line);
+      line = word;
+    } else line = line ? `${line} ${word}` : word;
+  }
+  if (line) lines.push(line);
+  return lines.length ? lines : [''];
+}
 
 export function size(part: Part): { w: number; h: number } {
   const pins = pinsOf(part, resolve);
@@ -47,6 +61,11 @@ export function size(part: Part): { w: number; h: number } {
   if (part.type === 'oled') return { w: 300, h: 170 };
   if (part.type === 'eeprom') return { w: 200, h: 120 };
   if (part.type === 'lcd') return { w: 300, h: 160 };
+  if (part.type === 'frame') return { w: part.w ?? 240, h: part.h ?? 160 };
+  if (part.type === 'note' && part.target) {
+    const lines = wrapText(noteText(part.label, language));
+    return { w: Math.ceil((Math.max(...lines.map((l) => l.length), 4) * 7.4 + 24) / GRID) * GRID, h: Math.ceil((lines.length * 17 + 16) / GRID) * GRID };
+  }
   if (part.type === 'note') return { w: Math.max(80, Math.ceil((noteText(part.label, language).length * 7.5 + 24) / GRID) * GRID), h: 40 };
   if (isGate(part.type)) return { w: 60, h: 40 };
   return { w: 40, h: 40 };
@@ -180,8 +199,18 @@ export function drawPart(part: Part, level: (side: 'i' | 'o', index: number) => 
       svg += `<rect class="${level('i', i) ? 'seg-on' : 'unlit'}" x="${x}" y="${y}" width="${sw}" height="${sh}" rx="2"/>`;
     });
     pins.inputs.forEach((name, i) => (svg += `<text class="pin-name" x="8" y="${24 + i * GRID}">${name}</text>`));
+  } else if (part.type === 'note' && part.target) {
+    svg += `<rect class="body note callout" width="${w}" height="${h}" rx="4"/>`;
+    wrapText(noteText(part.label, language)).forEach((line, i) => (svg += `<text class="note-text" x="10" y="${22 + i * 17}">${escapeHtml(line)}</text>`));
+    return svg;
   } else if (part.type === 'note') {
     svg += `<rect class="body note" width="${w}" height="${h}" rx="4"/><text class="note-text" x="10" y="25">${escapeHtml(noteText(part.label, language))}</text>`;
+    return svg;
+  } else if (part.type === 'frame') {
+    const title = noteText(part.label, language);
+    svg += `<rect class="frame-box" width="${w}" height="${h}" rx="10"/>`;
+    svg += `<rect class="frame-tab" x="14" y="-13" width="${Math.ceil(title.length * 8 + 20)}" height="26" rx="6"/><text class="frame-title" x="24" y="5">${escapeHtml(title)}</text>`;
+    svg += `<rect class="grip" x="${w - 16}" y="${h - 16}" width="16" height="16" rx="3" data-grip="1"/>`;
     return svg;
   } else if (part.type === 'servo') {
     const angle = extra.angle ?? 90;
@@ -261,4 +290,74 @@ export function drawPart(part: Part, level: (side: 'i' | 'o', index: number) => 
 export function wirePath(a: Point, b: Point): string {
   const bend = Math.max(30, Math.abs(b.x - a.x) / 2);
   return `M${a.x} ${a.y} C${a.x + bend} ${a.y} ${b.x - bend} ${b.y} ${b.x} ${b.y}`;
+}
+
+/** The name a pin goes by in a note that points at it: what the part draws, or `i0`, `o1`... when it draws none. */
+export function pinLabel(part: Part, side: 'i' | 'o', index: number): string {
+  const mcu = modelOf(part.type);
+  if (mcu) {
+    const analog = index >= mcu.inputs.length;
+    return mcu.pinName(analog ? mcu.analog[index - mcu.inputs.length] : mcu.inputs[index], analog);
+  }
+  const pins = pinsOf(part, resolve);
+  return (side === 'i' ? pins.inputs : pins.outputs)[index] || `${side}${index}`;
+}
+
+/** The pin of a part that a note calls `name`. */
+export function pinByLabel(part: Part, name: string): { side: 'i' | 'o'; index: number } | null {
+  const mcu = modelOf(part.type);
+  const pins = pinsOf(part, resolve);
+  const count = (side: 'i' | 'o') => (mcu ? mcu.inputs.length + mcu.analog.length : side === 'i' ? pins.inputs.length : pins.outputs.length);
+  for (const side of ['i', 'o'] as const) {
+    if (mcu && side === 'o') break;
+    for (let i = 0; i < count(side); i++) if (pinLabel(part, side, i) === name) return { side, index: i };
+  }
+  return null;
+}
+
+/** Where a line from the middle of a rectangle towards a point leaves the rectangle. */
+function leaves(box: { x: number; y: number; w: number; h: number }, toward: Point): Point {
+  const c = { x: box.x + box.w / 2, y: box.y + box.h / 2 };
+  const dx = toward.x - c.x;
+  const dy = toward.y - c.y;
+  if (!dx && !dy) return c;
+  const t = Math.min(dx ? box.w / 2 / Math.abs(dx) : Infinity, dy ? box.h / 2 / Math.abs(dy) : Infinity);
+  return { x: c.x + dx * Math.min(1, t), y: c.y + dy * Math.min(1, t) };
+}
+
+/** The path of the arrow of a note that points at something, or null when it does not or the target is gone. */
+export function arrowPath(note: Part, parts: Part[]): string | null {
+  if (!note.target) return null;
+  const [id, pin] = note.target.split(':');
+  const to = parts.find((p) => p.id === id);
+  if (!to) return null;
+  const from = size(note);
+  const box = { x: note.x, y: note.y, ...from };
+  // Parts that show a name under them keep the arrow off it.
+  const target = size(to);
+  if (to.label && to.type !== 'note' && to.type !== 'frame') target.h += 18;
+  let end: Point;
+  const found = pin ? pinByLabel(to, pin) : null;
+  if (found) {
+    const p = pinPosition(to, found.side, found.index);
+    end = { x: to.x + p.x, y: to.y + p.y };
+  } else {
+    end = leaves({ x: to.x, y: to.y, ...target }, { x: box.x + box.w / 2, y: box.y + box.h / 2 });
+    // A box full of pins is pointed at by its title, not by whichever pin is on the way.
+    if (isBox(to) && (end.x === to.x || end.x === to.x + target.w)) end.y = to.y + 12;
+  }
+  const start = leaves(box, end);
+  const length = Math.hypot(end.x - start.x, end.y - start.y);
+  if (length < 8) return null;
+  // Stop short of the pin, so that the head does not hide it.
+  const gap = found ? 8 : 3;
+  const ux = (end.x - start.x) / length;
+  const uy = (end.y - start.y) / length;
+  const tip = { x: end.x - ux * gap, y: end.y - uy * gap };
+  const head = (angle: number) => {
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    return `L${(tip.x - 11 * (ux * cos - uy * sin)).toFixed(1)} ${(tip.y - 11 * (uy * cos + ux * sin)).toFixed(1)}`;
+  };
+  return `M${start.x.toFixed(1)} ${start.y.toFixed(1)} L${tip.x.toFixed(1)} ${tip.y.toFixed(1)} ${head(0.45)} M${tip.x.toFixed(1)} ${tip.y.toFixed(1)} ${head(-0.45)}`;
 }

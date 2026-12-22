@@ -1,0 +1,132 @@
+import { CALLOUTS, GROUPS } from '../engine/annotations';
+import type { ChipDef, Part } from '../engine/types';
+import { GRID, pinByLabel, pinPosition, size } from './draw';
+
+interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+interface Point {
+  x: number;
+  y: number;
+}
+
+/** The room a part takes, with the name it shows under it. */
+const boxOf = (part: Part): Box => {
+  const { w, h } = size(part);
+  return { x: part.x, y: part.y, w, h: part.label && part.type !== 'note' && part.type !== 'frame' ? h + 18 : h };
+};
+const touches = (a: Box, b: Box, margin: number) => a.x < b.x + b.w + margin && a.x + a.w + margin > b.x && a.y < b.y + b.h + margin && a.y + a.h + margin > b.y;
+const snap = (value: number) => Math.round(value / GRID) * GRID;
+const centre = (box: Box): Point => ({ x: box.x + box.w / 2, y: box.y + box.h / 2 });
+
+/** How much an example with notes is spread out, sideways and down: less the bigger it already is. */
+const stretch = (extent: number, most: number, budget: number) => Math.min(most, Math.max(1.15, budget / Math.max(extent, 1)));
+
+/**
+ * Puts the frames and the notes that point on the examples that have them (`GROUPS` and `CALLOUTS`): a frame
+ * is drawn around its parts, and each note goes to a free spot beside the part it explains, so that nothing
+ * needs a position written by hand. Run once, after the examples are built.
+ */
+export function annotate(defs: ChipDef[]): void {
+  for (const def of defs) {
+    if (def.circuit.parts.some((p) => p.type === 'frame' || p.target)) continue;
+    const parts = def.circuit.parts;
+    // Room for the notes: the parts of an example that has notes are spread apart from the top left corner.
+    if (CALLOUTS[def.id]?.length) {
+      const solid = parts.filter((p) => !(p.type === 'note' && !p.target));
+      const left = Math.min(...solid.map((p) => p.x));
+      const top = Math.min(...solid.map((p) => p.y));
+      const width = Math.max(...solid.map((p) => p.x + size(p).w)) - left;
+      const height = Math.max(...solid.map((p) => p.y + size(p).h)) - top;
+      const sx = stretch(width, 1.7, 1900);
+      const sy = stretch(height, 1.45, 1300);
+      for (const part of solid) Object.assign(part, { x: snap(left + (part.x - left) * sx), y: snap(top + (part.y - top) * sy) });
+    }
+    const find = (id: string) => parts.find((p) => p.id === id);
+    const frames: Part[] = [];
+    (GROUPS[def.id] ?? []).forEach((group, i) => {
+      const boxes = group.parts.map((id) => find(id)).filter((p): p is Part => !!p).map(boxOf);
+      if (!boxes.length) return;
+      const left = Math.min(...boxes.map((b) => b.x)) - GRID * 1.2;
+      const top = Math.min(...boxes.map((b) => b.y)) - GRID * 1.8;
+      const right = Math.max(...boxes.map((b) => b.x + b.w)) + GRID * 1.2;
+      const bottom = Math.max(...boxes.map((b) => b.y + b.h)) + GRID * 2;
+      frames.push({ id: `frame-${i}`, type: 'frame', label: `frame:${def.id}:${i}`, x: snap(left), y: snap(top), w: snap(right - left), h: snap(bottom - top) });
+    });
+    // Frames first in the list: they are drawn behind the rest.
+    parts.unshift(...frames);
+
+    // What a note must stay clear of: every part that is not a frame, the title tabs of the frames, and the notes put before it.
+    const taken: Box[] = parts.filter((p) => p.type !== 'frame').map(boxOf);
+    // The arrows already drawn, so that a note put later does not sit on one.
+    const lines: [Point, Point][] = [];
+    frames.forEach((frame, i) => {
+      const { title } = GROUPS[def.id][i];
+      taken.push({ x: frame.x + 14, y: frame.y - 13, w: Math.max(title.es.length, title.en.length) * 8 + 20, h: 26 });
+    });
+    (CALLOUTS[def.id] ?? []).forEach((callout, i) => {
+      const [id, pin] = callout.target.split(':');
+      const target = find(id);
+      if (!target) return;
+      const note: Part = { id: `callout-${i}`, type: 'note', x: 0, y: 0, label: `callout:${def.id}:${i}`, target: callout.target };
+      // A note about a pin goes on the side of the part where the pin is, so that its arrow does not cross the part.
+      const found = pin ? pinByLabel(target, pin) : null;
+      const at = found ? pinPosition(target, found.side, found.index) : null;
+      const aim = at ? { x: target.x + at.x, y: target.y + at.y } : centre(boxOf(target));
+      const side = at ? (at.x <= 0 ? 'left' : 'right') : (callout.side ?? 'top');
+      Object.assign(note, place(boxOf(note), boxOf(target), side, aim, !!at, taken, lines));
+      lines.push([centre(boxOf(note)), aim]);
+      parts.push(note);
+      taken.push(boxOf(note));
+    });
+    // Nothing starts left of or above the corner of the board.
+    const left = Math.min(...parts.map((p) => p.x));
+    const top = Math.min(...parts.map((p) => p.y - (p.type === 'frame' ? 13 : 0)));
+    const dx = left < GRID ? snap(GRID - left) : 0;
+    const dy = top < GRID ? snap(GRID - top) : 0;
+    if (dx || dy) for (const part of parts) Object.assign(part, { x: part.x + dx, y: part.y + dy });
+  }
+}
+
+/** Whether the straight line from `a` to `b` goes through any of the boxes (the ends are left out). */
+function crosses(a: Point, b: Point, boxes: Box[]): boolean {
+  for (let step = 1; step < 24; step++) {
+    const x = a.x + ((b.x - a.x) * step) / 24;
+    const y = a.y + ((b.y - a.y) * step) / 24;
+    if (boxes.some((box) => x > box.x && x < box.x + box.w && y > box.y && y < box.y + box.h)) return true;
+  }
+  return false;
+}
+
+/**
+ * The spot for a note of the size `note` beside `target` that touches none of `taken`: the closest one to `aim`,
+ * with a little extra cost for the sides other than the one wanted, and a lot for an arrow that would cross a part.
+ */
+function place(note: Box, target: Box, wanted: 'top' | 'bottom' | 'left' | 'right', aim: Point, toPin: boolean, taken: Box[], lines: [Point, Point][]): Point {
+  let best: (Point & { cost: number }) | undefined;
+  // The part itself is no obstacle for an arrow that goes to the part, but it is for one that goes to a pin.
+  const solid = toPin ? taken : taken.filter((other) => !(other.x === target.x && other.y === target.y && other.w === target.w && other.h === target.h));
+  for (const reach of [1, 2, 3, 4, 6, 8, 11]) {
+    const gap = reach * GRID;
+    for (const side of ['top', 'bottom', 'right', 'left'] as const) {
+      // Slide along the side, starting where the note is centred on the part.
+      for (const slide of [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6, 8, -8, 10, -10]) {
+        const along = slide * GRID * 2;
+        const x = side === 'left' ? target.x - note.w - gap : side === 'right' ? target.x + target.w + gap : snap(target.x + (target.w - note.w) / 2) + along;
+        const y = side === 'top' ? target.y - note.h - gap : side === 'bottom' ? target.y + target.h + gap : snap(target.y + (target.h - note.h) / 2) + along;
+        const box = { x: snap(x), y: snap(y), w: note.w, h: note.h };
+        if (taken.some((other) => touches(box, other, 10))) continue;
+        const from = centre(box);
+        const cost = Math.hypot(from.x - aim.x, from.y - aim.y) + (side === wanted ? 0 : 120) + (crosses(from, aim, solid) ? 400 : 0) + (lines.some(([a, b]) => crosses(a, b, [box])) ? 400 : 0);
+        if (!best || cost < best.cost) best = { x: box.x, y: box.y, cost };
+      }
+    }
+    // A spot found at this distance that crosses nothing is as good as it gets: farther ones only lengthen the arrow.
+    if (best && best.cost < 400) break;
+  }
+  return best ?? { x: target.x, y: target.y - note.h - GRID * 12 };
+}

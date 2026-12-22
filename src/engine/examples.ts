@@ -444,6 +444,10 @@ const picoEeprom = sketch(
   [{ id: 'so', from: { part: 'm', pin: 0 }, to: { part: 'u', pin: 16 } }],
 );
 
+// Room between the memory and the probes, so that the frames around them do not touch.
+place(memoryEeprom, { sck: [500, 260], mosi: [500, 360], miso: [500, 460] });
+place(picoEeprom, { sck: [500, 160], mosi: [500, 260], miso: [500, 360] });
+
 const picoOled = sketch(
   'pico-oled',
   chip('ex-pico-oled', 'Raspberry Pi Pico: pantalla OLED', [

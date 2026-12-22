@@ -1,7 +1,7 @@
 export type GateType = 'and' | 'or' | 'not' | 'nand' | 'nor' | 'xor' | 'xnor';
 
 /** Built-in part types. Chip instances use `chip:<id>`. */
-export type BuiltinType = GateType | 'switch' | 'button' | 'clock' | 'led' | 'hex' | 'probe' | 'arduino' | 'attiny85' | 'pico' | 'pot' | 'matrix' | 'servo' | 'buzzer' | 'oled' | 'eeprom' | 'lcd' | 'note' | 'high' | 'low' | 'seg7';
+export type BuiltinType = GateType | 'switch' | 'button' | 'clock' | 'led' | 'hex' | 'probe' | 'arduino' | 'attiny85' | 'pico' | 'pot' | 'matrix' | 'servo' | 'buzzer' | 'oled' | 'eeprom' | 'lcd' | 'note' | 'frame' | 'high' | 'low' | 'seg7';
 
 export interface Part {
   id: string;
@@ -21,6 +21,11 @@ export interface Part {
   value?: number;
   /** Position of a switch. */
   on?: boolean;
+  /** A note that points: the part it points at, or `part:PIN` for one of its pins (by the name the part draws). */
+  target?: string;
+  /** Size of a frame. */
+  w?: number;
+  h?: number;
 }
 
 export interface PinRef {

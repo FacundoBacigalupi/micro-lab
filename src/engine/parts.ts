@@ -73,6 +73,7 @@ export function pinsOf(part: Part, resolve: ChipResolver): Pins {
     case 'buzzer':
       return { inputs: ['SIG'], outputs: [] };
     case 'note':
+    case 'frame':
       return { inputs: [], outputs: [] };
     case 'lcd':
       return { inputs: ['RS', 'E', 'D4', 'D5', 'D6', 'D7'], outputs: [] };

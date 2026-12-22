@@ -1,12 +1,13 @@
 import { Analyzer, duty } from './engine/analyzer';
 import { modelOf } from './engine/models';
 import { EXAMPLES } from './engine/examples';
+import { annotate } from './ui/annotate';
 import { chipId, chipPorts, chipUses, isGate, pinsOf } from './engine/parts';
 import { wordsOf } from './engine/pico';
 import { parseHex } from './engine/programs';
 import { Simulator } from './engine/simulator';
 import type { BuiltinType, ChipDef, Circuit, Part, PinRef, Wire } from './engine/types';
-import { BUILTINS, drawPart, escapeHtml, GRID, partName, pinPosition, size, wirePath, type Extra, type Point } from './ui/draw';
+import { arrowPath, BUILTINS, drawPart, escapeHtml, GRID, partName, pinLabel, pinPosition, size, wirePath, type Extra, type Point } from './ui/draw';
 import { language, setLanguage, t, type Key } from './ui/i18n';
 import { elbow, junctions, route } from './ui/router';
 import { compileSketch, highlight } from './ui/code';
@@ -24,6 +25,9 @@ import { openQuick, type Entry } from './ui/quick';
 import { setTheme, theme, THEMES, type Theme } from './ui/theme';
 import './themes.css';
 import './styles.css';
+
+// The examples carry frames and notes that point; they need the sizes of the parts to be placed.
+annotate(EXAMPLES);
 
 const $ = <T extends Element = HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 const board = $<SVGSVGElement>('#board');
@@ -73,8 +77,11 @@ type Drag =
   | { kind: 'pan'; start: Point; origin: Point; button: number; moved: boolean; hit?: string }
   | { kind: 'move'; start: Point; origins: Map<string, Point>; part: string; moved: boolean; before: string }
   | { kind: 'wire'; from: PinEnd; end: Point }
-  | { kind: 'box'; start: Point; end: Point; keep: Set<string> };
+  | { kind: 'box'; start: Point; end: Point; keep: Set<string> }
+  | { kind: 'resize'; part: string; start: Point; w: number; h: number; moved: boolean; before: string };
 let drag: Drag | null = null;
+/** The note that waits for a click on what it should point at. */
+let pointing: string | null = null;
 let lastClick = { part: '', time: 0 };
 
 // ---------------------------------------------------------------- model
@@ -127,6 +134,7 @@ function addPart(type: Part['type'], at: Point): void {
   remember();
   const part: Part = { id: store.newId('p'), type, x: 0, y: 0 };
   if (type === 'note') part.label = t('noteText');
+  if (type === 'frame') Object.assign(part, { label: t('frameTitle'), w: 240, h: 160 });
   if (type === 'switch' || type === 'button' || type === 'led' || type === 'probe' || type === 'pot') {
     // Inputs and outputs get a name, since it becomes the pin name of a chip.
     const prefix = type === 'probe' ? 'CH' : type === 'pot' ? 'P' : t(type === 'led' ? 'outputPrefix' : 'inputPrefix');
@@ -156,13 +164,21 @@ function removeSelected(): void {
   changed();
 }
 
+/** A copied note keeps pointing at the copy of its part when the part was copied with it. */
+function retarget(part: Part, ids: Map<string, string>): Partial<Part> {
+  if (!part.target) return {};
+  const [id, pin] = part.target.split(':');
+  const copy = ids.get(id);
+  return copy ? { target: pin ? `${copy}:${pin}` : copy } : {};
+}
+
 function duplicateSelected(): void {
   if (readOnly()) return;
   const parts = doc.circuit.parts.filter((p) => selected.has(p.id));
   if (!parts.length) return;
   remember();
   const ids = new Map(parts.map((p) => [p.id, store.newId('p')]));
-  for (const part of parts) doc.circuit.parts.push({ ...part, id: ids.get(part.id)!, x: part.x + GRID * 2, y: part.y + GRID * 2 });
+  for (const part of parts) doc.circuit.parts.push({ ...part, id: ids.get(part.id)!, x: part.x + GRID * 2, y: part.y + GRID * 2, ...retarget(part, ids) });
   for (const wire of [...doc.circuit.wires]) {
     const from = ids.get(wire.from.part);
     const to = ids.get(wire.to.part);
@@ -206,13 +222,29 @@ function paste(at?: Point): void {
   const top = Math.min(...clipboard.parts.map((p) => p.y));
   const [dx, dy] = at ? [snap(at.x) - left, snap(at.y) - top] : [GRID * 2, GRID * 2];
   const ids = new Map(clipboard.parts.map((p) => [p.id, store.newId('p')]));
-  for (const part of clipboard.parts) doc.circuit.parts.push({ ...structuredClone(part), id: ids.get(part.id)!, x: part.x + dx, y: part.y + dy });
+  for (const part of clipboard.parts) doc.circuit.parts.push({ ...structuredClone(part), id: ids.get(part.id)!, x: part.x + dx, y: part.y + dy, ...retarget(part, ids) });
   for (const wire of clipboard.wires) {
     doc.circuit.wires.push({ id: store.newId('w'), from: { ...wire.from, part: ids.get(wire.from.part)! }, to: { ...wire.to, part: ids.get(wire.to.part)! } });
   }
   selected = new Set(ids.values());
   // Pasting again puts the next copy further along.
   if (!at) clipboard = structuredClone({ parts: clipboard.parts.map((p) => ({ ...p, x: p.x + dx, y: p.y + dy })), wires: clipboard.wires });
+  changed();
+}
+
+/** Draws a frame around the selected parts, with a title to change. */
+function frameSelected(): void {
+  const parts = doc.circuit.parts.filter((p) => selected.has(p.id) && p.type !== 'frame');
+  if (!parts.length || readOnly()) return;
+  remember();
+  const boxes = parts.map((p) => ({ p, ...size(p) }));
+  const left = Math.min(...boxes.map(({ p }) => p.x)) - GRID * 1.2;
+  const top = Math.min(...boxes.map(({ p }) => p.y)) - GRID * 1.8;
+  const right = Math.max(...boxes.map(({ p, w }) => p.x + w)) + GRID * 1.2;
+  const bottom = Math.max(...boxes.map(({ p, h }) => p.y + h)) + GRID * 2;
+  const frame: Part = { id: store.newId('p'), type: 'frame', label: t('frameTitle'), x: snap(left), y: snap(top), w: snap(right - left), h: snap(bottom - top) };
+  doc.circuit.parts.push(frame);
+  selected = new Set([frame.id]);
   changed();
 }
 
@@ -725,7 +757,19 @@ function render(): void {
 
   // Live wires are drawn last so that they stay visible where paths meet.
   const level = (w: Wire) => sim.pin(pathOf(w.from.part), 'o', w.from.pin);
-  scene.innerHTML = [...circuit.wires].sort((a, b) => level(a) - level(b)).map(wire).join('') + dots + circuit.parts.map(part).join('') + overlay;
+  // Frames go behind everything and the arrows of the notes on top of it.
+  const arrows = circuit.parts
+    .map((p) => arrowPath(p, circuit.parts))
+    .filter((d): d is string => d !== null)
+    .map((d) => `<path class="callout-arrow" d="${d}"/>`)
+    .join('');
+  scene.innerHTML =
+    circuit.parts.filter((p) => p.type === 'frame').map(part).join('') +
+    [...circuit.wires].sort((a, b) => level(a) - level(b)).map(wire).join('') +
+    dots +
+    circuit.parts.filter((p) => p.type !== 'frame').map(part).join('') +
+    arrows +
+    overlay;
 
   const crumbs = [(docName() || t('untitled')) + (doc.dirty ? ' •' : ''), ...inside.map((level) => store.chipName(level.chip) ?? '?')];
   fill(
@@ -844,10 +888,10 @@ function renderInspector(): void {
   knob.value = String(only.value ?? 512);
   const input = $<HTMLInputElement>('#label');
   // A note is a sentence; the names of pins are short.
-  input.maxLength = only.type === 'note' ? 160 : 12;
+  input.maxLength = only.type === 'note' ? 160 : only.type === 'frame' ? 40 : 12;
   if (input.dataset.part !== only.id) {
     input.dataset.part = only.id;
-    input.value = only.type === 'note' ? noteText(only.label, language) : (only.label ?? '');
+    input.value = only.type === 'note' || only.type === 'frame' ? noteText(only.label, language) : (only.label ?? '');
   }
 }
 
@@ -1098,6 +1142,20 @@ board.addEventListener('pointerdown', (event) => {
       return;
     }
   }
+  if (pointing && event.button === 0) {
+    // «Point at»: the next part or pin that is clicked is what the note points to.
+    const note = findPart(pointing);
+    const part = partId ? findPart(partId) : undefined;
+    pointing = null;
+    if (note && part && part.id !== note.id) {
+      remember();
+      const pin = target.dataset.pin !== undefined ? pinLabel(part, target.dataset.side === 'o' ? 'o' : 'i', Number(target.dataset.pin)) : '';
+      note.target = pin ? `${part.id}:${pin}` : part.id;
+      changed();
+    }
+    render();
+    return;
+  }
   const touch = event.pointerType === 'touch';
   if (event.button !== 0 || spaceHeld || (touch && !hit)) {
     // A right click that does not drag opens the menu where it ends.
@@ -1106,7 +1164,13 @@ board.addEventListener('pointerdown', (event) => {
     render();
     return;
   }
-  if (partId && target.dataset.pin !== undefined) {
+  if (partId && target.dataset.grip !== undefined) {
+    const frame = findPart(partId);
+    if (frame && !readOnly()) {
+      selected = new Set([partId]);
+      drag = { kind: 'resize', part: partId, start: at, w: size(frame).w, h: size(frame).h, moved: false, before: JSON.stringify(doc.circuit) };
+    }
+  } else if (partId && target.dataset.pin !== undefined) {
     if (!readOnly()) drag = { kind: 'wire', from: { part: partId, side: target.dataset.side as PinEnd['side'], pin: Number(target.dataset.pin) }, end: at };
   } else if (partId) {
     if (event.shiftKey || multi) {
@@ -1212,6 +1276,13 @@ board.addEventListener('pointermove', (event) => {
       const origin = drag.origins.get(part.id);
       if (origin) Object.assign(part, { x: snap(origin.x + dx), y: snap(origin.y + dy) });
     }
+  } else if (drag.kind === 'resize') {
+    const frame = doc.circuit.parts.find((p) => p.id === (drag as { part: string }).part);
+    if (frame) {
+      drag.moved = true;
+      frame.w = Math.max(80, snap(drag.w + at.x - drag.start.x));
+      frame.h = Math.max(60, snap(drag.h + at.y - drag.start.y));
+    }
   } else if (drag.kind === 'wire') {
     drag.end = at;
   } else {
@@ -1241,6 +1312,12 @@ function release(event: PointerEvent): void {
     // Dropped on empty board: search for the part to connect it to.
     else if (event.type === 'pointerup' && !readOnly() && !(document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-part]')) && Math.hypot(done.end.x - pinPoint(done.from, done.from.side === 'o' ? 'o' : 'i').x, done.end.y - pinPoint(done.from, done.from.side === 'o' ? 'o' : 'i').y) > 30) {
       quickSearch(done.end, done.from);
+    }
+  } else if (done?.kind === 'resize') {
+    if (done.moved) {
+      remember(done.before);
+      doc.dirty = true;
+      saveDraft();
     }
   } else if (done?.kind === 'move') {
     const part = findPart(done.part);
@@ -1433,7 +1510,7 @@ makeSplitter('#split-code', '--code-width', { target: '#code-panel', grow: -1, m
 makeSplitter('#split-serial', '--serial-height', { target: '#serial', vertical: true, grow: -1, min: 40, max: 700 });
 makeSplitter('#split-analyzer', '--analyzer-height', { target: '#analyzer', vertical: true, grow: -1, min: 80, max: 600 });
 
-const NAMEABLE = ['switch', 'button', 'led', 'clock', 'probe', 'pot', 'note'];
+const NAMEABLE = ['switch', 'button', 'led', 'clock', 'probe', 'pot', 'note', 'frame'];
 
 function boardMenu(x: number, y: number, hit?: string): void {
   const at = toWorld({ clientX: x, clientY: y });
@@ -1456,6 +1533,12 @@ function boardMenu(x: number, y: number, hit?: string): void {
       );
     }
     if (NAMEABLE.includes(part.type) && !locked) items.push({ label: t('rename'), run: () => { $<HTMLInputElement>('#label').focus(); $<HTMLInputElement>('#label').select(); } });
+    if (part.type === 'note' && !locked) {
+      items.push(
+        { label: t('pointAt'), run: () => { pointing = part.id; notify(t('pointHint')); } },
+        { label: t('removeArrow'), disabled: !part.target, run: () => { remember(); delete part.target; changed(); } },
+      );
+    }
     if (selected.size > 1 && !locked) {
       items.push({
         label: t('alignMenu'),
@@ -1473,6 +1556,7 @@ function boardMenu(x: number, y: number, hit?: string): void {
       'separator',
       { label: t('busConnect'), disabled: locked || selected.size !== 2, run: connectBus },
       { label: t('chipFromSelection'), disabled: locked, run: chipFromSelection },
+      { label: t('frameSelection'), disabled: locked, run: frameSelected },
       { label: t('selectSeveral'), checked: multi, run: toggleMulti },
       { label: t('duplicate'), hint: 'Ctrl+D', disabled: locked, run: duplicateSelected },
       { label: t('copy'), hint: 'Ctrl+C', run: copySelected },

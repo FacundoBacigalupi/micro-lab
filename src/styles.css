@@ -246,6 +246,13 @@ svg text.digit { font: 600 44px ui-monospace, monospace; fill: var(--high); }
 .body.chip { fill: var(--chip); }
 .body.note { fill: color-mix(in srgb, var(--warning) 22%, var(--surface)); stroke: var(--warning); stroke-dasharray: 4 3; }
 svg text.note-text { text-anchor: start; font-size: 13px; }
+.body.note.callout { stroke-dasharray: none; stroke-width: 1.5; }
+.callout-arrow { fill: none; stroke: var(--warning); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.frame-box { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 9 5; opacity: 0.85; pointer-events: stroke; }
+.frame-tab { fill: var(--accent); }
+svg text.frame-title { fill: #fff; text-anchor: start; font-weight: 600; font-size: 13px; }
+.grip { fill: var(--accent); opacity: 0; cursor: nwse-resize; }
+.part.selected .grip { opacity: 0.9; }
 .stroke { fill: none; stroke: var(--outline); stroke-width: 1.5; }
 .hit { fill: transparent; }
 .part.selected .body { stroke: var(--accent); stroke-width: 2.5; }

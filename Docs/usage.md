@@ -109,6 +109,15 @@ With «Signal propagation» set to something other than instant, every gate answ
 
 Every example opens with notes above the circuit that say what it does and how to try it. They follow the interface language. Select one and use the name box to edit it; once you change it, it becomes plain text in your copy.
 
+### Frames and notes that point
+
+Besides plain notes, there are two ways to say what is what on the board:
+
+- **A note that points.** Right click a note and choose «Point at…», then click a part, or one of its pins, and an arrow joins them. «Remove the arrow» takes it away. The arrow follows the part when you move it. A note that points is shown in several short lines.
+- **A frame.** Select some parts, right click and choose «Frame the selection»: a dashed frame with a title goes around them (change the title with the name box). Move it by its title or its border and resize it by the square that appears at its bottom right corner when it is selected. It sits behind the parts, so it never gets in the way of clicking them. The «Frame» part in the palette adds an empty one.
+
+The examples use both: every part and pin that matters has a note that says what it is and what it does, and the frames group the inputs, the gates and the outputs. They are written for someone who knows nothing about the subject.
+
 ## A minimal computer
 
 The «Minimal computer» example (under *A computer*, with the gates extension) is a small machine made only of the parts of this page. A three-bit counter points at one of eight words of the «Program memory»; each word has an operation bit and four bits of data, and says either «load this number into the accumulator» or «add this number to it». The accumulator is a 4-bit register and the hex display shows it, so it counts 1, 4, 7, 10, 13, 0, 3, 6 and starts again; the three LEDs PC0 to PC2 show the counter (which word is being run). The display does not read the accumulator directly: a register copies it when the clock falls, as a real design would, so the number changes once per cycle (with gate delay a half-changed value can still show for the time of one gate, because the bits of the register do not switch at exactly the same moment). The «4-bit counter» does the same for its display, while its LEDs show the bits as they change. The counter moves when the clock falls and the accumulator takes its value when it rises, so the word is steady when it is used. To write another program, open the memory chip and change which lines feed each output: the words are the ones listed in `rom()` in `src/engine/examples.ts`.
