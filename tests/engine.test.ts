@@ -1224,6 +1224,30 @@ describe('clock faster than the circuit', () => {
     // switch -> xor -> xor -> or: three gates deep.
     expect(sim.longestPath()).toBe(30);
   });
+  it('measures a chain of registers stage by stage, not as the sum of all of them', () => {
+    // Five SR latches (two NORs each) in a row: each one sets from the previous one.
+    const parts: Circuit['parts'] = [{ id: 'r', type: 'switch', x: 0, y: 0 }, { id: 'first', type: 'switch', x: 0, y: 0 }];
+    const wires: Circuit['wires'] = [];
+    let previous = { part: 'first', pin: 0 };
+    for (let k = 0; k < 5; k++) {
+      parts.push({ id: `a${k}`, type: 'nor', x: 0, y: 0 }, { id: `b${k}`, type: 'nor', x: 0, y: 0 });
+      // a = NOR(reset, b), b = NOR(set, a)
+      wires.push(
+        { id: `w${k}1`, from: { part: 'r', pin: 0 }, to: { part: `a${k}`, pin: 0 } },
+        { id: `w${k}2`, from: { part: `b${k}`, pin: 0 }, to: { part: `a${k}`, pin: 1 } },
+        { id: `w${k}3`, from: previous, to: { part: `b${k}`, pin: 0 } },
+        { id: `w${k}4`, from: { part: `a${k}`, pin: 0 }, to: { part: `b${k}`, pin: 1 } },
+      );
+      previous = { part: `a${k}`, pin: 0 };
+    }
+    parts.push({ id: 'l', type: 'led', x: 0, y: 0 });
+    wires.push({ id: 'out', from: previous, to: { part: 'l', pin: 0 } });
+    const sim = new Simulator({ parts, wires }, () => undefined);
+    sim.setGateDelay(10, 0);
+    // One stage is about two gates inside and one to get in: far less than the ten gates of the whole chain.
+    expect(sim.longestPath()).toBeLessThanOrEqual(40);
+    expect(sim.longestPath()).toBeGreaterThanOrEqual(20);
+  });
   it('warns when half a period is shorter than the slowest path, and only then', () => {
     const slow = new Simulator(find('ex-cpu')!.circuit, find);
     slow.setGateDelay(20, 0.1);

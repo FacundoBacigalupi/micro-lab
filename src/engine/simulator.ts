@@ -452,32 +452,81 @@ export class Simulator {
 
   /**
    * The longest time a change can take to cross the circuit, in milliseconds: the delays of the gates along the
-   * slowest path. Loops (latches) are cut where the path comes back to a gate it already went through, so this is
-   * an estimate, and a good one for the combinational logic between registers; a chain of registers adds up.
+   * slowest path. A group of gates that feed each other (a latch, so a flip-flop or a register) is memory: a path ends
+   * at its inputs, and a new one starts at its outputs after the time the group takes inside. So a chain of registers
+   * is measured stage by stage, as a clock sees it, and not as the sum of all of them.
    */
   longestPath(): number {
     if (this.gateDelay <= 0 && !this.hasOwnDelay) return 0;
     if (this.pathCache !== undefined) return this.pathCache;
     const driver = new Map<number, number>();
     this.gates.forEach((gate, i) => driver.set(gate.output, i));
-    const memo = new Map<number, number>();
+    const group = this.loops(driver);
+    // Whether a gate is in a group that feeds itself.
+    const memory = (i: number) => group.sizes.get(group.of[i])! > 1 || this.gates[i].inputs.some((signal) => driver.get(signal) === i);
+    const memos = [new Map<number, number>(), new Map<number, number>()];
     const onPath = new Set<number>();
-    const arrival = (index: number): number => {
+    // The arrival time at the output of a gate. Inside a group only the paths that stay in the group count (`inside`),
+    // which is how long the group takes to answer by itself; outside, a group's output counts from that time.
+    const arrival = (index: number, inside: boolean): number => {
+      const memo = memos[inside ? 1 : 0];
       const known = memo.get(index);
       if (known !== undefined) return known;
       onPath.add(index);
       let before = 0;
       for (const signal of this.gates[index].inputs) {
         const from = driver.get(signal);
-        if (from !== undefined && !onPath.has(from)) before = Math.max(before, arrival(from));
+        if (from === undefined || onPath.has(from)) continue;
+        const same = group.of[from] === group.of[index];
+        if (inside && !same) continue;
+        before = Math.max(before, memory(from) && !same ? arrival(from, true) : arrival(from, inside));
       }
       onPath.delete(index);
       const total = before + this.delayOf(index);
       memo.set(index, total);
       return total;
     };
-    this.pathCache = Math.max(0, ...this.gates.map((_, i) => arrival(i)));
+    this.pathCache = Math.max(0, ...this.gates.map((_, i) => arrival(i, false)));
     return this.pathCache;
+  }
+
+  /** Groups gates that feed each other (strongly connected components): which group each gate is in, and the size of each group. */
+  private loops(driver: Map<number, number>): { of: number[]; sizes: Map<number, number> } {
+    const count = this.gates.length;
+    const index = new Array<number>(count).fill(-1);
+    const low = new Array<number>(count).fill(0);
+    const of = new Array<number>(count).fill(-1);
+    const sizes = new Map<number, number>();
+    const stack: number[] = [];
+    const open = new Array<boolean>(count).fill(false);
+    let next = 0;
+    let groups = 0;
+    const visit = (v: number): void => {
+      index[v] = low[v] = next++;
+      stack.push(v);
+      open[v] = true;
+      // Edges go from the gate that drives an input to the gate that reads it.
+      for (const signal of this.gates[v].inputs) {
+        const w = driver.get(signal);
+        if (w === undefined) continue;
+        if (index[w] < 0) {
+          visit(w);
+          low[v] = Math.min(low[v], low[w]);
+        } else if (open[w]) low[v] = Math.min(low[v], index[w]);
+      }
+      if (low[v] === index[v]) {
+        let size = 0;
+        for (let w = -1; w !== v; ) {
+          w = stack.pop()!;
+          open[w] = false;
+          of[w] = groups;
+          size++;
+        }
+        sizes.set(groups++, size);
+      }
+    };
+    for (let v = 0; v < count; v++) if (index[v] < 0) visit(v);
+    return { of, sizes };
   }
 
   /** When there is a clock and the signals need longer to cross the circuit than half its period: both times, in ms. */

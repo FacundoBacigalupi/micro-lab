@@ -17,7 +17,6 @@
 
 ## Extensions
 
-- [ ] The status bar warns when the clock is faster than the slowest path through the gates; make it more exact by telling apart the path between registers from chains of them
 - [ ] Pico: the cost of busy loops (about 22 million instructions a second in JavaScript, against 125 million on the chip)
 - [ ] ESP32: no emulator in JavaScript that I know of
 - [ ] Extensions that add parts, which needs code: decide how to run it safely, and ask before installing a toolchain
