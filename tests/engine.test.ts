@@ -1101,6 +1101,19 @@ describe.skipIf(!hasCompiler())('ATtiny85 timer 1', () => {
     expect(out.duty).toBeCloseTo(1 - 31 / 125, 1);
     expect(out.flips).toBeGreaterThan(15);
   }, 120000);
+
+  it('lets a program poll the flags of timer 1 without enabling the interrupts', async () => {
+    // The same 1 ms period: PB0 goes high at the compare A flag (30) and low at the overflow flag.
+    const out = await run(
+      'void setup(){ pinMode(0,OUTPUT); OCR1C=124; OCR1A=30; TCCR1=(1<<CS12)|(1<<CS11)|(1<<CS10); } ' +
+        'void loop(){ while(!(TIFR & (1<<OCF1A))); TIFR = (1<<OCF1A); PORTB |= 1; while(!(TIFR & (1<<TOV1))); TIFR = (1<<TOV1); PORTB &= ~1; }',
+      50,
+      0,
+    );
+    if (!out) return;
+    expect(out.duty).toBeCloseTo(1 - 31 / 125, 1);
+    expect(out.flips).toBeGreaterThan(15);
+  }, 120000);
 });
 
 describe.skipIf(!hasCompiler())('ATtiny85 analog input', () => {

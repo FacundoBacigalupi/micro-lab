@@ -143,8 +143,17 @@ export class Attiny85 implements Mcu {
       timer0Flags?.(value, oldValue, address, mask);
       // Writing a one clears a flag; the other flags of timer 1 stay as they were.
       cpu.data[0x58] = (cpu.data[0x58] & ~ownFlags) | (before & ownFlags & ~value);
-      for (const interrupt of flags) if (value & interrupt.flagMask) cpu.clearInterrupt(interrupt);
+      for (const interrupt of flags) {
+        if (!(value & interrupt.flagMask)) continue;
+        cpu.clearInterrupt(interrupt);
+        this.since.set(interrupt, cpu.cycles);
+      }
       return true;
+    };
+    // A program that polls TIFR sees the flags of the events that happened since it cleared them (or since they were raised).
+    cpu.readHooks[0x58] = (address) => {
+      this.catchUp();
+      return cpu.data[address];
     };
     const timer0Enables = cpu.writeHooks[0x59];
     cpu.writeHooks[0x59] = (value, oldValue, address, mask) => {
@@ -156,9 +165,34 @@ export class Attiny85 implements Mcu {
     };
   }
 
+  /** The cycle from which the events of a flag of timer 1 still count: when it was last cleared or raised. */
+  private since = new Map<AVRInterruptConfig, number>();
+
+  /** Raises the flags whose event (the count reaching a compare value or going back to zero) came since they were last looked at. */
+  private catchUp(): void {
+    const { cpu } = this;
+    const { data } = cpu;
+    const code = data[T1.TCCR1] & 15;
+    if (!code) return;
+    const prescale = 1 << (code - 1);
+    const period = (data[T1.OCR1C] + 1) * prescale;
+    const events: [AVRInterruptConfig, number | null][] = [
+      [T1_INTERRUPTS.OVF, 0],
+      [T1_INTERRUPTS.A, data[T1.OCR1A] <= data[T1.OCR1C] ? data[T1.OCR1A] * prescale : null],
+      [T1_INTERRUPTS.B, data[T1.OCR1B] <= data[T1.OCR1C] ? data[T1.OCR1B] * prescale : null],
+    ];
+    for (const [interrupt, offset] of events) {
+      if (offset === null || data[interrupt.flagRegister] & interrupt.flagMask) continue;
+      const since = this.since.get(interrupt) ?? this.origin;
+      const turns = (cycle: number) => Math.floor((cycle - this.origin - offset) / period);
+      if (turns(cpu.cycles) > turns(since)) this.raise(interrupt);
+    }
+  }
+
   /** Raises a flag of timer 1 and, if its interrupt is enabled, asks the processor for it. */
   private raise(interrupt: AVRInterruptConfig): void {
     const { cpu } = this;
+    this.since.set(interrupt, cpu.cycles);
     cpu.data[interrupt.flagRegister] |= interrupt.flagMask;
     if (cpu.data[interrupt.enableRegister] & interrupt.enableMask) cpu.queueInterrupt(interrupt);
   }
