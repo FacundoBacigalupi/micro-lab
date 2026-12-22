@@ -53,7 +53,9 @@
 - [x] Pico: the USB `Serial`, through the emulator's CDC class
 - [x] A warning in the status bar when the clock is faster than the slowest path through the gates
 - [ ] A more exact version of it that tells apart the path between registers from chains of them
-- [ ] Pico: the cost of busy loops (125 MHz in JavaScript is slower than real time), PWM, I²C and SPI
+- [x] Pico: PWM through the emulator's PWM block, with a test
+- [ ] Pico: the cost of busy loops (about 22 million instructions a second in JavaScript, against 125 million on the chip)
+- [ ] Pico: I²C and SPI. The blocks exist in the emulator but nothing is connected to them: it needs parts that talk those buses
 - [ ] Load the Pico emulator and the compiled examples only when they are used (the page went from 177 kB to 446 kB)
 - [ ] ESP32: no emulator in JavaScript that I know of
 - [x] Extensions made of circuits, loaded from a file or exported from your own (`Docs/extensions.md`)

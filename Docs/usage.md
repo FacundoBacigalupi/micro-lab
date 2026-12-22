@@ -67,7 +67,7 @@ Compiling code for it needs another core for `arduino-cli`. When it is missing t
 
 Turn on the «Raspberry Pi Pico» extension and place the chip. It shows GP0 to GP22, GP25 (the light on the board, as GP25 (LED)) and the analog inputs GP26 to GP28, and it runs at 125 MHz. Compile code for it in the page, as with the Uno, or load a `.bin` flash image (the «open folder» button accepts `.hex` and `.bin`). The monitor shows what the program writes to `Serial` (the USB port, which the page answers as a computer would: lines printed before it finishes connecting are lost, as on a real board) and to `Serial1` (UART0, on GP0 and GP1), and what you type goes to both.
 
-Compiling needs the core of the Pico for `arduino-cli`, which is a large download: `npm run core -- pico` shows what it fetches and asks first. A `delay()` puts the chip to sleep and the emulator skips over it, so such programs run at full speed; a loop that never sleeps is slower than real time. Still missing: PWM, I²C and SPI (see the [TODO](../TODO.md)).
+Compiling needs the core of the Pico for `arduino-cli`, which is a large download: `npm run core -- pico` shows what it fetches and asks first. A `delay()` puts the chip to sleep and the emulator skips over it, so such programs run at full speed; a loop that never sleeps is slower than real time (about six seconds of waiting for each simulated one, so an empty `loop()` is the worst case). `analogWrite()` works (the pin is switched by the PWM block of the chip, 1 kHz by default). Still missing: I²C and SPI, which need parts to talk to (see the [TODO](../TODO.md)).
 
 ## LED matrix
 

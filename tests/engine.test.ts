@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import { compile, findCli } from '../server/compile';
 import { UNO } from '../src/engine/arduino';
-import { PICO_TEST_BLINK } from '../src/engine/pico';
+import { PICO_TEST_BLINK, wordsOf } from '../src/engine/pico';
 import { Analyzer, duty } from '../src/engine/analyzer';
 import { busWires } from '../src/engine/bus';
 import { CHALLENGES, TUTORIAL, check } from '../src/engine/challenges';
@@ -972,4 +972,29 @@ describe('challenges with a broken circuit', () => {
     rewire(mux, 'b.1', 'S');
     expect(check(fix('fix-mux'), mux, () => undefined)).toEqual({ ok: true });
   });
+});
+
+describe.skipIf(!hasCompiler())('Raspberry Pi Pico PWM', () => {
+  it('analogWrite gives the duty cycle asked for', async () => {
+    const result = await compile('void setup(){ analogWrite(25, 64); analogWrite(15, 192);} void loop(){ delay(1000); }', 'pico');
+    // Without the Pico core installed there is nothing to compile with: not a failure of the emulator.
+    if (!('bin' in result)) return;
+    const code = wordsOf(Uint8Array.from(atob(result.bin), (c) => c.charCodeAt(0)));
+    const sim = new Simulator({
+      parts: [{ id: 'u', type: 'pico', x: 0, y: 0, program: 'custom', code }, { id: 'a', type: 'led', x: 0, y: 0 }, { id: 'b', type: 'led', x: 0, y: 0 }],
+      // Pin 23 is GP25 (the light on the board) and pin 15 is GP15.
+      wires: [{ id: '1', from: { part: 'u', pin: 23 }, to: { part: 'a', pin: 0 } }, { id: '2', from: { part: 'u', pin: 15 }, to: { part: 'b', pin: 0 } }],
+    }, () => undefined);
+    sim.advance(100);
+    let a = 0;
+    let b = 0;
+    const samples = 2000;
+    for (let i = 0; i < samples; i++) {
+      sim.advance(0.05);
+      a += sim.pin('a', 'i', 0);
+      b += sim.pin('b', 'i', 0);
+    }
+    expect(a / samples).toBeCloseTo(0.25, 1);
+    expect(b / samples).toBeCloseTo(0.75, 1);
+  }, 120000);
 });
