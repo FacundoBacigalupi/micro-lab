@@ -12,7 +12,7 @@ const es = {
   clockFreqLabel: 'Frecuencia (Hz)',
   export: 'Exportar',
   import: 'Importar',
-  title: 'Micro Lab · Circuitos y señales',
+  title: 'Micro Lab · Simulador de circuitos y microcontroladores',
   name: 'Nombre',
   empty:
     'Arrastrá piezas desde la izquierda y unilas tirando de un punto a otro.<br />O tocá «abrir» en un ejemplo para verlo funcionar.',
@@ -364,7 +364,7 @@ const en: Record<Key, string> = {
   clockFreqLabel: 'Frequency (Hz)',
   export: 'Export',
   import: 'Import',
-  title: 'Micro Lab · Circuits and signals',
+  title: 'Micro Lab · Circuit and microcontroller simulator',
   name: 'Name',
   empty: 'Drag parts from the left and pull a wire from one pin to another.<br />Or press “open” on an example to watch it run.',
 

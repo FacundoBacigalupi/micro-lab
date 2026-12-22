@@ -1,4 +1,4 @@
-# <img src="public/icon.svg" alt="" width="34" align="top"> Micro Lab
+# <img src="public/icon-64.png" alt="" width="34" align="top"> Micro Lab
 
 > 📚 Educational project, built with the help of AI.
 
