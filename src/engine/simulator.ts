@@ -502,9 +502,9 @@ export class Simulator {
   }
 
   /** The pixels of the OLED screen at a path: 64 rows of 16 bytes, leftmost pixel in the top bit; and how many times it was written to. */
-  screen(path: string): { bits: Uint8Array; version: number } | undefined {
+  screen(path: string): { bits: Uint8Array; version: number; contrast: number } | undefined {
     const device = this.devices.get(path)?.device;
-    return device instanceof Oled ? { bits: device.bitmap(), version: device.version } : undefined;
+    return device instanceof Oled ? { bits: device.bitmap(), version: device.version, contrast: device.contrast } : undefined;
   }
 
   /** The time (hh:mm:ss) that the clock at a path shows. */

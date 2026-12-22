@@ -115,6 +115,8 @@ export interface Extra {
   angle?: number;
   /** What an OLED screen shows: 64 rows of 16 bytes. */
   bits?: Uint8Array;
+  /** The brightness an OLED screen was told to use, 0 to 255. */
+  contrast?: number;
   /** The first bytes stored in an EEPROM. */
   bytes?: number[];
   /** The time a clock chip shows, hh:mm:ss. */
@@ -228,7 +230,9 @@ export function drawPart(part: Part, level: (side: 'i' | 'o', index: number) => 
         lit += `M${36 + from * 2} ${32 + row * 2}h${(x - from) * 2}v2h${-(x - from) * 2}z`;
       }
     }
-    if (lit) svg += `<path class="oled-on" d="${lit}"/>`;
+    // The contrast command dims the pixels: 0xCF and above (what the usual libraries send) is full brightness.
+    const opacity = 0.25 + 0.75 * Math.min(1, (extra.contrast ?? 0xcf) / 0xcf);
+    if (lit) svg += `<path class="oled-on" d="${lit}" style="opacity:${opacity.toFixed(2)}"/>`;
   } else if (part.type === 'rtc') {
     svg += `<rect class="body" width="${w}" height="${h}" rx="6"/>`;
     pins.inputs.forEach((name, i) => (svg += `<text class="pin-name" x="9" y="${44 + i * GRID}">${name}</text>`));

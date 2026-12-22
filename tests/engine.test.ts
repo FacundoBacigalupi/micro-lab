@@ -1186,6 +1186,29 @@ describe('OLED screen', () => {
   }, 60000);
 });
 
+describe('OLED contrast and start line', () => {
+  it('keeps the contrast it is told and moves the picture up with the start line', () => {
+    const oled = new Oled();
+    const send = (bytes: number[], data = false) => {
+      oled.start();
+      oled.write(data ? 0x40 : 0x00);
+      for (const byte of bytes) oled.write(byte);
+      oled.stop();
+    };
+    send([0xaf, 0xc8, 0xa1]); // on, with both flips as the libraries send
+    send([0x81, 0x30]);
+    expect(oled.contrast).toBe(0x30);
+    // One lit pixel in the top row (bit 0 of the first byte of page 0), then the start line moves memory row 1 to the top.
+    send([0x21, 0, 127, 0x22, 0, 7]);
+    send([0x01, 0x02], true);
+    const rows = () => [...Array(64).keys()].filter((y) => oled.bitmap().slice(y * 16, y * 16 + 16).some((byte) => byte !== 0));
+    expect(rows()).toEqual([0, 1]);
+    send([0x41]);
+    // The pixel of memory row 1 is now at the top, and the one of row 0 has gone round to the bottom.
+    expect(rows()).toEqual([0, 63]);
+  });
+});
+
 describe('I²C temperature sensor registers', () => {
   it('keeps the configuration and the limits, which are read back, and the pointer stays between reads', () => {
     const sensor = new Thermometer();

@@ -19,6 +19,9 @@ export class Oled implements I2cDevice {
   private flipX = false;
   private flipY = false;
   private mode = 2;
+  /** The brightness set with command 0x81 (0 to 255), and the memory row shown at the top (command 0x40 to 0x7F). */
+  contrast = 0x7f;
+  private startLine = 0;
   private column = 0;
   private page = 0;
   private columns: [number, number] = [0, WIDTH - 1];
@@ -94,7 +97,8 @@ export class Oled implements I2cDevice {
       this.needed = count;
       return;
     }
-    if (byte >= 0xb0 && byte <= 0xb7) this.page = byte & 7;
+    if (byte >= 0x40 && byte <= 0x7f) this.startLine = byte & 63;
+    else if (byte >= 0xb0 && byte <= 0xb7) this.page = byte & 7;
     else if (byte <= 0x0f) this.column = (this.column & 0xf0) | byte;
     else if (byte >= 0x10 && byte <= 0x1f) this.column = (this.column & 0x0f) | ((byte & 0x0f) << 4);
     else if (byte === 0xae || byte === 0xaf) this.on = byte === 0xaf;
@@ -107,6 +111,7 @@ export class Oled implements I2cDevice {
 
   private finish(opcode: number, [a, b]: number[]): void {
     if (opcode === 0x20) this.mode = a & 3;
+    else if (opcode === 0x81) this.contrast = a & 0xff;
     else if (opcode === 0x21) {
       this.columns = [a & 0x7f, b & 0x7f];
       this.column = this.columns[0];
@@ -123,7 +128,9 @@ export class Oled implements I2cDevice {
     if (!this.on) return rows;
     for (let column = 0; column < WIDTH; column++) {
       for (let row = 0; row < HEIGHT; row++) {
-        const lit = this.allOn || ((this.memory[(row >> 3) * WIDTH + column] >> (row & 7)) & 1) === 1;
+        // The start line moves the picture up, and the rows that leave at the top come back at the bottom.
+        const source = (row + this.startLine) & 63;
+        const lit = this.allOn || ((this.memory[(source >> 3) * WIDTH + column] >> (source & 7)) & 1) === 1;
         if (lit === this.inverse && !this.allOn) continue;
         // The usual modules are wired so that the image is upright with both flips on, which is what libraries send.
         const x = this.flipX ? column : WIDTH - 1 - column;
