@@ -659,6 +659,23 @@ describe('delay in wires', () => {
     }
   };
 
+  it('also delays the wires that end at a light', () => {
+    setWireDelay(10);
+    try {
+      const sim = new Simulator({
+        parts: [{ id: 's', type: 'switch', x: 0, y: 0 }, { id: 'l', type: 'led', x: 300, y: 0 }],
+        wires: [{ id: 'a', from: { part: 's', pin: 0 }, to: { part: 'l', pin: 0 } }],
+      }, () => undefined);
+      sim.setSource('s', true);
+      // 300 px at 10 ms per 100 px: the light comes on after 30 ms.
+      sim.advance(20);
+      expect(sim.pin('l', 'i', 0)).toBe(0);
+      sim.advance(20);
+      expect(sim.pin('l', 'i', 0)).toBe(1);
+    } finally {
+      setWireDelay(0);
+    }
+  });
   it('has a delay of its own: so many ms for every 100 px, whatever the gates take', () => {
     // 200 px at 10 ms per 100 px: 20 ms on the wire and 20 ms in the gate.
     expect(answer(line(), 20, 10)).toBe(40);

@@ -159,6 +159,19 @@ export class Simulator {
         });
       }
     }
+    // The same for the parts that only show a level (lights, probes and displays). Screens and boards are left out: their
+    // pins are read as a bus, and a delay of its own on each wire would take them apart.
+    if (wireDelay > 0) {
+      for (const key of this.shown) {
+        const signal = this.pins.get(key);
+        const length = this.lengthTo(key);
+        if (!signal || length <= 0) continue;
+        this.gatePaths.push(`${key}:w`);
+        const output = this.signal(`${key}:w`);
+        this.gates.push({ inputs: [signal], output, fn: (v) => v[0], token: 0, wire: length, speed: 1 });
+        this.pins.set(key, output);
+      }
+    }
     this.hasOwnDelay = this.gates.some((gate) => (gate.own ?? 0) > 0 || gate.wire !== undefined);
     this.gates.forEach((gate, i) => {
       for (const signal of gate.inputs) (this.fanout[signal] ??= []).push(i);
@@ -255,6 +268,8 @@ export class Simulator {
   private gatePaths: string[] = [];
   /** Wire -> its length in px, by the pin it ends on. */
   private wireLength = new Map<string, number>();
+  /** Input pins of the parts that only show a level. */
+  private shown: string[] = [];
 
   private build(
     circuit: Circuit,
@@ -273,6 +288,7 @@ export class Simulator {
       const path = prefix + part.id;
       const pins = pinsOf(part, resolve);
       pins.inputs.forEach((_, i) => pending.push({ key: `${path}:i${i}`, path }));
+      if (part.type === 'led' || part.type === 'probe' || part.type === 'hex' || part.type === 'seg7') pins.inputs.forEach((_, i) => this.shown.push(`${path}:i${i}`));
       const id = chipId(part.type);
       if (id !== undefined) {
         const chip = resolve(id);

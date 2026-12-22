@@ -736,7 +736,7 @@ board.addEventListener('pointerleave', () => setHoverNet(''));
 
 let drawnEdges = 0;
 
-/** A pulse runs along a wire for this long (simulated ms) after its level changes: it follows the simulated time, so it stops with the pause. */
+/** A pulse runs along a wire for this long (simulated ms) after its level changes, or for what the delay of the wire says: it follows the simulated time, so it stops with the pause. */
 const PULSE_MS = 300;
 let showPulses = localStorage.getItem('micro-lab.pulses') === '1';
 /** When each wire last changed level (simulated ms), and the level it had when the board was last drawn. */
@@ -784,7 +784,11 @@ function render(): void {
     let pulse = '';
     const since = pulses.get(key);
     if (since !== undefined) {
-      const progress = (sim.time - since) / PULSE_MS;
+      // With a delay in the wires the pulse takes what the signal takes to arrive; otherwise a fixed time.
+      const a = circuit.parts.find((p) => p.id === w.from.part);
+      const b = circuit.parts.find((p) => p.id === w.to.part);
+      const duration = getWireDelay() > 0 && a && b ? Math.max(20, (getWireDelay() * Math.hypot(a.x - b.x, a.y - b.y)) / 100) : PULSE_MS;
+      const progress = (sim.time - since) / duration;
       if (!showPulses || progress >= 1 || progress < 0) pulses.delete(key);
       else pulse = `<path class="pulse ${high ? 'high' : ''}" d="${d}" pathLength="100" style="stroke-dasharray:8 200;stroke-dashoffset:${(8 - progress * 108).toFixed(1)}"/>`;
     }

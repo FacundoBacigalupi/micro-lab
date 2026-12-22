@@ -36,7 +36,7 @@ Everyone hosts it on their own machine, so it has to be easy to install and open
 
 ## Signal
 
-- [ ] Delay for wires that end at lights, screens or boards (the pulse along a wire is drawn, but it lasts a fixed 300 ms, not the delay of the wire)
+- [ ] Delay for wires that end at screens and boards (lights, probes and displays have it already); their pins are read as a bus, so each wire would need its own delay without taking the bus apart
 
 ## Microcontroller
 
