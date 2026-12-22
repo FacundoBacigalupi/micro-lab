@@ -11,6 +11,9 @@ import { Servo } from './servo';
 import { chipId, chipPorts, GATES, isGate, pinsOf } from './parts';
 import type { ChipResolver, Circuit, Part } from './types';
 
+/** How long a kind of gate takes next to an AND: an inverter is one stage, a NAND or a NOR is a little faster than an AND (which is a NAND and an inverter), an XOR is several stages. */
+const KIND_SPEED: Record<string, number> = { not: 0.5, nand: 0.7, nor: 0.7, and: 1, or: 1, xor: 1.6, xnor: 1.6 };
+
 interface Gate {
   inputs: number[];
   output: number;
@@ -19,6 +22,8 @@ interface Gate {
   planned?: number;
   /** The delay set on this gate itself, if any. */
   own?: number;
+  /** How long this kind of gate takes compared with the general delay (used when the delays go by kind). */
+  speed: number;
   /** Tells an output change that is on its way from one that was cancelled. */
   token: number;
 }
@@ -96,6 +101,8 @@ export class Simulator {
 
   /** Milliseconds a gate takes to answer; 0 means the signal gets everywhere at once. */
   private gateDelay = 0;
+  /** Whether each kind of gate has its own delay, by `KIND_SPEED`. */
+  private byKind = false;
   /** How much each gate's delay differs from the nominal one, as a fraction: every gate is made a little different. */
   private variation = 0;
   /** True while the circuit settles on its own at start: no delays. */
@@ -130,6 +137,7 @@ export class Simulator {
       this.edges = previous.edges;
       this.defaultHertz = previous.defaultHertz;
       this.gateDelay = previous.gateDelay;
+      this.byKind = previous.byKind;
       this.variation = previous.variation;
       for (let s = 1; s < this.keys.length; s++) {
         const old = previous.signalOf.get(this.keys[s]);
@@ -242,7 +250,7 @@ export class Simulator {
         pins.outputs.forEach((_, i) => this.signal(`${path}:o${i}`));
       } else if (isGate(part.type)) {
         this.gatePaths.push(path);
-        this.gates.push({ inputs: pins.inputs.map(() => 0), output: this.signal(`${path}:o0`), fn: GATES[part.type], token: 0, own: part.delay });
+        this.gates.push({ inputs: pins.inputs.map(() => 0), output: this.signal(`${path}:o0`), fn: GATES[part.type], token: 0, own: part.delay, speed: KIND_SPEED[part.type] ?? 1 });
       } else if (pins.outputs.length && !this.alias.has(`${path}:o0`)) {
         this.sources.push({ path, part, signal: this.signal(`${path}:o0`) });
       }
@@ -365,7 +373,7 @@ export class Simulator {
   private delayOf(index: number): number {
     const gate = this.gates[index];
     // Always a little time, so that a loop of gates cannot go round forever at one instant.
-    return Math.max(0.001, (gate.own ?? this.gateDelay) * (1 + this.variation * (unit(this.gatePaths[index]) * 2 - 1)));
+    return Math.max(0.001, (gate.own ?? this.gateDelay * (this.byKind ? gate.speed : 1)) * (1 + this.variation * (unit(this.gatePaths[index]) * 2 - 1)));
   }
 
   /**
@@ -414,10 +422,11 @@ export class Simulator {
    * Sets how long gates take to answer, in milliseconds of simulated time (0: instantly),
    * and how much (0 to 1) each gate strays from that. The variation of a gate is fixed by where it is.
    */
-  setGateDelay(ms: number, variation = this.variation): void {
-    if (ms === this.gateDelay && variation === this.variation) return;
+  setGateDelay(ms: number, variation = this.variation, byKind = this.byKind): void {
+    if (ms === this.gateDelay && variation === this.variation && byKind === this.byKind) return;
     this.gateDelay = ms;
     this.variation = variation;
+    this.byKind = byKind;
     this.pathCache = undefined;
     this.events = [];
     for (const gate of this.gates) {

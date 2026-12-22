@@ -111,7 +111,7 @@ Everyone hosts it on their own machine, so it has to be easy to install and open
 - [x] Optional gate delay (instant or slow-motion real propagation)
 - [ ] Delay in wires, and a pulse travelling along them
 - [x] A delay per gate, and a variation between gates
-- [ ] A delay per kind of gate
+- [x] A delay per kind of gate (Simulation → «Delay by kind of gate»: NOT 0.5, NAND and NOR 0.7, AND and OR 1, XOR and XNOR 1.6 times the general delay; off by default)
 
 ## Microcontroller
 

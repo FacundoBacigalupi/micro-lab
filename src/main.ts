@@ -51,6 +51,8 @@ interface Tab {
 let gateDelay = Number(localStorage.getItem('micro-lab.gate-delay')) || 0;
 /** How different each gate is from the nominal delay, as a fraction. Kept between visits. */
 let variation = Number(localStorage.getItem('micro-lab.gate-variation') ?? 0.1);
+/** Whether each kind of gate has its own delay (an inverter is faster than an XOR). Kept between visits. */
+let byKind = localStorage.getItem('micro-lab.gate-by-kind') === '1';
 
 const stored = store.loadTabs();
 const tabs: Tab[] = stored.docs.map((it) => {
@@ -431,7 +433,7 @@ function show(index: number): void {
   selected.clear();
   // Rebuilt from the previous one, since the chips it uses may have changed.
   sim = new Simulator(doc.circuit, store.resolve, tab.sim);
-  sim.setGateDelay(gateDelay, variation);
+  sim.setGateDelay(gateDelay, variation, byKind);
   $('#compile-output').textContent = '';
   glow.clear();
   saveDraft();
@@ -2073,7 +2075,7 @@ function topMenu(name: string): MenuItem[] {
           run: () => {
             gateDelay = ms;
             localStorage.setItem('micro-lab.gate-delay', String(ms));
-            sim.setGateDelay(ms, variation);
+            sim.setGateDelay(ms, variation, byKind);
             render();
           },
         })),
@@ -2085,10 +2087,19 @@ function topMenu(name: string): MenuItem[] {
           run: () => {
             variation = fraction;
             localStorage.setItem('micro-lab.gate-variation', String(fraction));
-            sim.setGateDelay(gateDelay, fraction);
+            sim.setGateDelay(gateDelay, fraction, byKind);
             render();
           },
         })),
+      },
+      {
+        label: mark(byKind, t('delayByKind')),
+        run: () => {
+          byKind = !byKind;
+          localStorage.setItem('micro-lab.gate-by-kind', byKind ? '1' : '0');
+          sim.setGateDelay(gateDelay, variation, byKind);
+          render();
+        },
       },
     ];
   }
@@ -2342,7 +2353,7 @@ document.addEventListener('visibilitychange', () => {
 translate();
 renderPalette();
 fit();
-sim.setGateDelay(gateDelay, variation);
+sim.setGateDelay(gateDelay, variation, byKind);
 render();
 fit();
 render();

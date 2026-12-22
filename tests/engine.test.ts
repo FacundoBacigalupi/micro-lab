@@ -1204,6 +1204,29 @@ describe('OLED screen', () => {
   }, 60000);
 });
 
+describe('delay by kind of gate', () => {
+  it('makes an inverter answer sooner when the delays go by kind', () => {
+    const circuit: Circuit = {
+      parts: [{ id: 's', type: 'switch', x: 0, y: 0, on: true }, { id: 'n', type: 'not', x: 10, y: 0 }, { id: 'l', type: 'led', x: 20, y: 0 }],
+      wires: [{ id: '1', from: { part: 's', pin: 0 }, to: { part: 'n', pin: 0 } }, { id: '2', from: { part: 'n', pin: 0 }, to: { part: 'l', pin: 0 } }],
+    };
+    // How long the light takes to follow the inverter after the switch is turned off (the inverter goes 0 -> 1).
+    const wait = (byKind: boolean) => {
+      const sim = new Simulator(structuredClone(circuit), () => undefined);
+      sim.setGateDelay(100, 0, byKind);
+      sim.advance(500);
+      sim.setSource('s', false);
+      for (let t = 0; t < 400; t += 5) {
+        sim.advance(5);
+        if (sim.pin('l', 'i', 0) === 1) return t + 5;
+      }
+      return Infinity;
+    };
+    expect(wait(false)).toBeGreaterThanOrEqual(95);
+    expect(wait(true)).toBeLessThanOrEqual(55);
+  });
+});
+
 describe('OLED on SPI', () => {
   it('shows what the Arduino draws through SPI, with DC telling commands from data', { timeout: 120_000 }, () => {
     const example = EXAMPLES.find((e) => e.id === 'ex-oled-spi')!;
