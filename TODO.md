@@ -56,7 +56,8 @@
 
 - [x] Challenges: from NAND only, and to match a truth table (12 so far)
 - [x] A limit on gates in some challenges (XOR 4, half adder 5, full adder 9)
-- [ ] More kinds of challenge: fix a broken circuit, sequential ones (a latch, a counter)
+- [x] Challenges that remember, tried in sequence: SR latch, D latch, D flip-flop
+- [ ] More kinds of challenge: fix a broken circuit, a counter
 - [x] A tutorial in steps (switch and light → half adder → full adder → 2-bit → 4-bit calculator), inside Challenges
 - [ ] A mega build that shows what the page can do and gives ideas (Doom itself will not fit an ATmega328P, so something in that spirit)
 - [x] A tutorial on how to add and write your own extensions (`Docs/extensions.md`; covers circuit packs only)

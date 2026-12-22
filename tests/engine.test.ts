@@ -767,7 +767,8 @@ describe('challenges', () => {
 
   it('every challenge can be solved by its own answer table', () => {
     for (const challenge of [...CHALLENGES, ...TUTORIAL]) {
-      expect(challenge.answer(challenge.inputs.map(() => 0))).toHaveLength(challenge.outputs.length);
+      if (challenge.answer) expect(challenge.answer(challenge.inputs.map(() => 0))).toHaveLength(challenge.outputs.length);
+      else expect(challenge.sequence!.every((step) => step.set.length === challenge.inputs.length && step.expect.length === challenge.outputs.length)).toBe(true);
     }
   });
 });
@@ -775,7 +776,7 @@ describe('challenges', () => {
 describe('tutorial', () => {
   it('asks for the sums of 4-bit numbers', () => {
     const step = TUTORIAL.find((c) => c.id === 'tut-add4')!;
-    expect(step.answer([1, 0, 1, 1, 0, 1, 1, 1])).toEqual([1, 0, 0, 1, 0]);
+    expect(step.answer!([1, 0, 1, 1, 0, 1, 1, 1])).toEqual([1, 0, 0, 1, 0]);
   });
   it('a half adder and a full adder from the examples solve the two-bit step', () => {
     const resolve = (id: string) => EXAMPLES.find((e) => e.id === id);
@@ -802,5 +803,21 @@ describe('gate limit', () => {
     const xor = CHALLENGES.find((c) => c.id === 'nand-xor')!;
     expect(check(xor, four, () => undefined)).toEqual({ ok: true });
     expect(check({ ...xor, max: 3 }, four, () => undefined)).toMatchObject({ ok: false, problem: 'size', expected: 3, found: 4 });
+  });
+});
+
+describe('challenges that remember', () => {
+  const resolve = (id: string) => EXAMPLES.find((e) => e.id === id);
+  for (const [challenge, example] of [['sr-latch', 'ex-sr-latch'], ['d-latch', 'ex-d-latch'], ['d-flip-flop', 'ex-d-flip-flop']]) {
+    it(`${challenge} accepts the example`, () => {
+      const c = CHALLENGES.find((x) => x.id === challenge)!;
+      expect(check(c, resolve(example)!.circuit, resolve)).toEqual({ ok: true });
+    });
+  }
+  it('rejects a D latch that never holds', () => {
+    const c = CHALLENGES.find((x) => x.id === 'd-latch')!;
+    const wire = { parts: [{ id: 'd', type: 'switch', x: 0, y: 0 }, { id: 'e', type: 'switch', x: 0, y: 9 }, { id: 'q', type: 'led', x: 0, y: 0 }, { id: 'n', type: 'led', x: 0, y: 9 }],
+      wires: [{ id: '1', from: { part: 'd', pin: 0 }, to: { part: 'q', pin: 0 } }, { id: '2', from: { part: 'e', pin: 0 }, to: { part: 'n', pin: 0 } }] } as Circuit;
+    expect(check(c, wire, () => undefined)).toMatchObject({ ok: false, problem: 'wrong' });
   });
 });

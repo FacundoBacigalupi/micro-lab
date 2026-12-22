@@ -64,7 +64,7 @@ function begin(challenge: Challenge, circuit: () => Circuit): void {
       if (next) begin(next, circuit);
       return;
     }
-    const bits = (list: number[]) => list.join('');
+    const bits = (list: (number | null)[]) => list.map((v) => v ?? '-').join('');
     result.textContent =
       verdict.problem === 'inputs' ? t('challengeNeedInputs', { expected: verdict.expected!, found: verdict.found! })
       : verdict.problem === 'outputs' ? t('challengeNeedOutputs', { expected: verdict.expected!, found: verdict.found! })
@@ -101,10 +101,10 @@ export function openChallenges(circuit: () => Circuit): void {
   box.addEventListener('pointerdown', (event) => event.target === box && close());
   window.addEventListener('keydown', onKey, true);
   const done = solved();
-  for (const group of ['tutorial', 'nand', 'table'] as const) {
+  for (const group of ['tutorial', 'nand', 'table', 'memory'] as const) {
     const heading = document.createElement('p');
     heading.className = 'ch-group';
-    heading.textContent = t(group === 'tutorial' ? 'challengeTutorial' : group === 'nand' ? 'challengeNand' : 'challengeTable');
+    heading.textContent = t(group === 'tutorial' ? 'challengeTutorial' : group === 'nand' ? 'challengeNand' : group === 'memory' ? 'challengeMemory' : 'challengeTable');
     list.append(heading);
     for (const challenge of group === 'tutorial' ? TUTORIAL : CHALLENGES.filter((c) => c.group === group)) {
       const card = document.createElement('div');

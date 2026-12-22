@@ -16,12 +16,14 @@ export interface Challenge {
   inputs: string[];
   outputs: string[];
   /** The expected outputs for the inputs (bit 0 of `row` is the first input). */
-  answer: (bits: number[]) => number[];
+  answer?: (bits: number[]) => number[];
+  /** For circuits that remember: inputs to set one after the other, and the outputs to see after each (`null`: any). Change one input per step, as the inputs are set in order and a circuit can react to the one in between. */
+  sequence?: { set: number[]; expect: (number | null)[] }[];
   /** Gates the circuit may use: without it any gate is fine. */
   only?: string[];
   /** Most gates the circuit may use, counting those inside chips. */
   max?: number;
-  group: 'nand' | 'table' | 'tutorial';
+  group: 'nand' | 'table' | 'memory' | 'tutorial';
   /** Advice shown while working on it, and what to do once it is done. */
   hint?: Text;
   after?: Text;
@@ -30,7 +32,33 @@ export interface Challenge {
 const bit = (value: boolean | number): number => (value ? 1 : 0);
 const NAND_ONLY = ['nand'];
 
+const hold = (set: number[], expect: (number | null)[]) => ({ set, expect });
+
 export const CHALLENGES: Challenge[] = [
+  {
+    id: 'sr-latch', group: 'memory', inputs: ['S', 'R'], outputs: ['Q', '!Q'],
+    title: { es: 'Latch SR', en: 'SR latch' },
+    goal: { es: 'S pone Q en 1 y R lo pone en 0; con las dos apagadas Q se queda como estaba. !Q es lo contrario de Q.', en: 'S sets Q to 1 and R sets it to 0; with both off Q stays as it was. !Q is the opposite of Q.' },
+    hint: { es: 'Dos compuertas NOR, cada una con la salida de la otra como entrada.', en: 'Two NOR gates, each with the output of the other as an input.' },
+    sequence: [hold([0, 1], [0, 1]), hold([0, 0], [0, 1]), hold([1, 0], [1, 0]), hold([0, 0], [1, 0]), hold([0, 1], [0, 1]), hold([0, 0], [0, 1])],
+  },
+  {
+    id: 'd-latch', group: 'memory', inputs: ['D', 'E'], outputs: ['Q', '!Q'],
+    title: { es: 'Latch D', en: 'D latch' },
+    goal: { es: 'Con E encendido Q copia a D; con E apagado Q guarda el último valor.', en: 'While E is on Q copies D; while E is off Q keeps the last value.' },
+    hint: { es: 'Un latch SR más dos compuertas que solo lo dejan cambiar mientras E está encendido.', en: 'An SR latch plus two gates that let it change only while E is on.' },
+    sequence: [hold([1, 1], [1, 0]), hold([1, 0], [1, 0]), hold([0, 0], [1, 0]), hold([0, 1], [0, 1]), hold([0, 0], [0, 1]), hold([1, 0], [0, 1]), hold([1, 1], [1, 0])],
+  },
+  {
+    id: 'd-flip-flop', group: 'memory', inputs: ['D', 'CLK'], outputs: ['Q', '!Q'],
+    title: { es: 'Flip-flop D', en: 'D flip-flop' },
+    goal: { es: 'Q toma el valor de D solo en el instante en que CLK pasa de apagado a encendido; el resto del tiempo lo ignora.', en: 'Q takes the value of D only at the moment CLK goes from off to on; the rest of the time it ignores D.' },
+    hint: { es: 'Dos latches D en fila: el primero está abierto cuando CLK está apagado y el segundo cuando está encendido.', en: 'Two D latches in a row: the first is open while CLK is off and the second while it is on.' },
+    sequence: [
+      hold([1, 0], [null, null]), hold([1, 1], [1, 0]), hold([0, 1], [1, 0]), hold([0, 0], [1, 0]),
+      hold([0, 1], [0, 1]), hold([1, 1], [0, 1]), hold([1, 0], [0, 1]),
+    ],
+  },
   {
     id: 'nand-not', group: 'nand', only: NAND_ONLY, inputs: ['A'], outputs: ['Q'],
     title: { es: 'NOT con NAND', en: 'NOT from NAND' },
@@ -159,7 +187,7 @@ export interface Verdict {
   expected?: number;
   found?: number;
   type?: string;
-  row?: { inputs: number[]; expected: number[]; got: number[] };
+  row?: { inputs: number[]; expected: (number | null)[]; got: number[] };
 }
 
 /** The gate types used by `circuit` and by the chips inside it, at any depth. */
@@ -200,13 +228,16 @@ export function check(challenge: Challenge, circuit: Circuit, resolve: ChipResol
   }
   const sim = new Simulator(structuredClone(circuit), resolve);
   const n = challenge.inputs.length;
-  for (let row = 0; row < 1 << n; row++) {
-    const inputs = challenge.inputs.map((_, i) => (row >> (n - 1 - i)) & 1);
-    ports.inputs.forEach((part, i) => sim.setSource(part.id, !!inputs[i]));
+  // A table is every combination of inputs; a sequence is the steps it lists, in order.
+  const steps = challenge.sequence ?? Array.from({ length: 1 << n }, (_, row) => {
+    const set = challenge.inputs.map((_, i) => (row >> (n - 1 - i)) & 1);
+    return { set, expect: challenge.answer!(set) };
+  });
+  for (const { set, expect } of steps) {
+    ports.inputs.forEach((part, i) => sim.setSource(part.id, !!set[i]));
     sim.advance(50);
     const got = ports.outputs.map((part) => sim.pin(part.id, 'i', 0));
-    const expected = challenge.answer(inputs);
-    if (got.some((value, i) => value !== expected[i])) return { ok: false, problem: 'wrong', row: { inputs, expected, got } };
+    if (got.some((value, i) => expect[i] !== null && value !== expect[i])) return { ok: false, problem: 'wrong', row: { inputs: set, expected: expect, got } };
   }
   if (challenge.max !== undefined) {
     const used = gateCount(circuit, resolve);
