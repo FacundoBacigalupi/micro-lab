@@ -24,7 +24,8 @@
 - [ ] A bigger CPU: jumps, more registers, a program that can be edited on screen
 - [x] Seven-segment display and constants (high and low)
 - [x] Notes in every example that explain how it works (`src/engine/notes.ts`)
-- [ ] Buses
+- [x] Buses, first step: «Connect as a bus» joins two selected parts pin to pin
+- [ ] Buses, drawn as one thick line, and a way to name and group their wires
 - [x] Challenges: build each piece starting from NAND (View → Challenges)
 - [x] Touch: hold for the right-click menu, pinch to zoom, one finger on the background pans
 - [x] Touch: delete and select all are in the hold menu

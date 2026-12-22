@@ -15,6 +15,7 @@ import { drawWaves, snapToEdge, timeAt } from './ui/waves';
 import { icon, type IconName } from './ui/icons';
 import { closeMenu, showMenu, type MenuItem } from './ui/menu';
 import { ask, notify, promptText } from './ui/notify';
+import { busWires } from './engine/bus';
 import { noteText } from './engine/notes';
 import { openChallenges } from './ui/challenges';
 import { active as activeExtensions, exampleOffered, extName, groupTitle, openExtensions, partOffered } from './ui/extensions';
@@ -349,6 +350,19 @@ function connect(a: PinEnd, b: PinEnd): void {
     to: { part: input.part, pin: input.pin },
   });
   changed();
+}
+
+/** Joins the two selected parts pin to pin, in order, like a bus. */
+function connectBus(): void {
+  const ids = [...selected];
+  const made = ids.length === 2 ? busWires(doc.circuit, store.resolve, [ids[0], ids[1]], () => store.newId('w')) : null;
+  if (!made) return notify(t('busNone'), 'error');
+  remember();
+  const taken = new Set(made.wires.map((w) => w.to.pin));
+  doc.circuit.wires = doc.circuit.wires.filter((w) => !(w.to.part === made.to && taken.has(w.to.pin)));
+  doc.circuit.wires.push(...made.wires);
+  changed();
+  notify(t('busDone', { n: made.wires.length }));
 }
 
 // ---------------------------------------------------------------- documents
@@ -1453,6 +1467,7 @@ function boardMenu(x: number, y: number, hit?: string): void {
     }
     items.push(
       'separator',
+      { label: t('busConnect'), disabled: locked || selected.size !== 2, run: connectBus },
       { label: t('chipFromSelection'), disabled: locked, run: chipFromSelection },
       { label: t('selectSeveral'), checked: multi, run: toggleMulti },
       { label: t('duplicate'), hint: 'Ctrl+D', disabled: locked, run: duplicateSelected },

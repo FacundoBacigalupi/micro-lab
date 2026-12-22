@@ -4,6 +4,7 @@ import { compile, findCli } from '../server/compile';
 import { UNO } from '../src/engine/arduino';
 import { PICO_TEST_BLINK } from '../src/engine/pico';
 import { Analyzer, duty } from '../src/engine/analyzer';
+import { busWires } from '../src/engine/bus';
 import { CHALLENGES, TUTORIAL, check } from '../src/engine/challenges';
 import { EXAMPLES } from '../src/engine/examples';
 import { NOTES, noteText } from '../src/engine/notes';
@@ -921,5 +922,28 @@ describe('clock faster than the circuit', () => {
     const sim = new Simulator(find('ex-full-adder')!.circuit, find);
     sim.setGateDelay(1000, 0);
     expect(sim.tooFast()).toBeNull();
+  });
+});
+
+describe('bus', () => {
+  const find = (id: string) => EXAMPLES.find((e) => e.id === id);
+  const parts = (...list: [string, string, number][]) => list.map(([id, type, x]) => ({ id, type, x, y: 0 }) as Circuit['parts'][number]);
+  it('joins output i of the left part to input i of the right one', () => {
+    let n = 0;
+    const circuit: Circuit = { parts: parts(['r', 'chip:ex-register-4', 400], ['a', 'chip:ex-adder-4', 0]), wires: [] };
+    const made = busWires(circuit, find, ['r', 'a'], () => `w${n++}`)!;
+    expect(made.from).toBe('a');
+    expect(made.to).toBe('r');
+    expect(made.wires).toHaveLength(5);
+    expect(made.wires[2]).toMatchObject({ from: { part: 'a', pin: 2 }, to: { part: 'r', pin: 2 } });
+  });
+  it('uses the shorter side when the pins do not match', () => {
+    const circuit: Circuit = { parts: parts(['h', 'chip:ex-half-adder', 0], ['r', 'chip:ex-register-4', 300]), wires: [] };
+    expect(busWires(circuit, find, ['h', 'r'], () => 'w')!.wires).toHaveLength(2);
+  });
+  it('leaves boards and parts without pins out', () => {
+    const circuit: Circuit = { parts: parts(['u', 'arduino', 0], ['r', 'chip:ex-register-4', 300], ['n', 'note', 600]), wires: [] };
+    expect(busWires(circuit, find, ['u', 'r'], () => 'w')).toBeNull();
+    expect(busWires(circuit, find, ['r', 'n'], () => 'w')).toBeNull();
   });
 });
