@@ -10,6 +10,7 @@ import { EXAMPLES } from '../src/engine/examples';
 import { NOTES, noteText } from '../src/engine/notes';
 import { pinsOf } from '../src/engine/parts';
 import { Eeprom25 } from '../src/engine/eeprom';
+import { i2cWaveform } from '../src/engine/i2c';
 import { waveform } from '../src/engine/spi';
 import { Oled } from '../src/engine/oled';
 import { parseHex } from '../src/engine/programs';
@@ -1099,6 +1100,37 @@ describe('OLED screen', () => {
     const lit = [...sim.screen('d')!.bits].reduce((sum, byte) => sum + byte.toString(2).replace(/0/g, '').length, 0);
     expect(lit).toBeGreaterThan(200);
   }, 60000);
+});
+
+describe('I²C lines', () => {
+  it('draws a start, a byte with its acknowledge and a stop', () => {
+    expect(i2cWaveform({ kind: 'start' }).some((e) => e.sda === 0 && e.scl === 1)).toBe(true);
+    const byte = i2cWaveform({ kind: 'byte', value: 0b10100000, ack: true });
+    expect(byte.filter((e) => e.scl === 1)).toHaveLength(9);
+    // Read while the clock is high: the eight bits, then the acknowledge pulls SDA low.
+    expect(byte.filter((e) => e.scl === 1).map((e) => e.sda)).toEqual([1, 0, 1, 0, 0, 0, 0, 0, 0]);
+    expect(i2cWaveform({ kind: 'byte', value: 0, ack: false }).filter((e) => e.scl === 1)[8].sda).toBe(1);
+    expect(i2cWaveform({ kind: 'stop' }).at(-1)).toMatchObject({ sda: 1, scl: 1 });
+  });
+  for (const [id, ms] of [['ex-oled', 1500], ['ex-pico-oled', 700]] as const) {
+    it(`shows SDA and SCL on the wires of ${id}, and the screen still draws`, () => {
+      const example = EXAMPLES.find((e) => e.id === id)!;
+      const sim = new Simulator(example.circuit, () => undefined);
+      let pulses = 0;
+      let before = 0;
+      let data = 0;
+      sim.advance(ms, () => {
+        const scl = sim.pin('scl', 'i', 0);
+        if (scl && !before) pulses++;
+        before = scl;
+        if (!sim.pin('sda', 'i', 0)) data++;
+      });
+      expect(pulses).toBeGreaterThan(500);
+      expect(data).toBeGreaterThan(0);
+      const lit = [...sim.screen('d')!.bits].reduce((sum, byte) => sum + byte.toString(2).replace(/0/g, '').length, 0);
+      expect(lit).toBeGreaterThan(200);
+    }, 120000);
+  }
 });
 
 describe('SPI EEPROM 25LC256', () => {

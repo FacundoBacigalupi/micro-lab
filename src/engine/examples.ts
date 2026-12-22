@@ -412,6 +412,9 @@ const screenOled = sketch(
     ['u', 'arduino'],
     // A4 (SDA) and A5 (SCL) are the pins after the twelve digital ones.
     ['d', 'oled', ['u', 16], ['u', 17]],
+    // The analyzer sees both wires of the bus.
+    ['sda', 'probe', ['u', 16]],
+    ['scl', 'probe', ['u', 17]],
   ]),
 );
 
@@ -494,6 +497,8 @@ const picoOled = sketch(
   chip('ex-pico-oled', 'Raspberry Pi Pico: pantalla OLED', [
     ['u', 'pico'],
     ['d', 'oled', ['u', 4], ['u', 5]],
+    ['sda', 'probe', ['u', 4]],
+    ['scl', 'probe', ['u', 5]],
   ]),
 );
 

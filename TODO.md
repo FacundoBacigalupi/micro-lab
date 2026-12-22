@@ -13,7 +13,7 @@
 - [x] OLED screen (SSD1306, 128×64) on the I²C bus of the Uno and of the Pico
 - [x] SPI on the Uno (hardware `SPI.h`) and an EEPROM 25LC256 on it
 - [x] SPI lines drawn for the analyzer (SCK, MOSI and the answer on SO), at the speed of the bus
-- [ ] The same for I²C: SDA and SCL as signals, with start, stop and acknowledge
+- [x] The same for I²C: SDA and SCL as signals, with start, stop and acknowledge (on the Uno and the Pico, 100 kHz)
 - [ ] More I²C and SPI devices (a sensor, an SPI screen), I²C reading from a device, and I²C on the ATtiny85 (it has USI, not TWI)
 - [ ] OLED: the scroll commands, the contrast and a screen of other sizes
 
@@ -73,7 +73,8 @@
 - [x] Frames and notes that point (an arrow to a part or a pin), in the editor and in the examples
 - [x] Every example explains each part and pin with notes that point, for someone who knows nothing
 - [x] Examples for what had none: the seven-segment display and the constants, a ring of gates with delay (an oscillator), PWM on the Pico
-- [ ] Examples for I²C on the analyzer and for the ATtiny85 analog inputs, once their signals are drawn
+- [x] Examples for I²C on the analyzer (probes on SDA and SCL in both OLED examples)
+- [ ] An example for the ATtiny85 analog inputs
 
 - [x] Challenges: from NAND only, and to match a truth table (12 so far)
 - [x] A limit on gates in some challenges (XOR 4, half adder 5, full adder 9)

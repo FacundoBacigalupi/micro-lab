@@ -19,7 +19,7 @@ import {
   twiConfig,
   usart0Config,
 } from 'avr8js';
-import { I2cBus, type I2cDevice } from './i2c';
+import { I2cBus, i2cBits, i2cWaveform, type I2cDevice, type I2cStep } from './i2c';
 import type { Mcu, McuModel } from './mcu';
 import { SpiBus, waveform, type SpiDevice } from './spi';
 import { PROGRAMS } from './programs';
@@ -102,15 +102,32 @@ export class Arduino implements Mcu {
     // Arduino's delay() and serial functions need these to make progress.
     for (const config of [timer0Config, timer1Config, timer2Config]) new AVRTimer(this.cpu, config);
     const twi = new AVRTWI(this.cpu, twiConfig, CYCLES_PER_MS * 1000);
+    // Each step takes as long as the clock of the bus says (100 kHz); the lines move meanwhile, so the circuit can see them.
+    const step = (what: I2cStep, done: () => void) => {
+      const total = i2cBits(what) * Math.round((CYCLES_PER_MS * 1000) / 100000);
+      for (const edge of i2cWaveform(what)) {
+        this.cpu.addClockEvent(() => {
+          this.i2cLines = { sda: edge.sda, scl: edge.scl };
+          this.onChange(this.time);
+        }, Math.max(1, Math.round(edge.at * total)));
+      }
+      this.cpu.addClockEvent(done, total);
+    };
     twi.eventHandler = {
-      start: () => twi.completeStart(),
+      start: () => step({ kind: 'start' }, () => twi.completeStart()),
       stop: () => {
         this.i2c.stop();
-        twi.completeStop();
+        step({ kind: 'stop' }, () => twi.completeStop());
       },
-      connectToSlave: (address, write) => twi.completeConnect(this.i2c.connect(address, write)),
-      writeByte: (value) => twi.completeWrite(this.i2c.write(value)),
-      readByte: () => twi.completeRead(0xff),
+      connectToSlave: (address, write) => {
+        const ack = this.i2c.connect(address, write);
+        step({ kind: 'byte', value: (address << 1) | (write ? 0 : 1), ack }, () => twi.completeConnect(ack));
+      },
+      writeByte: (value) => {
+        const ack = this.i2c.write(value);
+        step({ kind: 'byte', value, ack }, () => twi.completeWrite(ack));
+      },
+      readByte: () => step({ kind: 'byte', value: 0xff, ack: false }, () => twi.completeRead(0xff)),
     };
     const spi = new AVRSPI(this.cpu, spiConfig, CYCLES_PER_MS * 1000);
     // The byte takes as long as the clock of the bus says; the lines of the bus move meanwhile, so the circuit can see them.
@@ -157,6 +174,8 @@ export class Arduino implements Mcu {
   }
 
   private readonly i2c = new I2cBus();
+  /** The lines of the I²C bus as the last step left them: both high when the bus is idle. */
+  private i2cLines = { sda: 1, scl: 1 };
   private readonly spi = new SpiBus();
   /** The lines of the SPI bus as the last transfer left them; the clock goes back to its idle level when none is on. */
   private lines = { sck: 0, mosi: 0, miso: 0, busy: false };
@@ -191,6 +210,8 @@ export class Arduino implements Mcu {
 
   /** The level a program drives on A0 to A5 once it makes them outputs; `null` while they are inputs. */
   analogOutput(pin: number): number | null {
+    // While the I²C controller is on, A4 (SDA) and A5 (SCL) follow the bus.
+    if ((pin === 4 || pin === 5) && this.cpu.data[twiConfig.TWCR] & 0x04) return pin === 4 ? this.i2cLines.sda : this.i2cLines.scl;
     const state = this.portC.pinState(pin);
     return state === PinState.High ? 1 : state === PinState.Low ? 0 : null;
   }

@@ -41,3 +41,36 @@ export class I2cBus {
     this.current = undefined;
   }
 }
+
+/** A change on the lines of an I²C bus, `at` being the moment inside the step, from 0 to 1. */
+export interface I2cEdge {
+  at: number;
+  sda: number;
+  scl: number;
+}
+
+/** One thing the controller does on the bus: a start, a byte followed by the acknowledge bit, or a stop. */
+export type I2cStep = { kind: 'start' } | { kind: 'stop' } | { kind: 'byte'; value: number; ack: boolean };
+
+/** How many bit times a step takes: a byte is eight bits and the acknowledge. */
+export const i2cBits = (step: I2cStep): number => (step.kind === 'byte' ? 9 : 1);
+
+/**
+ * The lines of one step, as a logic analyzer would see them. A start pulls SDA down while SCL is high; each data bit
+ * is set while SCL is low and read while it is high; the device acknowledges by pulling SDA low on the ninth bit;
+ * a stop lets SDA go up while SCL is high. SCL is left low after a start or a byte, high after a stop.
+ */
+export function i2cWaveform(step: I2cStep): I2cEdge[] {
+  if (step.kind === 'start') {
+    return [{ at: 0, sda: 1, scl: 1 }, { at: 0.5, sda: 0, scl: 1 }, { at: 0.75, sda: 0, scl: 0 }];
+  }
+  if (step.kind === 'stop') {
+    return [{ at: 0, sda: 0, scl: 0 }, { at: 0.25, sda: 0, scl: 1 }, { at: 0.5, sda: 1, scl: 1 }];
+  }
+  const edges: I2cEdge[] = [];
+  for (let i = 0; i < 9; i++) {
+    const sda = i < 8 ? (step.value >> (7 - i)) & 1 : step.ack ? 0 : 1;
+    edges.push({ at: i / 9, sda, scl: 0 }, { at: (i + 0.25) / 9, sda, scl: 1 }, { at: (i + 0.75) / 9, sda, scl: 0 });
+  }
+  return edges;
+}

@@ -234,6 +234,7 @@ export const CALLOUTS: Record<string, Callout[]> = {
   'ex-oled': [
     c('u:A4', 'A4 es SDA: el cable de datos de I²C. Todo viaja por aquí, de ida y de vuelta.', 'A4 is SDA: the data wire of I²C. Everything travels here, there and back.', 'right'),
     c('u:A5', 'A5 es SCL: el reloj de I²C. Marca el ritmo de cada bit.', 'A5 is SCL: the I²C clock. It sets the pace of each bit.', 'right'),
+    c('sda', 'Esta sonda mira SDA en el analizador: verás la dirección 0x3C y los bytes de datos, uno tras otro.', 'This probe watches SDA on the analyzer: you will see the address 0x3C and the data bytes, one after another.', 'bottom'),
     c('d', 'Pantalla OLED de 128×64 puntos. Con I²C solo necesita dos cables y una dirección (0x3C).', '128×64 dot OLED screen. With I²C it needs only two wires and an address (0x3C).', 'top'),
   ],
   'ex-eeprom': [
@@ -273,6 +274,7 @@ export const CALLOUTS: Record<string, Callout[]> = {
   'ex-pico-oled': [
     c('u:GP4', 'GP4 es SDA: el cable de datos de I²C.', 'GP4 is SDA: the I²C data wire.', 'right'),
     c('u:GP5', 'GP5 es SCL: el reloj de I²C.', 'GP5 is SCL: the I²C clock.', 'right'),
+    c('sda', 'Las sondas muestran SDA y SCL en el analizador.', 'The probes show SDA and SCL on the analyzer.', 'bottom'),
     c('d', 'Pantalla OLED de 128×64 puntos, la misma que con el Arduino. Cambió la placa, no el programa.', 'The same 128×64 dot OLED screen as with the Arduino. The board changed, not the program.', 'top'),
   ],
 };

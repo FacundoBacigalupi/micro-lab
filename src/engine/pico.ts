@@ -1,6 +1,6 @@
 import { GPIOPinState, RP2040, USBCDC } from 'rp2040js';
 import { bootromB1 } from './bootrom';
-import { I2cBus, type I2cDevice } from './i2c';
+import { I2cBus, i2cBits, i2cWaveform, type I2cDevice, type I2cStep } from './i2c';
 import type { Mcu, McuModel } from './mcu';
 import { SpiBus, waveform, type SpiDevice } from './spi';
 
@@ -84,18 +84,39 @@ export class Pico implements Mcu {
     // Both I²C controllers hand what the program says to the devices on their bus.
     this.chip.i2c.forEach((controller, index) => {
       const bus = this.buses[index];
-      controller.onStart = () => controller.completeStart();
-      controller.onConnect = (address, mode) => controller.completeConnect(bus.connect(address, mode === 0));
-      controller.onWriteByte = (value) => controller.completeWrite(bus.write(value));
-      controller.onReadByte = () => controller.completeRead(0xff);
+      // Each step takes as long as the clock of the bus says (100 kHz); the lines move meanwhile, so the circuit can see them.
+      const step = (what: I2cStep, done: () => void) => {
+        const total = i2cBits(what) * 10000;
+        for (const edge of i2cWaveform(what)) {
+          this.clock
+            .createAlarm(() => {
+              this.i2cLines[index] = { sda: edge.sda, scl: edge.scl };
+              this.onChange(this.time);
+            })
+            .schedule(Math.max(1, edge.at * total));
+        }
+        this.clock.createAlarm(done).schedule(total);
+      };
+      controller.onStart = () => step({ kind: 'start' }, () => controller.completeStart());
+      controller.onConnect = (address, mode) => {
+        const ack = bus.connect(address, mode === 0);
+        step({ kind: 'byte', value: (address << 1) | (mode === 0 ? 0 : 1), ack }, () => controller.completeConnect(ack));
+      };
+      controller.onWriteByte = (value) => {
+        const ack = bus.write(value);
+        step({ kind: 'byte', value, ack }, () => controller.completeWrite(ack));
+      };
+      controller.onReadByte = () => step({ kind: 'byte', value: 0xff, ack: false }, () => controller.completeRead(0xff));
       controller.onStop = () => {
         bus.stop();
-        controller.completeStop();
+        step({ kind: 'stop' }, () => controller.completeStop());
       };
     });
   }
 
   private readonly buses = [new I2cBus(), new I2cBus()];
+  /** The lines of each I²C bus as the last step left them. */
+  private readonly i2cLines = [0, 1].map(() => ({ sda: 1, scl: 1 }));
   private readonly spiBuses = [new SpiBus(), new SpiBus()];
   /** The lines of each SPI bus as the last transfer left them. */
   private readonly lines = [0, 1].map(() => ({ sck: 0, mosi: 0, miso: 0, busy: false }));
@@ -155,6 +176,11 @@ export class Pico implements Mcu {
       const line = this.lines[bus];
       if (PICO.spi![bus].mosi.pin === pin) return line.mosi;
       return line.busy ? line.sck : (this.chip.spi[bus].spiMode >> 1) & 1;
+    }
+    // A pin the I²C controller owns (function 3) follows the lines of the bus.
+    const wire = PICO.i2c!.findIndex((b) => b.sda.pin === pin || b.scl.pin === pin);
+    if (wire >= 0 && gpio.functionSelect === 3 && (this.chip.i2c[wire].enable & 1) === 1) {
+      return PICO.i2c![wire].sda.pin === pin ? this.i2cLines[wire].sda : this.i2cLines[wire].scl;
     }
     // With nothing wired, a pull-up holds the pin high.
     const input = external ?? (state === GPIOPinState.InputPullUp ? 1 : 0);
