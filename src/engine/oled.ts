@@ -7,8 +7,12 @@ const FRAME_MS = 1000 / 104;
 /** Frames between two steps of a scroll, by the code the command carries. */
 const SCROLL_FRAMES = [5, 64, 128, 256, 3, 4, 25, 2];
 
+/** An SH1106 keeps 132 columns of memory and shows the 128 from the third one, so a program that writes from column 0 is shifted. */
+const SH1106_WIDTH = 132;
+const SH1106_SKIP = 2;
+
 /**
- * An SSD1306 OLED screen of 128 by 64 pixels on I²C, address 0x3C: the commands that the usual libraries
+ * An SSD1306 OLED screen of 128 by 64 pixels on I²C, address 0x3C (or its SH1106 cousin, see `controller`): the commands that the usual libraries
  * send (addressing modes, display on and off, inverse, contrast, the flips) and the pixels written to its memory.
  * Pins SDA and SCL are not read as signals: the bus of the chip delivers the bytes to `write`.
  */
@@ -16,6 +20,10 @@ export class Oled implements I2cDevice {
   readonly address = 0x3c;
   /** Rows of the screen: 64, or 32 for the smaller modules, which keep half the memory. */
   readonly rows: number;
+  /** The SH1106 only has the page addressing mode, no scrolling commands and 132 columns of memory. */
+  readonly controller: 'ssd1306' | 'sh1106';
+  /** Columns of memory in a page. */
+  private readonly stride: number;
   private readonly pageCount: number;
   /** One byte per column of a page, as the chip keeps them: bit 0 is the top row of the page. */
   private memory: Uint8Array;
@@ -50,10 +58,12 @@ export class Oled implements I2cDevice {
   private pending: number[] = [];
   private needed = 0;
   private opcode = 0;
-  constructor(rows = 64) {
+  constructor(rows = 64, controller: 'ssd1306' | 'sh1106' = 'ssd1306') {
     this.rows = rows === 32 ? 32 : 64;
+    this.controller = controller;
+    this.stride = controller === 'sh1106' ? SH1106_WIDTH : WIDTH;
     this.pageCount = this.rows / 8;
-    this.memory = new Uint8Array(WIDTH * this.pageCount);
+    this.memory = new Uint8Array(this.stride * this.pageCount);
     this.scrollRows = this.rows;
     this.pages = [0, this.pageCount - 1];
   }
@@ -108,7 +118,7 @@ export class Oled implements I2cDevice {
 
   private data(byte: number): void {
     // A page the screen does not have is ignored, as the smaller modules do.
-    if (this.page < this.pageCount) this.memory[this.page * WIDTH + this.column] = byte;
+    if (this.page < this.pageCount && this.column < this.stride) this.memory[this.page * this.stride + this.column] = byte;
     this.edits++;
     if (this.mode === 1) {
       // Vertical: down the pages, then to the next column.
@@ -124,7 +134,7 @@ export class Oled implements I2cDevice {
       } else this.column++;
     } else {
       // Page mode: along the page and back to its start.
-      this.column = this.column >= WIDTH - 1 ? 0 : this.column + 1;
+      this.column = this.column >= this.stride - 1 ? 0 : this.column + 1;
     }
   }
 
@@ -134,9 +144,9 @@ export class Oled implements I2cDevice {
       if (--this.needed === 0) this.finish(this.opcode, this.pending);
       return;
     }
-    // Commands that carry arguments.
+    // Commands that carry arguments. The SH1106 has no addressing modes and no scrolling: those bytes take no arguments there.
     const args = new Map<number, number>([[0x20, 1], [0x21, 2], [0x22, 2], [0x81, 1], [0x8d, 1], [0xd3, 1], [0xd5, 1], [0xd9, 1], [0xda, 1], [0xdb, 1], [0xa8, 1], [0x26, 6], [0x27, 6], [0x29, 5], [0x2a, 5], [0xa3, 2]]);
-    const count = args.get(byte);
+    const count = this.controller === 'sh1106' && [0x20, 0x21, 0x22, 0x26, 0x27, 0x29, 0x2a, 0xa3].includes(byte) ? undefined : args.get(byte);
     if (count) {
       this.opcode = byte;
       this.pending = [];
@@ -196,6 +206,7 @@ export class Oled implements I2cDevice {
     if (!this.on) return rows;
     const steps = this.steps();
     const scroll = this.scrolling ? this.scroll : null;
+    const skip = this.controller === 'sh1106' ? SH1106_SKIP : 0;
     for (let column = 0; column < WIDTH; column++) {
       for (let row = 0; row < this.rows; row++) {
         // A vertical scroll moves the rows of its area up, and those that leave at the top come back at the bottom.
@@ -209,7 +220,7 @@ export class Oled implements I2cDevice {
         let from = column;
         const page = source >> 3;
         if (scroll && page >= scroll.first && page <= scroll.last) from = (column + (scroll.right ? -steps : steps) + WIDTH * (Math.ceil(steps / WIDTH) + 1)) % WIDTH;
-        const lit = this.allOn || ((this.memory[page * WIDTH + from] >> (source & 7)) & 1) === 1;
+        const lit = this.allOn || ((this.memory[page * this.stride + from + skip] >> (source & 7)) & 1) === 1;
         if (lit === this.inverse && !this.allOn) continue;
         // The usual modules are wired so that the image is upright with both flips on, which is what libraries send.
         const x = this.flipX ? column : WIDTH - 1 - column;
@@ -231,8 +242,8 @@ export class OledSpi implements SpiDevice {
   private cs = 1;
   private dc = 0;
 
-  constructor(rows = 64) {
-    this.screen = new Oled(rows);
+  constructor(rows = 64, controller: 'ssd1306' | 'sh1106' = 'ssd1306') {
+    this.screen = new Oled(rows, controller);
   }
 
   step([cs, , , dc]: number[]): void {

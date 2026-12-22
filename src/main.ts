@@ -927,7 +927,7 @@ function renderInspector(): void {
   const screen = only && (only.type === 'oled' || only.type === 'oledspi') && !readOnly() ? only : undefined;
   inspector.hidden = !nameable && !gates.length && !screen;
   $('#rows-label').hidden = !screen;
-  if (screen) $<HTMLSelectElement>('#rows').value = String(screen.rows === 32 ? 32 : 64);
+  if (screen) $<HTMLSelectElement>('#rows').value = screen.controller === 'sh1106' ? 'sh1106' : String(screen.rows === 32 ? 32 : 64);
   $('#delay-label').hidden = !gates.length;
   $('#name-label').hidden = !nameable;
   $('#freq-label').hidden = !(only?.type === 'clock' && !readOnly());
@@ -1914,7 +1914,9 @@ $<HTMLSelectElement>('#rows').addEventListener('change', (event) => {
   const part = selected.size === 1 ? findPart([...selected][0]) : undefined;
   if ((part?.type !== 'oled' && part?.type !== 'oledspi') || readOnly()) return;
   remember();
-  part.rows = (event.target as HTMLSelectElement).value === '32' ? 32 : undefined;
+  const size = (event.target as HTMLSelectElement).value;
+  part.rows = size === '32' ? 32 : undefined;
+  part.controller = size === 'sh1106' ? 'sh1106' : undefined;
   changed();
 });
 

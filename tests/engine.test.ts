@@ -1343,6 +1343,23 @@ describe('OLED screen', () => {
     expect(pixel(oled, 5, 18)).toBe(0);
     expect(pixel(oled, 6, 16)).toBe(0);
   });
+  it('an SH1106 shows the memory from its third column and has no addressing modes', () => {
+    const oled = new Oled(64, 'sh1106');
+    // Page 0, column 2 (what libraries for the SH1106 write first), one data byte; and a mode command that it does not know.
+    send(oled, [0x00, 0xaf, 0xa1, 0xc8, 0x20, 0x00, 0xb0, 0x02, 0x10]);
+    send(oled, [0x40, 0b1]);
+    expect(pixel(oled, 0, 0)).toBe(1);
+    expect(pixel(oled, 2, 0)).toBe(0);
+    // The same bytes on an SSD1306 land two columns further.
+    const ssd = new Oled();
+    send(ssd, [0x00, 0xaf, 0xa1, 0xc8, 0xb0, 0x02, 0x10]);
+    send(ssd, [0x40, 0b1]);
+    expect(pixel(ssd, 2, 0)).toBe(1);
+    // The last column of memory is out of sight, and page mode wraps after column 131.
+    send(oled, [0x00, 0xb1, 0x00, 0x10]);
+    send(oled, Array.from({ length: 133 }, (_, i) => (i === 0 ? 0x40 : 0xff)));
+    expect(pixel(oled, 127, 8)).toBe(1);
+  });
   it('turns the picture around without the flips, as a real module does', () => {
     const oled = new Oled();
     send(oled, [0x00, 0xaf]);

@@ -98,7 +98,7 @@ export class Simulator {
   private devices = new Map<string, { inputs: number[]; device: Device; /** Signal of the output pin of a device that has one. */ output?: number; /** The board and SPI bus it answers on. */ spi?: { board: Board; bus: number } }>();
   private pendingBoards: { path: string; part: Part }[] = [];
   private onEvent?: () => void;
-  private pendingDevices: { path: string; type: keyof typeof DEVICES; pins: number; rows?: number }[] = [];
+  private pendingDevices: { path: string; type: keyof typeof DEVICES; pins: number; rows?: number; controller?: 'sh1106' }[] = [];
   /** Potentiometer signal -> its level, 0 to 1023. */
   private levels = new Map<number, number>();
   /** Signal 0 is the constant low used by unconnected inputs. */
@@ -188,12 +188,13 @@ export class Simulator {
         return { signal: source.signal, path: source.path, own, half, next: same ? old.next : this.time + half, level: old?.level ?? 0 };
       });
     for (const { path, part } of this.pendingBoards) this.boot(path, part, previous);
-    for (const { path, type, pins, rows } of this.pendingDevices) {
+    for (const { path, type, pins, rows, controller } of this.pendingDevices) {
       // Like memories, a device keeps what it shows while the circuit is edited.
       const before = previous?.devices.get(path)?.device;
       // A screen that changed size starts again, as it would on another module.
-      const sameSize = !(before instanceof Oled || before instanceof OledSpi) || (before instanceof Oled ? before.rows : before.screen.rows) === (rows === 32 ? 32 : 64);
-      const device = (sameSize ? before : undefined) ?? (type === 'oled' ? new Oled(rows) : type === 'oledspi' ? new OledSpi(rows) : new DEVICES[type]());
+      const screen = before instanceof OledSpi ? before.screen : before instanceof Oled ? before : undefined;
+      const sameSize = !screen || (screen.rows === (rows === 32 ? 32 : 64) && screen.controller === (controller ?? 'ssd1306'));
+      const device = (sameSize ? before : undefined) ?? (type === 'oled' ? new Oled(rows, controller) : type === 'oledspi' ? new OledSpi(rows, controller) : new DEVICES[type]());
       if (device instanceof RealTimeClock) device.timeOf = () => this.time;
       if (device instanceof Oled) device.timeOf = () => this.time;
       else if (device instanceof OledSpi) device.screen.timeOf = () => this.time;
@@ -286,7 +287,7 @@ export class Simulator {
         for (const inner of ports.inputs) pending.push({ key: `${path}/${inner.id}:o0`, path });
         this.build(chip.circuit, resolve, `${path}/`, pending, new Set(stack).add(id));
       } else if (part.type === 'matrix' || part.type === 'servo' || part.type === 'lcd' || part.type === 'buzzer' || part.type === 'oled' || part.type === 'oledspi' || part.type === 'thermo' || part.type === 'rtc' || part.type === 'eeprom') {
-        this.pendingDevices.push({ path, type: part.type, pins: pins.inputs.length, rows: part.rows });
+        this.pendingDevices.push({ path, type: part.type, pins: pins.inputs.length, rows: part.rows, controller: part.controller });
         if (pins.outputs.length) this.signal(`${path}:o0`);
       } else if (modelOf(part.type)) {
         this.pendingBoards.push({ path, part });
