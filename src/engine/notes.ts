@@ -185,6 +185,11 @@ export const NOTES: Record<string, Text[]> = {
     { es: 'Dibuja un marco, una onda y un punto que rebota. Para mover el punto apaga el viejo y enciende el nuevo.', en: 'It draws a frame, a wave and a dot that bounces. To move the dot it turns the old one off and the new one on.' },
     { es: 'En el analizador se ven los bytes viajando por SDA y SCL: son muchos mensajes cortos, uno por punto.', en: 'The analyzer shows the bytes travelling on SDA and SCL: many short messages, one for each dot.' },
   ],
+  'ex-oled-small': [
+    { es: 'La pantalla OLED chica: 128×32 puntos, la mitad de alto que la común. Se elige en la barra con «Pantalla».', en: 'The small OLED screen: 128×32 dots, half the height of the usual one. It is chosen in the bar with "Screen".' },
+    { es: 'Tiene 4 páginas de 8 filas en vez de 8, así que su memoria es la mitad: el buffer del programa es de 128×4 bytes y las filas van de 0 a 31.', en: 'It has 4 pages of 8 rows instead of 8, so its memory is half: the sketch buffer is 128×4 bytes and the rows go from 0 to 31.' },
+    { es: 'Es el mismo programa de los puntos sueltos con otras medidas: un marco, una onda y un punto que rebota. Lo que se escriba en una página que no existe, la pantalla lo ignora.', en: 'It is the sketch of the single dots with other measures: a frame, a wave and a bouncing dot. What is written to a page that does not exist, the screen ignores.' },
+  ],
   'ex-eeprom': [
     { es: 'Una memoria EEPROM de 32 kB (25LC256) en el bus SPI del Arduino: CS en el pin 10, SCK en el 13 y SI (MOSI) en el 11. Lo que contesta (SO, pin 12) vuelve solo al chip.', en: 'A 32 kB EEPROM (25LC256) on the SPI bus of the Arduino: CS on pin 10, SCK on 13 and SI (MOSI) on 11. What it answers (SO, pin 12) goes back to the chip by itself.' },
     { es: 'SPI usa un cable de selección (CS) por dispositivo: solo contesta el que lo tiene en bajo. Cada byte que sale por MOSI trae otro de vuelta por MISO.', en: 'SPI uses one select wire (CS) per device: only the one with it low answers. Every byte shifted out on MOSI brings another one back on MISO.' },

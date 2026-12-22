@@ -557,6 +557,18 @@ const oledPixels = sketch(
   ]),
 );
 
+const oledSmall = sketch(
+  'oled-small',
+  chip('ex-oled-small', 'Arduino: pantalla OLED chica (128×32)', [
+    ['u', 'arduino'],
+    ['d', 'oled', ['u', 16], ['u', 17]],
+    ['sda', 'probe', ['u', 16]],
+    ['scl', 'probe', ['u', 17]],
+  ]),
+);
+// The small module: 4 pages instead of 8.
+oledSmall.circuit.parts.find((p) => p.id === 'd')!.rows = 32;
+
 const thermoRead = sketch(
   'thermo',
   chip('ex-thermo', 'Arduino: sensor de temperatura', [
@@ -869,6 +881,7 @@ export const EXAMPLES: ChipDef[] = [
   display7,
   screenOled,
   oledPixels,
+  oledSmall,
   thermoRead,
   clockRead,
   memoryEeprom,

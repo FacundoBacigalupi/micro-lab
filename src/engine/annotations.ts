@@ -281,6 +281,11 @@ export const CALLOUTS: Record<string, Callout[]> = {
     c('u:A5', 'A5 es SCL: el reloj de I²C.', 'A5 is SCL: the I²C clock.', 'right'),
     c('d', 'Cada punto de la imagen es un bit de la memoria de la pantalla. Mirá el punto que rebota abajo.', 'Every dot of the picture is a bit of the screen memory. Watch the dot that bounces below.', 'top'),
   ],
+  'ex-oled-small': [
+    c('u:A4', 'A4 es SDA: por aquí viajan la dirección 0x3C, la posición y el byte con el punto.', 'A4 is SDA: the address 0x3C, the position and the byte with the dot travel here.', 'right'),
+    c('u:A5', 'A5 es SCL: el reloj de I²C.', 'A5 is SCL: the I²C clock.', 'right'),
+    c('d', 'La pantalla de 128×32: solo cuatro páginas de memoria. El punto rebota abajo de la onda.', 'The 128×32 screen: only four pages of memory. The dot bounces below the wave.', 'top'),
+  ],
   'ex-eeprom': [
     c('u:D11,D12', 'D11 es MOSI: por aquí la placa le manda datos a la memoria. D12, justo debajo, es MISO: por ahí la memoria contesta.', 'D11 is MOSI: the board sends data to the memory here. D12, just below, is MISO: the memory answers there.', 'right'),
     c('u:D10', 'D10 es CS (chip select): bajarlo dice «te hablo a vos». Con CS en alto la memoria ignora todo.', 'D10 is CS (chip select): pulling it low says "I am talking to you". With CS high the memory ignores everything.', 'right'),

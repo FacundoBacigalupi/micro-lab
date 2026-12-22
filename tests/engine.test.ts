@@ -1502,6 +1502,21 @@ describe('OLED screen', () => {
     expect(second).not.toEqual(first);
     expect(Math.abs(lit(second) - lit(first))).toBeLessThanOrEqual(1);
   }, 120000);
+  it('draws the single dots on the small 128×32 screen', () => {
+    const example = EXAMPLES.find((e) => e.id === 'ex-oled-small')!;
+    const sim = new Simulator(example.circuit, () => undefined);
+    const bits = () => [...sim.screen('d')!.bits];
+    const lit = (b: number[]) => b.reduce((sum, byte) => sum + byte.toString(2).replace(/0/g, '').length, 0);
+    sim.advance(2500);
+    const first = bits();
+    // Only 32 rows of 16 bytes; the frame alone is 2 * 128 + 2 * 30 dots, and the wave adds more.
+    expect(first.length).toBe(32 * 16);
+    expect(lit(first)).toBeGreaterThan(330);
+    sim.advance(400);
+    const second = bits();
+    expect(second).not.toEqual(first);
+    expect(Math.abs(lit(second) - lit(first))).toBeLessThanOrEqual(1);
+  }, 120000);
   it('is reached by the program of the Arduino through TWI', () => {
     const example = EXAMPLES.find((e) => e.id === 'ex-oled')!;
     const sim = new Simulator(example.circuit, () => undefined);
