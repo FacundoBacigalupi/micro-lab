@@ -58,7 +58,7 @@ Place an «Arduino Uno»: pins D2 to D13 are inputs or outputs as the program sa
 
 ## ATtiny85
 
-Turn on the «ATtiny85» extension and place the chip from «Parts». It has pins PB0 to PB4 (drawn as in the package: PB3 and PB4 on the left, PB0 to PB2 on the right), runs at 8 MHz and has timer 0, so `delay()` and `millis()` work. It has no serial port and no analog inputs here. Select it to pick a built-in program («Blink» or «Two lights taking turns») or load a `.hex`; in the code panel the editor starts with a sketch for it, and the «code with millis» example shows one that was compiled.
+Turn on the «ATtiny85» extension and place the chip from «Parts». It has pins PB0 to PB4 (drawn as in the package: PB3 and PB4 on the left, PB0 to PB2 on the right), runs at 8 MHz and has timer 0, so `delay()`, `millis()` and `analogWrite()` on PB0 and PB1 work. A1, A2 and A3 are the same pins as PB2, PB4 and PB3 (as in the Arduino core: `analogRead(1)` reads PB2) and give 0 to 1023 from a «Potentiometer». It has no serial port, and timer 1 is not emulated, so `analogWrite()` on PB4 does nothing. Select it to pick a built-in program («Blink» or «Two lights taking turns») or load a `.hex`; in the code panel the editor starts with a sketch for it, and the «code with millis» example shows one that was compiled.
 
 Compiling code for it needs another core for `arduino-cli`. When it is missing the page says so, and `npm run core -- attiny85` installs it **after showing what it will download and from where and asking you**.
 

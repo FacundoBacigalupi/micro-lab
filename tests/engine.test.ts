@@ -644,7 +644,7 @@ describe('ATtiny85', () => {
 
   it('has the pins PB0 to PB4', () => {
     const pins = pinsOf({ id: 'u', type: 'attiny85', x: 0, y: 0 }, resolve);
-    expect(pins.inputs).toEqual(['PB0', 'PB1', 'PB2', 'PB3', 'PB4']);
+    expect(pins.inputs).toEqual(['PB0', 'PB1', 'PB2', 'PB3', 'PB4', 'A1', 'A2', 'A3']);
     expect(pins.outputs).toEqual(pins.inputs);
   });
 
@@ -842,5 +842,21 @@ describe.skipIf(!hasCompiler())('ATtiny85 PWM', () => {
     }
     expect(a / samples).toBeCloseTo(0.25, 1);
     expect(b / samples).toBeCloseTo(0.75, 1);
+  }, 120000);
+});
+
+describe.skipIf(!hasCompiler())('ATtiny85 analog input', () => {
+  it('analogRead(1) follows a potentiometer on A1', async () => {
+    const result = await compile('void setup(){ pinMode(0,OUTPUT); } void loop(){ digitalWrite(0, analogRead(1) > 511); }', 'attiny85');
+    if (!('hex' in result)) return;
+    const sim = new Simulator({
+      parts: [{ id: 'u', type: 'attiny85', x: 0, y: 0, program: 'custom', code: parseHex(result.hex) }, { id: 'p', type: 'pot', x: 0, y: 0, value: 900 }, { id: 'a', type: 'led', x: 0, y: 0 }],
+      wires: [{ id: '1', from: { part: 'p', pin: 0 }, to: { part: 'u', pin: 5 } }, { id: '2', from: { part: 'u', pin: 0 }, to: { part: 'a', pin: 0 } }],
+    }, () => undefined);
+    sim.advance(20);
+    expect(sim.pin('a', 'i', 0)).toBe(1);
+    sim.setLevel('p', 100);
+    sim.advance(20);
+    expect(sim.pin('a', 'i', 0)).toBe(0);
   }, 120000);
 });

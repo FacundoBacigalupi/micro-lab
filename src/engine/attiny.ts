@@ -1,4 +1,4 @@
-import { AVRIOPort, AVRTimer, avrInstruction, CPU, PinState, timer0Config, type AVRPortConfig, type AVRTimerConfig } from 'avr8js';
+import { AVRADC, AVRIOPort, AVRTimer, ADCMuxInputType, ADCReference, avrInstruction, CPU, PinState, timer0Config, type ADCConfig, type AVRPortConfig, type AVRTimerConfig } from 'avr8js';
 import type { Mcu, McuModel } from './mcu';
 
 /** The internal oscillator, 8 MHz, which is how the usual ATtiny cores run it. */
@@ -36,10 +36,30 @@ const timer0: AVRTimerConfig = {
   externalClockPin: 2,
 };
 
-/** An emulated ATtiny85: pins PB0 to PB4, timer 0 and no serial port. */
+/**
+ * The converter, with the layout of the ATmega's that avr8js emulates: the registers are the ones of the
+ * datasheet plus 0x20. Channels 1 to 3 are PB2, PB4 and PB3 (channel 0 is the reset pin, not wired here).
+ */
+const adc: ADCConfig = {
+  ADMUX: 0x27,
+  ADCSRA: 0x26,
+  ADCSRB: 0x23,
+  ADCL: 0x24,
+  ADCH: 0x25,
+  DIDR0: 0x34,
+  adcInterrupt: 0x08,
+  numChannels: 4,
+  muxInputMask: 0xf,
+  muxChannels: Object.fromEntries([0, 1, 2, 3].map((channel) => [channel, { type: ADCMuxInputType.SingleEnded as const, channel }])),
+  // REFS1:0 = 00 is Vcc; 01 is the AREF pin; 10 is the internal 1.1 V.
+  adcReferences: [ADCReference.AVCC, ADCReference.AREF, ADCReference.Internal1V1, ADCReference.Internal1V1],
+};
+
+/** An emulated ATtiny85: pins PB0 to PB4, timer 0, an analog converter and no serial port. */
 export class Attiny85 implements Mcu {
   private cpu: CPU;
   private port: AVRIOPort;
+  private adc: AVRADC;
   onChange: (time: number) => void = () => {};
   /** The chip has no serial port. */
   readonly serial = '';
@@ -54,6 +74,7 @@ export class Attiny85 implements Mcu {
     this.cpu = new CPU(flash, 512);
     this.port = new AVRIOPort(this.cpu, portB);
     new AVRTimer(this.cpu, timer0);
+    this.adc = new AVRADC(this.cpu, adc);
     this.port.addListener(() => this.onChange(this.time));
   }
 
@@ -71,7 +92,10 @@ export class Attiny85 implements Mcu {
 
   send(): void {}
 
-  setAnalog(): void {}
+  setAnalog(pin: number, level: number): void {
+    // The middle of the step, so that analogRead returns exactly `level`.
+    this.adc.channelValues[pin] = ((level + 0.5) / 1024) * 5;
+  }
 
   analogOutput(): number | null {
     return null;
@@ -124,11 +148,12 @@ export const ATTINY85: McuModel = {
   title: 'ATtiny85',
   inputs: [0, 1, 2, 3, 4],
   outputs: [0, 1, 2, 3, 4],
-  analog: [],
-  rows: 3,
+  analog: [1, 2, 3],
+  rows: 5,
   // As in the package: PB3 and PB4 on the left, PB0 to PB2 on the right.
-  place: (pin) => (pin >= 3 ? { right: false, row: pin - 3 } : { right: true, row: pin }),
-  pinName: (pin) => `PB${pin}`,
+  place: (pin, analog) => (analog ? { right: false, row: 1 + pin } : pin >= 3 ? { right: false, row: pin - 3 } : { right: true, row: pin }),
+  // Analog channel 1 is PB2, 2 is PB4 and 3 is PB3.
+  pinName: (pin, analog) => (analog ? `A${pin}` : `PB${pin}`),
   fqbn: 'attiny:avr:ATtinyX5:cpu=attiny85,clock=internal8',
   image: 'hex',
   programs: ATTINY_PROGRAMS,
