@@ -340,7 +340,7 @@ describe('time and analyzer', () => {
     record();
     sim.advance(16_000, record);
     const flips = channels.map((id) => analyzer.trace(id).length - 1);
-    expect(flips).toEqual([32, 16, 8, 4]);
+    expect(flips).toEqual([128, 64, 32, 16]); // the example clock runs at 4 Hz
   });
 });
 

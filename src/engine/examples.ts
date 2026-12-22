@@ -255,6 +255,16 @@ const cpu = chip('ex-cpu', 'Computador mínimo', [
   ['PC2', 'led', 'p2'],
 ]);
 
+/** Gives the clock of an example its own frequency, in Hz. */
+function clockAt(def: ChipDef, hertz: number): void {
+  def.circuit.parts.find((p) => p.type === 'clock')!.freq = hertz;
+}
+
+// A counter is easier to follow slowly, the waves need several cycles in the window and the CPU needs time to settle.
+clockAt(counter4, 2);
+clockAt(waves, 4);
+clockAt(cpu, 1);
+
 /** An example with an Arduino running one of the built-in programs. */
 function board(program: string, def: ChipDef): ChipDef {
   def.circuit.parts.find((p) => p.type === 'arduino' || p.type === 'attiny85')!.program = program;
