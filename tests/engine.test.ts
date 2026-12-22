@@ -1212,6 +1212,41 @@ describe('I²C real-time clock', () => {
     expect(read()).toEqual([0x00, 0x00, 0x00]);
     expect(clock.text).toBe('00:00:00');
   });
+  it('changes the date at midnight, with leap years and the end of the year', () => {
+    const set = (bytes: number[]) => {
+      const clock = new RealTimeClock();
+      const bus = new I2cBus();
+      bus.set([clock]);
+      clock.step([], 0);
+      bus.connect(0x68, true);
+      for (const byte of bytes) bus.write(byte);
+      bus.stop();
+      return { clock, bus };
+    };
+    const registers = (bus: I2cBus) => {
+      bus.connect(0x68, true);
+      bus.write(3);
+      bus.connect(0x68, false);
+      const bytes = [bus.read(), bus.read(), bus.read(), bus.read()];
+      bus.stop();
+      return bytes;
+    };
+    // 23:59:59 on Wednesday 28 February 2024, a leap year: the next day is the 29th, and then 1 March.
+    const leap = set([0, 0x59, 0x59, 0x23, 3, 0x28, 0x02, 0x24]);
+    leap.clock.step([], 1000);
+    expect(registers(leap.bus)).toEqual([4, 0x29, 0x02, 0x24]);
+    leap.clock.step([], 1000 + 86_400_000);
+    expect(registers(leap.bus)).toEqual([5, 0x01, 0x03, 0x24]);
+    // The last second of 1999 (a Friday) is followed by Saturday 1 January 2000, and the week starts again after 7.
+    const year = set([0, 0x59, 0x59, 0x23, 7, 0x31, 0x12, 0x99]);
+    year.clock.step([], 1000);
+    expect(registers(year.bus)).toEqual([1, 0x01, 0x01, 0x00]);
+    expect(year.clock.date).toBe('2000-01-01');
+    // A non-leap February ends on the 28th.
+    const plain = set([0, 0x59, 0x59, 0x23, 1, 0x28, 0x02, 0x23]);
+    plain.clock.step([], 1000);
+    expect(registers(plain.bus)).toEqual([2, 0x01, 0x03, 0x23]);
+  });
   it('is read by the Arduino, which prints the time and goes past midnight', { timeout: 120_000 }, () => {
     const example = EXAMPLES.find((e) => e.id === 'ex-rtc')!;
     const sim = new Simulator(example.circuit, () => undefined);
