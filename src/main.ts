@@ -2,6 +2,7 @@ import { Analyzer, duty } from './engine/analyzer';
 import { modelOf } from './engine/models';
 import { EXAMPLES } from './engine/examples';
 import { annotate } from './ui/annotate';
+import { obstacles } from './ui/layout';
 import { chipId, chipPorts, chipUses, isGate, pinsOf } from './engine/parts';
 import { wordsOf } from './engine/pico';
 import { parseHex } from './engine/programs';
@@ -660,8 +661,7 @@ function wirePaths(circuit: Circuit): Map<string, Point[]> {
     const moving = circuit.wires.filter((w) => selected.has(w.from.part) || selected.has(w.to.part));
     const now = performance.now();
     if (now - dragRoute.time > 40) {
-      const boxes = circuit.parts.map((p) => ({ x: p.x, y: p.y, ...size(p) }));
-      const paths = route(boxes, moving.map(ends));
+      const paths = route(obstacles(circuit), moving.map(ends));
       dragRoute = { time: performance.now(), paths: new Map(moving.map((w, i) => [w.id, paths[i]])) };
     }
     return new Map(
@@ -674,7 +674,7 @@ function wirePaths(circuit: Circuit): Map<string, Point[]> {
     );
   }
   dragRoute = { time: 0, paths: new Map() };
-  const boxes = circuit.parts.map((p) => ({ x: p.x, y: p.y, ...size(p) }));
+  const boxes = obstacles(circuit);
   const requests = circuit.wires.map(ends);
   const key = JSON.stringify([boxes, requests, circuit.wires.map((w) => w.id)]);
   if (key !== routed.key) {

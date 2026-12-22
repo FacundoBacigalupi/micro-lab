@@ -185,17 +185,40 @@ export const NOTES: Record<string, Text[]> = {
   ],
 };
 
+/** A sentence cut into lines no longer than `max` letters. */
+export function wrapText(text: string, max: number): string[] {
+  const lines: string[] = [];
+  let line = '';
+  for (const word of text.split(/\s+/).filter(Boolean)) {
+    if (line && line.length + word.length + 1 > max) {
+      lines.push(line);
+      line = word;
+    } else line = line ? `${line} ${word}` : word;
+  }
+  if (line) lines.push(line);
+  return lines.length ? lines : [''];
+}
+
+/** How many letters a line of a note holds: a note that points is narrow, the rest read like a paragraph. */
+export const NOTE_WIDTH = 100;
+export const CALLOUT_WIDTH = 30;
+
+/** The height of a note of `lines` lines, in steps of the grid (20). */
+export const noteHeight = (lines: number) => Math.ceil((lines * 17 + 16) / 20) * 20;
+
 /** The parts and the shift that put the notes of example `id` in a column above everything else. */
 export function applyNotes(defs: ChipDef[]): void {
   for (const def of defs) {
     const notes = NOTES[def.id];
     if (!notes) continue;
-    const pitch = 50;
-    const top = 20 + notes.length * pitch;
+    // Each note is as tall as the longer of its two languages needs.
+    const heights = notes.map((text) => noteHeight(Math.max(wrapText(text.es, NOTE_WIDTH).length, wrapText(text.en, NOTE_WIDTH).length)));
+    const top = 20 + heights.reduce((sum, h) => sum + h + 10, 0) + 20;
     for (const part of def.circuit.parts) part.y += top;
+    let y = 20;
     notes.forEach((_, i) => {
-      const note: Part = { id: `note-${i}`, type: 'note', x: 60, y: 20 + i * pitch, label: `note:${def.id}:${i}` };
-      def.circuit.parts.push(note);
+      def.circuit.parts.push({ id: `note-${i}`, type: 'note', x: 60, y, label: `note:${def.id}:${i}` } as Part);
+      y += heights[i] + 10;
     });
   }
 }

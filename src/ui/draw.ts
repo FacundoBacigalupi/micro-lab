@@ -1,7 +1,7 @@
 import { modelOf } from '../engine/models';
 import { chipId, isGate, pinsOf } from '../engine/parts';
 import type { BuiltinType, GateType, Part } from '../engine/types';
-import { noteText } from '../engine/notes';
+import { CALLOUT_WIDTH, noteHeight, noteText, NOTE_WIDTH, wrapText } from '../engine/notes';
 import { language, t } from './i18n';
 import { chipName, resolve } from './store';
 
@@ -29,19 +29,8 @@ const isBox = (part: Part) => modelOf(part.type) !== undefined || chipId(part.ty
 
 const boxTitle = (part: Part) => modelOf(part.type)?.title ?? chipName(chipId(part.type)!);
 
-/** A sentence cut into lines no longer than `max` letters, for the notes that point. */
-export function wrapText(text: string, max = 30): string[] {
-  const lines: string[] = [];
-  let line = '';
-  for (const word of text.split(/\s+/).filter(Boolean)) {
-    if (line && line.length + word.length + 1 > max) {
-      lines.push(line);
-      line = word;
-    } else line = line ? `${line} ${word}` : word;
-  }
-  if (line) lines.push(line);
-  return lines.length ? lines : [''];
-}
+/** The lines a note is drawn in. */
+export const noteLines = (part: Part): string[] => wrapText(noteText(part.label, language), part.target ? CALLOUT_WIDTH : NOTE_WIDTH);
 
 export function size(part: Part): { w: number; h: number } {
   const pins = pinsOf(part, resolve);
@@ -62,11 +51,10 @@ export function size(part: Part): { w: number; h: number } {
   if (part.type === 'eeprom') return { w: 200, h: 120 };
   if (part.type === 'lcd') return { w: 300, h: 160 };
   if (part.type === 'frame') return { w: part.w ?? 240, h: part.h ?? 160 };
-  if (part.type === 'note' && part.target) {
-    const lines = wrapText(noteText(part.label, language));
-    return { w: Math.ceil((Math.max(...lines.map((l) => l.length), 4) * 7.4 + 24) / GRID) * GRID, h: Math.ceil((lines.length * 17 + 16) / GRID) * GRID };
+  if (part.type === 'note') {
+    const lines = noteLines(part);
+    return { w: Math.max(80, Math.ceil((Math.max(...lines.map((l) => l.length), 4) * 7.4 + 24) / GRID) * GRID), h: noteHeight(lines.length) };
   }
-  if (part.type === 'note') return { w: Math.max(80, Math.ceil((noteText(part.label, language).length * 7.5 + 24) / GRID) * GRID), h: 40 };
   if (isGate(part.type)) return { w: 60, h: 40 };
   return { w: 40, h: 40 };
 }
@@ -199,12 +187,9 @@ export function drawPart(part: Part, level: (side: 'i' | 'o', index: number) => 
       svg += `<rect class="${level('i', i) ? 'seg-on' : 'unlit'}" x="${x}" y="${y}" width="${sw}" height="${sh}" rx="2"/>`;
     });
     pins.inputs.forEach((name, i) => (svg += `<text class="pin-name" x="8" y="${24 + i * GRID}">${name}</text>`));
-  } else if (part.type === 'note' && part.target) {
-    svg += `<rect class="body note callout" width="${w}" height="${h}" rx="4"/>`;
-    wrapText(noteText(part.label, language)).forEach((line, i) => (svg += `<text class="note-text" x="10" y="${22 + i * 17}">${escapeHtml(line)}</text>`));
-    return svg;
   } else if (part.type === 'note') {
-    svg += `<rect class="body note" width="${w}" height="${h}" rx="4"/><text class="note-text" x="10" y="25">${escapeHtml(noteText(part.label, language))}</text>`;
+    svg += `<rect class="body note ${part.target ? 'callout' : ''}" width="${w}" height="${h}" rx="4"/>`;
+    noteLines(part).forEach((line, i) => (svg += `<text class="note-text" x="10" y="${22 + i * 17}">${escapeHtml(line)}</text>`));
     return svg;
   } else if (part.type === 'frame') {
     const title = noteText(part.label, language);

@@ -42,8 +42,8 @@ export function annotate(defs: ChipDef[]): void {
       const top = Math.min(...solid.map((p) => p.y));
       const width = Math.max(...solid.map((p) => p.x + size(p).w)) - left;
       const height = Math.max(...solid.map((p) => p.y + size(p).h)) - top;
-      const sx = stretch(width, 1.7, 1900);
-      const sy = stretch(height, 1.45, 1300);
+      const sx = stretch(width, 1.5, 1250);
+      const sy = stretch(height, 1.35, 650);
       for (const part of solid) Object.assign(part, { x: snap(left + (part.x - left) * sx), y: snap(top + (part.y - top) * sy) });
     }
     const find = (id: string) => parts.find((p) => p.id === id);

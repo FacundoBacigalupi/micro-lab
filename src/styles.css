@@ -85,7 +85,7 @@ aside details.folder > ul { min-height: 4px; margin-left: 10px; }
 aside p.hint, aside .hint { margin: 4px 6px; color: var(--muted); font-size: 12px; }
 aside ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 1px; }
 aside li { position: relative; display: flex; }
-aside .item { flex: 1; display: flex; align-items: center; gap: 9px; height: 28px; padding: 0 28px 0 10px; border: 0; border-radius: 6px; background: none; text-align: left; cursor: grab; }
+aside .item { flex: 1; display: flex; align-items: center; gap: 9px; min-height: 28px; padding: 4px 28px 4px 10px; line-height: 1.25; border: 0; border-radius: 6px; background: none; text-align: left; cursor: grab; }
 aside .item::before { content: ''; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); opacity: 0.55; }
 aside [data-group='io'] .item::before { background: var(--high); }
 aside [data-group='micro'] .item::before { background: var(--warning); }
