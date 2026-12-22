@@ -45,13 +45,13 @@ const BUILT_IN: Extension[] = [
     ],
   },
   { id: 'displays', name: 'extDisplays', description: 'extDisplaysText', parts: ['hex', 'seg7'], examples: [{ id: 'displays', title: 'displayExamples', ids: ['seg7'] }] },
-  { id: 'peripherals', name: 'extPeripherals', description: 'extPeripheralsText', parts: ['pot', 'servo', 'buzzer', 'matrix', 'lcd', 'oled', 'thermo', 'rtc', 'eeprom'], examples: [] },
+  { id: 'peripherals', name: 'extPeripherals', description: 'extPeripheralsText', parts: ['pot', 'servo', 'buzzer', 'matrix', 'lcd', 'oled', 'oledspi', 'thermo', 'rtc', 'eeprom'], examples: [] },
   {
     id: 'arduino-uno',
     name: 'extArduino',
     description: 'extArduinoText',
     parts: ['arduino'],
-    examples: [{ id: 'arduino', title: 'arduinoExamples', ids: ['blink', 'binary', 'echo', 'knob', 'serial', 'fade', 'servo', 'matrix', 'lcd', 'buzzer', 'oled', 'oled-pixels', 'thermo', 'rtc', 'eeprom'] }],
+    examples: [{ id: 'arduino', title: 'arduinoExamples', ids: ['blink', 'binary', 'echo', 'knob', 'serial', 'fade', 'servo', 'matrix', 'lcd', 'buzzer', 'oled', 'oled-spi', 'oled-pixels', 'thermo', 'rtc', 'eeprom'] }],
   },
   { id: 'analyzer', name: 'extAnalyzer', description: 'extAnalyzerText', parts: ['probe'], examples: [] },
   {
@@ -59,7 +59,7 @@ const BUILT_IN: Extension[] = [
     name: 'extPico',
     description: 'extPicoText',
     parts: ['pico'],
-    examples: [{ id: 'pico', title: 'picoExamples', ids: ['pico-blink', 'pico-fade', 'pico-oled', 'pico-thermo', 'pico-eeprom'] }],
+    examples: [{ id: 'pico', title: 'picoExamples', ids: ['pico-blink', 'pico-fade', 'pico-oled', 'pico-thermo', 'pico-rtc', 'pico-eeprom'] }],
   },
   { id: 'esp32', name: 'extEsp32', description: 'extEsp32Text', planned: true, parts: [], examples: [] },
   {

@@ -1,4 +1,5 @@
 import type { I2cDevice } from './i2c';
+import type { SpiDevice } from './spi';
 
 const WIDTH = 128;
 const HEIGHT = 64;
@@ -35,6 +36,16 @@ export class Oled implements I2cDevice {
   private opcode = 0;
   /** Counts what the program has drawn, so that the page knows when to draw it again. */
   version = 0;
+
+  /** A command byte, as the SPI version of the chip takes it while its DC pin is low. */
+  sendCommand(byte: number): void {
+    this.command(byte);
+  }
+
+  /** A byte of picture data, as the SPI version takes it while its DC pin is high. */
+  sendData(byte: number): void {
+    this.data(byte);
+  }
 
   /** Does nothing: it is not read from pins. */
   step(): void {}
@@ -139,5 +150,31 @@ export class Oled implements I2cDevice {
       }
     }
     return rows;
+  }
+}
+
+/**
+ * The same SSD1306 screen wired by SPI instead of I²C. It has no address: it listens while CS is low, and the DC pin
+ * says what each byte is (low a command, high picture data). Pins CS, SCK, SI and DC; only CS and DC are read as signals,
+ * the bytes come through the bus of the chip. It only listens, so what it sends back is nothing.
+ */
+export class OledSpi implements SpiDevice {
+  readonly screen = new Oled();
+  private cs = 1;
+  private dc = 0;
+
+  step([cs, , , dc]: number[]): void {
+    this.cs = cs;
+    this.dc = dc;
+  }
+
+  selected(): boolean {
+    return this.cs === 0;
+  }
+
+  transfer(byte: number): number {
+    if (this.dc) this.screen.sendData(byte);
+    else this.screen.sendCommand(byte);
+    return 0xff;
   }
 }

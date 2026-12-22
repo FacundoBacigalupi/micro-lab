@@ -6,7 +6,7 @@ import { Matrix } from './matrix';
 import { Eeprom25 } from './eeprom';
 import { RealTimeClock } from './rtc';
 import { Thermometer } from './thermo';
-import { Oled } from './oled';
+import { Oled, OledSpi } from './oled';
 import { Servo } from './servo';
 import { chipId, chipPorts, GATES, isGate, pinsOf } from './parts';
 import type { ChipResolver, Circuit, Part } from './types';
@@ -39,9 +39,9 @@ interface Source {
 }
 
 /** Something that only listens: it is told the levels of its pins when they may have changed. */
-type Device = Matrix | Servo | Lcd | Buzzer | Oled | Eeprom25 | Thermometer | RealTimeClock;
+type Device = Matrix | Servo | Lcd | Buzzer | Oled | OledSpi | Eeprom25 | Thermometer | RealTimeClock;
 
-const DEVICES = { matrix: Matrix, servo: Servo, lcd: Lcd, buzzer: Buzzer, oled: Oled, eeprom: Eeprom25, thermo: Thermometer, rtc: RealTimeClock };
+const DEVICES = { matrix: Matrix, servo: Servo, lcd: Lcd, buzzer: Buzzer, oled: Oled, oledspi: OledSpi, eeprom: Eeprom25, thermo: Thermometer, rtc: RealTimeClock };
 
 interface Board {
   key: string;
@@ -182,7 +182,7 @@ export class Simulator {
   /** Puts each screen that is wired to the SDA and SCL pins of a chip on that chip's I²C bus. */
   private attachBuses(): void {
     const screens = [...this.devices.values()].filter((entry) => entry.device instanceof Oled || entry.device instanceof Thermometer || entry.device instanceof RealTimeClock);
-    const memories = [...this.devices.values()].filter((entry) => entry.device instanceof Eeprom25);
+    const memories = [...this.devices.values()].filter((entry) => entry.device instanceof Eeprom25 || entry.device instanceof OledSpi);
     for (const entry of memories) entry.spi = undefined;
     for (const board of this.boards) {
       board.model.i2c?.forEach((bus, index) => {
@@ -199,7 +199,7 @@ export class Simulator {
         const signal = ({ pin, analog }: PinSpec): number | undefined => (analog ? board.analogOut[board.model.analog.indexOf(pin)] : board.outputs[board.model.outputs.indexOf(pin)]);
         const here = memories.filter(({ inputs }) => inputs[1] === signal(sck) && inputs[2] === signal(mosi));
         for (const entry of here) entry.spi = { board, bus: index };
-        const wired = here.map(({ device }) => device as Eeprom25);
+        const wired = here.map(({ device }) => device as Eeprom25 | OledSpi);
         board.arduino.attachSpi?.(index, wired);
       });
     }
@@ -234,7 +234,7 @@ export class Simulator {
         });
         for (const inner of ports.inputs) pending.push({ key: `${path}/${inner.id}:o0`, path });
         this.build(chip.circuit, resolve, `${path}/`, pending, new Set(stack).add(id));
-      } else if (part.type === 'matrix' || part.type === 'servo' || part.type === 'lcd' || part.type === 'buzzer' || part.type === 'oled' || part.type === 'thermo' || part.type === 'rtc' || part.type === 'eeprom') {
+      } else if (part.type === 'matrix' || part.type === 'servo' || part.type === 'lcd' || part.type === 'buzzer' || part.type === 'oled' || part.type === 'oledspi' || part.type === 'thermo' || part.type === 'rtc' || part.type === 'eeprom') {
         this.pendingDevices.push({ path, type: part.type, pins: pins.inputs.length });
         if (pins.outputs.length) this.signal(`${path}:o0`);
       } else if (modelOf(part.type)) {
@@ -504,7 +504,8 @@ export class Simulator {
   /** The pixels of the OLED screen at a path: 64 rows of 16 bytes, leftmost pixel in the top bit; and how many times it was written to. */
   screen(path: string): { bits: Uint8Array; version: number; contrast: number } | undefined {
     const device = this.devices.get(path)?.device;
-    return device instanceof Oled ? { bits: device.bitmap(), version: device.version, contrast: device.contrast } : undefined;
+    const screen = device instanceof OledSpi ? device.screen : device;
+    return screen instanceof Oled ? { bits: screen.bitmap(), version: screen.version, contrast: screen.contrast } : undefined;
   }
 
   /** The time (hh:mm:ss) that the clock at a path shows. */
@@ -529,6 +530,7 @@ export class Simulator {
   screenVersion(): number {
     let total = 0;
     for (const { device } of this.devices.values()) if (device instanceof Oled || device instanceof Eeprom25 || device instanceof RealTimeClock) total += device.version;
+      else if (device instanceof OledSpi) total += device.screen.version;
     return total;
   }
 

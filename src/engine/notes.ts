@@ -149,6 +149,11 @@ export const NOTES: Record<string, Text[]> = {
     { es: 'Se oye en la página mientras corre (clic en cualquier lado la primera vez); en Ver podés apagar el sonido.', en: 'You hear it in the page while it runs (click anywhere the first time); in View you can turn the sound off.' },
     { es: 'La sonda de abajo muestra los pulsos: cuanto más agudo el tono, más juntos están.', en: 'The probe below shows the pulses: the higher the pitch, the closer together they are.' },
   ],
+  'ex-oled-spi': [
+    { es: 'La pantalla OLED con el chip SSD1306, esta vez por SPI: SCK en D13, MOSI en D11, CS en D10 y DC en D9.', en: 'The OLED screen with the SSD1306 chip, this time on SPI: SCK on D13, MOSI on D11, CS on D10 and DC on D9.' },
+    { es: 'A diferencia de I²C no hay dirección: la pantalla escucha cuando CS está en bajo. El pin DC dice si el byte que llega es una orden o un dato de imagen.', en: 'Unlike I²C there is no address: the screen listens while CS is low. The DC pin says whether the byte that arrives is a command or picture data.' },
+    { es: 'El programa y el dibujo son los del ejemplo de I²C; solo cambian las dos funciones que mandan los bytes.', en: 'The sketch and the drawing are those of the I²C example; only the two functions that send the bytes change.' },
+  ],
   'ex-oled': [
     { es: 'Una pantalla OLED de 128×64 puntos, controlada con el chip SSD1306, en el bus I²C del Arduino: SDA en A4 y SCL en A5.', en: 'A 128×64 dot OLED screen, driven by the SSD1306 chip, on the I²C bus of the Arduino: SDA on A4 and SCL on A5.' },
     { es: 'El programa le habla con la librería Wire: le manda comandos (encender, modo de direcciones) y luego los bytes de cada columna de 8 puntos.', en: 'The sketch talks to it with the Wire library: it sends commands (turn on, addressing mode) and then the bytes of each 8-dot column.' },

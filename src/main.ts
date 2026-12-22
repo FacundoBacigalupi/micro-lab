@@ -714,7 +714,7 @@ function extraOf(part: Part): Extra {
   if (part.type === 'buzzer') return { pitch: running ? (sim.pitches().get(path) ?? 0) : 0 };
   if (part.type === 'lcd') return { lines: sim.lines(path) };
   if (part.type === 'eeprom') return { bytes: [...(sim.eeprom(path)?.slice(0, 8) ?? [])] };
-  if (part.type === 'oled') return { bits: sim.screen(path)?.bits, contrast: sim.screen(path)?.contrast };
+  if (part.type === 'oled' || part.type === 'oledspi') return { bits: sim.screen(path)?.bits, contrast: sim.screen(path)?.contrast };
   if (part.type === 'thermo') return { temp: sim.temperature(path) };
   if (part.type === 'rtc') return { clock: sim.clockText(path) };
   const trace = glow.trace(part.id);

@@ -441,6 +441,18 @@ const screenOled = sketch(
   ]),
 );
 
+const screenOledSpi = sketch(
+  'oled-spi',
+  chip('ex-oled-spi', 'Arduino: pantalla OLED por SPI', [
+    ['u', 'arduino'],
+    // CS on D10, SCK on D13, MOSI on D11 and DC on D9: outputs 2, 5, 3 and 1 of the board.
+    ['d', 'oledspi', ['u', 2], ['u', 5], ['u', 3], ['u', 1]],
+    ['sck', 'probe', ['u', 5]],
+    ['mosi', 'probe', ['u', 3]],
+    ['dc', 'probe', ['u', 1]],
+  ]),
+);
+
 const oledPixels = sketch(
   'oled-pixels',
   chip('ex-oled-pixels', 'Arduino: puntos sueltos en la OLED', [
@@ -506,6 +518,7 @@ const picoEeprom = sketch(
 );
 
 // Room between the memory and the probes, so that the frames around them do not touch.
+place(screenOledSpi, { d: [420, 100], sck: [860, 80], mosi: [860, 180], dc: [860, 280] });
 place(memoryEeprom, { sck: [500, 260], mosi: [500, 360], miso: [500, 460] });
 place(picoEeprom, { sck: [500, 160], mosi: [500, 260], miso: [500, 360] });
 
@@ -764,6 +777,7 @@ export const EXAMPLES: ChipDef[] = [
   thermoRead,
   clockRead,
   memoryEeprom,
+  screenOledSpi,
   picoEeprom,
   picoFade,
   picoOled,

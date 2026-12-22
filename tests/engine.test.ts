@@ -1204,6 +1204,17 @@ describe('OLED screen', () => {
   }, 60000);
 });
 
+describe('OLED on SPI', () => {
+  it('shows what the Arduino draws through SPI, with DC telling commands from data', { timeout: 120_000 }, () => {
+    const example = EXAMPLES.find((e) => e.id === 'ex-oled-spi')!;
+    const sim = new Simulator(example.circuit, () => undefined);
+    sim.advance(1500);
+    const bits = sim.screen('d')!.bits;
+    const lit = [...bits].reduce((n, byte) => n + byte.toString(2).replace(/0/g, '').length, 0);
+    expect(lit).toBeGreaterThan(200);
+  });
+});
+
 describe('OLED contrast and start line', () => {
   it('keeps the contrast it is told and moves the picture up with the start line', () => {
     const oled = new Oled();

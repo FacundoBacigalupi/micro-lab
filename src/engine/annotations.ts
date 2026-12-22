@@ -243,6 +243,14 @@ export const CALLOUTS: Record<string, Callout[]> = {
     c('sda', 'Esta sonda mira SDA en el analizador: verás la dirección 0x3C y los bytes de datos, uno tras otro.', 'This probe watches SDA on the analyzer: you will see the address 0x3C and the data bytes, one after another.', 'bottom'),
     c('d', 'Pantalla OLED de 128×64 puntos. Con I²C solo necesita dos cables y una dirección (0x3C).', '128×64 dot OLED screen. With I²C it needs only two wires and an address (0x3C).', 'top'),
   ],
+  'ex-oled-spi': [
+    c('u:D11', 'D11 es MOSI: por aquí viajan los bytes, un bit por pulso del reloj. La pantalla no contesta nada.', 'D11 is MOSI: the bytes travel here, one bit per clock pulse. The screen answers nothing.', 'right'),
+    c('u:D10', 'D10 es CS: en bajo, la pantalla escucha.', 'D10 is CS: while low, the screen listens.', 'right'),
+    c('u:D13', 'D13 es SCK: el reloj, un pulso por bit.', 'D13 is SCK: the clock, one pulse per bit.', 'right'),
+    c('u:D9', 'D9 es DC (data/command): en bajo el byte es una orden, en alto es un dato de imagen.', 'D9 is DC (data/command): low means the byte is a command, high means picture data.', 'right'),
+    c('d', 'La misma pantalla OLED de 128×64, ahora por SPI: cuatro cables en vez de dos, pero sin dirección ni confirmaciones.', 'The same 128×64 OLED, now on SPI: four wires instead of two, but with no address and no acknowledges.', 'top'),
+    c('dc', 'Esta sonda mira DC: sube cada vez que el programa pasa de mandar órdenes a mandar imagen.', 'This probe watches DC: it goes up each time the sketch changes from sending commands to sending picture.', 'right'),
+  ],
   'ex-rtc': [
     c('c', 'Reloj DS1307 (dirección 0x68): cuenta segundos, minutos y horas solo. La placa le escribe la hora y después se la pregunta.', 'DS1307 clock (address 0x68): it counts seconds, minutes and hours by itself. The board writes the time to it and then asks for it.', 'top'),
     c('u:A4', 'A4 es SDA: por aquí van la hora que se escribe y la que se lee.', 'A4 is SDA: the time that is written and the one that is read go here.', 'right'),
@@ -336,6 +344,7 @@ export const GROUPS: Record<string, Group[]> = {
   'ex-echo': [g('Entrada', 'Input', ['D2']), g('Salida', 'Output', ['D13'])],
   'ex-seg7': [g('A mano', 'By hand', ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'hand']), g('Con constantes', 'With constants', ['one', 'zero', 'fixed'])],
   'ex-ring': [g('El anillo', 'The ring', ['n1', 'n2', 'n3'])],
+  'ex-oled-spi': [g('Bus SPI', 'SPI bus', ['d']), g('Analizador', 'Analyzer', ['sck', 'mosi', 'dc'])],
   'ex-eeprom': [g('Bus SPI', 'SPI bus', ['m']), g('Analizador', 'Analyzer', ['sck', 'mosi', 'miso'])],
   'ex-pico-eeprom': [g('Bus SPI', 'SPI bus', ['m']), g('Analizador', 'Analyzer', ['sck', 'mosi', 'miso'])],
 };
