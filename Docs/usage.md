@@ -12,7 +12,7 @@ Drag the thin bars between the side panel, the board and the code (and above the
 
 ## Extensions
 
-An extension is a pack of parts and examples: «Common logic gates», «Arduino Uno», «Displays», «Wave analyzer»… Open «View → Extensions» (Ctrl+Shift+X, or the button next to the filter box), search them and turn them on or off. Only the ones that are on show up in the side panel, the right-click menu, the search and the key shortcuts. Parts already on a board keep working when their extension is off, and «Inputs and outputs» is always on. The choice is remembered. «Add from a file…» installs an extension someone shared, and «File → Export my circuits as an extension…» makes one from yours: see [Making your own extensions](extensions.md). «ATtiny85» adds that chip (see below). «Raspberry Pi Pico» adds that chip (see below). «ESP32» is listed as coming soon and is not available yet. The box above the lists filters the panel as you type.
+An extension is a pack of parts and examples: «Common logic gates», «Arduino Uno», «Peripherals», «Displays», «Wave analyzer»… Open «View → Extensions» (Ctrl+Shift+X, or the button next to the filter box), search them and turn them on or off. Only the ones that are on show up in the side panel, the right-click menu, the search and the key shortcuts. Parts already on a board keep working when their extension is off, and «Inputs and outputs» is always on. The choice is remembered. «Add from a file…» installs an extension someone shared, and «File → Export my circuits as an extension…» makes one from yours: see [Making your own extensions](extensions.md). «ATtiny85» adds that chip (see below). «Raspberry Pi Pico» adds that chip (see below). «ESP32» is listed as coming soon and is not available yet. The box above the lists filters the panel as you type.
 
 ## Challenges
 
@@ -79,7 +79,7 @@ The «Buzzer» (under the Arduino extension) sounds at the pitch of the pulses t
 
 ## OLED screen and I²C
 
-The «OLED screen 128×64» (under Displays) is an SSD1306 on I²C, address 0x3C, with two pins, SDA and SCL. Wire them to the bus of a chip: A4 (SDA) and A5 (SCL) on the Arduino Uno, or GP4 and GP5 (`Wire`) or GP6 and GP7 (`Wire1`) on the Pico. The page does not draw those wires as signals: when the program talks on the bus, the bytes go to the screen that is wired there, so several screens on different buses work, and a screen wired anywhere else shows nothing. It understands what the usual libraries send (display on and off, addressing modes, page and column, inverse, flips) and the picture written into its memory; it only listens, so reading from it finds nobody. The «OLED screen» examples draw text with `Wire` alone, so no library is needed to compile them.
+The «OLED screen 128×64» (under Peripherals) is an SSD1306 on I²C, address 0x3C, with two pins, SDA and SCL. Wire them to the bus of a chip: A4 (SDA) and A5 (SCL) on the Arduino Uno, or GP4 and GP5 (`Wire`) or GP6 and GP7 (`Wire1`) on the Pico. The page does not draw those wires as signals: when the program talks on the bus, the bytes go to the screen that is wired there, so several screens on different buses work, and a screen wired anywhere else shows nothing. It understands what the usual libraries send (display on and off, addressing modes, page and column, inverse, flips) and the picture written into its memory; it only listens, so reading from it finds nobody. The «OLED screen» examples draw text with `Wire` alone, so no library is needed to compile them.
 
 ## SPI EEPROM
 
