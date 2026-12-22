@@ -23,7 +23,7 @@
 
 ## Learning and showing off
 
-- [ ] More challenges: a counter (it needs a reset that works without a clock, which is hard to ask for), and broken circuits with memory
+- [ ] More challenges: a counter (it needs a reset that works without a clock, which is hard to ask for)
 - [ ] A mega build that shows what the page can do and gives ideas (Doom itself will not fit an ATmega328P, so something in that spirit)
 
 ## Running it locally

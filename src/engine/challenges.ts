@@ -65,6 +65,30 @@ export const CHALLENGES: Challenge[] = [
     answer: ([a, b, s]) => [s ? b : a],
   },
   {
+    id: 'fix-d-latch', group: 'fix', inputs: ['D', 'E'], outputs: ['Q', '!Q'],
+    title: { es: 'Arreglá el latch D', en: 'Fix the D latch' },
+    goal: { es: 'Con E encendido Q debería copiar a D, y con E apagado guardar el último valor. Pero una vez que Q se enciende ya no hay manera de apagarlo. Mirá qué recibe la compuerta que apaga el latch.', en: 'While E is on Q should copy D, and while E is off keep the last value. But once Q turns on there is no way to turn it off again. Look at what the gate that resets the latch receives.' },
+    hint: { es: 'Las dos compuertas de entrada del latch deben dejar pasar su dato solo mientras E está encendido. Una de ellas recibe D donde debería recibir E.', en: 'The two input gates of the latch must let their data through only while E is on. One of them gets D where it should get E.' },
+    start: broken([['D', 'switch'], ['E', 'switch'], ['nd', 'not', 'D'], ['n1', 'nand', 'D', 'E'], ['n2', 'nand', 'nd', 'D'], ['q', 'nand', 'n1', 'qb'], ['qb', 'nand', 'n2', 'q'], ['Q', 'led', 'q'], ['!Q', 'led', 'qb']]),
+    sequence: [hold([1, 1], [1, 0]), hold([1, 0], [1, 0]), hold([0, 0], [1, 0]), hold([0, 1], [0, 1]), hold([0, 0], [0, 1]), hold([1, 0], [0, 1]), hold([1, 1], [1, 0])],
+  },
+  {
+    id: 'fix-d-flip-flop', group: 'fix', inputs: ['D', 'CLK'], outputs: ['Q', '!Q'],
+    title: { es: 'Arreglá el flip-flop D', en: 'Fix the D flip-flop' },
+    goal: { es: 'Q debería tomar D solo cuando CLK pasa de apagado a encendido, pero sigue a D todo el tiempo que CLK está encendido. Los dos latches de adentro están abiertos a la vez.', en: 'Q should take D only when CLK goes from off to on, but it follows D the whole time CLK is on. The two latches inside are open at the same time.' },
+    hint: { es: 'El primer latch debe estar abierto cuando CLK está apagado y el segundo cuando está encendido. Hay una compuerta NOT que no está usada: es la pista.', en: 'The first latch must be open while CLK is off and the second one while it is on. There is a NOT gate that is not used: that is the clue.' },
+    start: broken([
+      ['D', 'switch'], ['CLK', 'switch'], ['nclk', 'not', 'CLK'], ['nd', 'not', 'D'],
+      ['m1', 'nand', 'D', 'CLK'], ['m2', 'nand', 'nd', 'CLK'], ['mq', 'nand', 'm1', 'mqb'], ['mqb', 'nand', 'm2', 'mq'],
+      ['nmq', 'not', 'mq'], ['s1', 'nand', 'mq', 'CLK'], ['s2', 'nand', 'nmq', 'CLK'], ['q', 'nand', 's1', 'qb'], ['qb', 'nand', 's2', 'q'],
+      ['Q', 'led', 'q'], ['!Q', 'led', 'qb'],
+    ]),
+    sequence: [
+      hold([1, 0], [null, null]), hold([1, 1], [1, 0]), hold([0, 1], [1, 0]), hold([0, 0], [1, 0]),
+      hold([0, 1], [0, 1]), hold([1, 1], [0, 1]), hold([1, 0], [0, 1]),
+    ],
+  },
+  {
     id: 'sr-latch', group: 'memory', inputs: ['S', 'R'], outputs: ['Q', '!Q'],
     title: { es: 'Latch SR', en: 'SR latch' },
     goal: { es: 'S pone Q en 1 y R lo pone en 0; con las dos apagadas Q se queda como estaba. !Q es lo contrario de Q.', en: 'S sets Q to 1 and R sets it to 0; with both off Q stays as it was. !Q is the opposite of Q.' },

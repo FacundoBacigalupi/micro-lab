@@ -1294,7 +1294,7 @@ describe('challenges with a broken circuit', () => {
     circuit.wires.find((w) => w.id === wire)!.from.part = from;
   };
   it('each one starts out wrong', () => {
-    for (const id of ['fix-half-adder', 'fix-full-adder', 'fix-mux']) {
+    for (const id of ['fix-half-adder', 'fix-full-adder', 'fix-mux', 'fix-d-latch', 'fix-d-flip-flop']) {
       expect(check(fix(id), fix(id).start!, () => undefined)).toMatchObject({ ok: false, problem: 'wrong' });
     }
   });
@@ -1305,6 +1305,15 @@ describe('challenges with a broken circuit', () => {
     const full = structuredClone(fix('fix-full-adder').start!);
     full.parts.find((p) => p.id === 'c')!.type = 'or';
     expect(check(fix('fix-full-adder'), full, () => undefined)).toEqual({ ok: true });
+  });
+  it('a wire to the right place fixes the D latch and the D flip-flop', () => {
+    const latch = structuredClone(fix('fix-d-latch').start!);
+    rewire(latch, 'n2.1', 'E');
+    expect(check(fix('fix-d-latch'), latch, () => undefined)).toEqual({ ok: true });
+    const flipFlop = structuredClone(fix('fix-d-flip-flop').start!);
+    rewire(flipFlop, 'm1.1', 'nclk');
+    rewire(flipFlop, 'm2.1', 'nclk');
+    expect(check(fix('fix-d-flip-flop'), flipFlop, () => undefined)).toEqual({ ok: true });
   });
   it('swapping the two wires fixes the multiplexer', () => {
     const mux = structuredClone(fix('fix-mux').start!);
