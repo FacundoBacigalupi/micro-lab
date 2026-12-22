@@ -264,6 +264,14 @@ clockAt(counter4, 2);
 clockAt(waves, 4);
 clockAt(cpu, 1);
 
+// Two rows instead of one long one, so that the whole computer fits on the screen at a readable size: the counter and the
+// program memory on top, the accumulator loop below.
+place(cpu, {
+  CLK: [60, 560], nclk: [200, 560], p0: [340, 560], p1: [520, 560], p2: [700, 560], rom: [900, 560],
+  a0: [60, 800], a1: [60, 870], a2: [60, 940], a3: [60, 1010], zero: [60, 1080],
+  add: [260, 800], acc: [460, 800], shown: [660, 800], hex: [860, 800], ADD: [860, 940], PC0: [860, 1020], PC1: [860, 1100], PC2: [860, 1180],
+});
+
 /** An example with an Arduino running one of the built-in programs. */
 function board(program: string, def: ChipDef): ChipDef {
   def.circuit.parts.find((p) => p.type === 'arduino' || p.type === 'attiny85')!.program = program;
