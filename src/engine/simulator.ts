@@ -4,6 +4,7 @@ import { Buzzer } from './buzzer';
 import { Lcd } from './lcd';
 import { Matrix } from './matrix';
 import { Eeprom25 } from './eeprom';
+import { Thermometer } from './thermo';
 import { Oled } from './oled';
 import { Servo } from './servo';
 import { chipId, chipPorts, GATES, isGate, pinsOf } from './parts';
@@ -37,9 +38,9 @@ interface Source {
 }
 
 /** Something that only listens: it is told the levels of its pins when they may have changed. */
-type Device = Matrix | Servo | Lcd | Buzzer | Oled | Eeprom25;
+type Device = Matrix | Servo | Lcd | Buzzer | Oled | Eeprom25 | Thermometer;
 
-const DEVICES = { matrix: Matrix, servo: Servo, lcd: Lcd, buzzer: Buzzer, oled: Oled, eeprom: Eeprom25 };
+const DEVICES = { matrix: Matrix, servo: Servo, lcd: Lcd, buzzer: Buzzer, oled: Oled, eeprom: Eeprom25, thermo: Thermometer };
 
 interface Board {
   key: string;
@@ -169,7 +170,7 @@ export class Simulator {
 
   /** Puts each screen that is wired to the SDA and SCL pins of a chip on that chip's I²C bus. */
   private attachBuses(): void {
-    const screens = [...this.devices.values()].filter((entry) => entry.device instanceof Oled);
+    const screens = [...this.devices.values()].filter((entry) => entry.device instanceof Oled || entry.device instanceof Thermometer);
     const memories = [...this.devices.values()].filter((entry) => entry.device instanceof Eeprom25);
     for (const entry of memories) entry.spi = undefined;
     for (const board of this.boards) {
@@ -177,7 +178,7 @@ export class Simulator {
         const signal = ({ pin, analog }: PinSpec): number | undefined => (analog ? board.analogOut[board.model.analog.indexOf(pin)] : board.outputs[board.model.outputs.indexOf(pin)]);
         const sda = signal(bus.sda);
         const scl = signal(bus.scl);
-        const wired = screens.filter(({ inputs }) => inputs[0] === sda && inputs[1] === scl).map(({ device }) => device as Oled);
+        const wired = screens.filter(({ inputs }) => inputs[0] === sda && inputs[1] === scl).map(({ device }) => device as Oled | Thermometer);
         board.arduino.attachI2c?.(index, wired);
         // The lines only matter to the circuit if a probe, a gate or the like is wired to them besides the screens.
         const readers = (line?: number) => (line === undefined ? 0 : [...this.pins].filter(([key, value]) => value === line && /:i\d+$/.test(key)).length);
@@ -222,7 +223,7 @@ export class Simulator {
         });
         for (const inner of ports.inputs) pending.push({ key: `${path}/${inner.id}:o0`, path });
         this.build(chip.circuit, resolve, `${path}/`, pending, new Set(stack).add(id));
-      } else if (part.type === 'matrix' || part.type === 'servo' || part.type === 'lcd' || part.type === 'buzzer' || part.type === 'oled' || part.type === 'eeprom') {
+      } else if (part.type === 'matrix' || part.type === 'servo' || part.type === 'lcd' || part.type === 'buzzer' || part.type === 'oled' || part.type === 'thermo' || part.type === 'eeprom') {
         this.pendingDevices.push({ path, type: part.type, pins: pins.inputs.length });
         if (pins.outputs.length) this.signal(`${path}:o0`);
       } else if (modelOf(part.type)) {
@@ -474,7 +475,11 @@ export class Simulator {
   }
 
   private stepDevices(): void {
-    for (const { inputs, device } of this.devices.values()) device.step(inputs.map((signal) => this.values[signal]), this.time);
+    for (const { inputs, device } of this.devices.values()) {
+      // The sensor reads a voltage, not a level: a knob wired to its pin T gives it the whole range.
+      if (device instanceof Thermometer) device.level = this.levels.get(inputs[2]) ?? this.values[inputs[2]] * 1023;
+      device.step(inputs.map((signal) => this.values[signal]), this.time);
+    }
   }
 
   /** Rows lit on the LED matrix at a path. */
@@ -487,6 +492,12 @@ export class Simulator {
   screen(path: string): { bits: Uint8Array; version: number } | undefined {
     const device = this.devices.get(path)?.device;
     return device instanceof Oled ? { bits: device.bitmap(), version: device.version } : undefined;
+  }
+
+  /** The temperature in degrees that the sensor at a path reports. */
+  temperature(path: string): number | undefined {
+    const device = this.devices.get(path)?.device;
+    return device instanceof Thermometer ? device.celsius : undefined;
   }
 
   /** The bytes stored in the EEPROM at a path. */

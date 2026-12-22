@@ -442,6 +442,19 @@ const oledPixels = sketch(
   ]),
 );
 
+const thermoRead = sketch(
+  'thermo',
+  chip('ex-thermo', 'Arduino: sensor de temperatura', [
+    ['P1', 'pot'],
+    ['u', 'arduino'],
+    // SDA on A4 and SCL on A5; the knob goes to the pin T of the sensor, which is how hot it is.
+    ['t', 'thermo', ['u', 16], ['u', 17], ['P1', 0]],
+    ['D13', 'led', ['u', 5]],
+    ['sda', 'probe', ['u', 16]],
+    ['scl', 'probe', ['u', 17]],
+  ]),
+);
+
 const memoryEeprom = sketch(
   'eeprom',
   chip('ex-eeprom', 'Arduino: memoria EEPROM por SPI', [
@@ -703,6 +716,7 @@ export const EXAMPLES: ChipDef[] = [
   display7,
   screenOled,
   oledPixels,
+  thermoRead,
   memoryEeprom,
   picoEeprom,
   picoFade,

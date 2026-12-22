@@ -155,6 +155,12 @@ export const NOTES: Record<string, Text[]> = {
     { es: 'I²C usa solo dos cables para muchos dispositivos: cada uno responde a una dirección (esta pantalla, la 0x3C).', en: 'I²C uses just two wires for many devices: each answers to an address (this screen, 0x3C).' },
     { es: 'Dibuja letras con una fuente chica que está en el propio programa, y el reloj de abajo se actualiza cada cuarto de segundo.', en: 'It draws letters with a small font kept in the sketch itself, and the clock below updates every quarter second.' },
   ],
+  'ex-thermo': [
+    { es: 'Un sensor de temperatura LM75 en el bus I²C del Arduino (SDA en A4, SCL en A5). Su pin T recibe la perilla: es «qué tan caliente está».', en: 'An LM75 temperature sensor on the Arduino I²C bus (SDA on A4, SCL on A5). Its pin T takes the knob: it is "how hot it is".' },
+    { es: 'Hasta ahora los dispositivos I²C solo escuchaban. Este también habla: la placa pregunta y el sensor responde con dos bytes.', en: 'Until now the I²C devices only listened. This one talks too: the board asks and the sensor answers with two bytes.' },
+    { es: 'El programa le dice qué registro quiere (el 0, la temperatura) y pide dos bytes: los grados enteros y, en el bit más alto del segundo, el medio grado.', en: 'The sketch says which register it wants (0, the temperature) and asks for two bytes: the whole degrees and, in the top bit of the second, the half degree.' },
+    { es: 'Escribe la temperatura por el monitor serie y prende el LED de D13 desde los 30 grados. Girá la perilla y mirá el SDA en el analizador.', en: 'It writes the temperature on the serial monitor and turns on the LED on D13 from 30 degrees up. Turn the knob and watch SDA on the analyzer.' },
+  ],
   'ex-oled-pixels': [
     { es: 'Cada punto de la pantalla se puede encender o apagar por separado: la OLED tiene 128×64 puntos y una memoria con un bit por cada uno.', en: 'Every dot of the screen can be turned on or off on its own: the OLED has 128×64 dots and a memory with one bit for each.' },
     { es: 'El programa guarda la imagen en un arreglo (buffer) y setPixel(x, y) cambia un bit y manda solo el byte que lo contiene: 8 puntos de una columna.', en: 'The sketch keeps the picture in an array (a buffer) and setPixel(x, y) changes one bit and sends only the byte that holds it: 8 dots of one column.' },

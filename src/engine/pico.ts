@@ -110,7 +110,10 @@ export class Pico implements Mcu {
         const ack = bus.write(value);
         step({ kind: 'byte', value, ack }, () => controller.completeWrite(ack));
       };
-      controller.onReadByte = () => step({ kind: 'byte', value: 0xff, ack: false }, () => controller.completeRead(0xff));
+      controller.onReadByte = (ack) => {
+        const value = bus.read();
+        step({ kind: 'byte', value, ack }, () => controller.completeRead(value));
+      };
       controller.onStop = () => {
         bus.stop();
         step({ kind: 'stop' }, () => controller.completeStop());

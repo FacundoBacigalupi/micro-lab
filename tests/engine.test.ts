@@ -13,6 +13,8 @@ import { Eeprom25 } from '../src/engine/eeprom';
 import { i2cWaveform } from '../src/engine/i2c';
 import { waveform } from '../src/engine/spi';
 import { Oled } from '../src/engine/oled';
+import { I2cBus } from '../src/engine/i2c';
+import { Thermometer } from '../src/engine/thermo';
 import { parseHex } from '../src/engine/programs';
 import { Simulator } from '../src/engine/simulator';
 import { route } from '../src/ui/router';
@@ -1145,6 +1147,42 @@ describe('OLED screen', () => {
     const lit = [...sim.screen('d')!.bits].reduce((sum, byte) => sum + byte.toString(2).replace(/0/g, '').length, 0);
     expect(lit).toBeGreaterThan(200);
   }, 60000);
+});
+
+describe('I²C temperature sensor', () => {
+  it('answers a read with the whole degrees and then the half degree', () => {
+    const sensor = new Thermometer();
+    const bus = new I2cBus();
+    bus.set([sensor]);
+    sensor.level = 1023 * 0.5 + 0.2; // about 25 degrees
+    expect(bus.connect(0x48, true)).toBe(true);
+    expect(bus.write(0)).toBe(true);
+    // A repeated start, then a read.
+    expect(bus.connect(0x48, false)).toBe(true);
+    expect([bus.read(), bus.read()]).toEqual([25, 0]);
+    sensor.level = 1023 * 0.505;
+    bus.connect(0x48, false);
+    expect([bus.read(), bus.read()]).toEqual([25, 0x80]);
+    bus.stop();
+    // Nobody answers at another address, and a device with no reads is not there to be read.
+    expect(bus.connect(0x20, false)).toBe(false);
+    bus.set([new Oled()]);
+    expect(bus.connect(0x3c, false)).toBe(false);
+    expect(bus.read()).toBe(0xff);
+  });
+  it('is read by the Arduino, which prints the temperature and lights D13 when it is hot', { timeout: 120_000 }, () => {
+    const example = EXAMPLES.find((e) => e.id === 'ex-thermo')!;
+    const sim = new Simulator(example.circuit, () => undefined);
+    sim.setLevel('P1', 512);
+    sim.advance(2000);
+    expect(sim.serial('u')).toContain('Temperature: 25.');
+    expect(sim.temperature('t')).toBeCloseTo(25, 0);
+    expect(sim.pin('D13', 'i', 0)).toBe(0);
+    sim.setLevel('P1', 800);
+    sim.advance(1500);
+    expect(sim.serial('u')).toContain('Temperature: 39.');
+    expect(sim.pin('D13', 'i', 0)).toBe(1);
+  });
 });
 
 describe('I²C lines', () => {

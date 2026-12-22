@@ -7,16 +7,21 @@ export interface I2cDevice {
   write(byte: number): boolean;
   /** The transaction ends. */
   stop(): void;
+  /** A read from this device begins (optional: devices that only listen have no reads). */
+  startRead?(): void;
+  /** The next byte the device sends to the controller. */
+  read?(): number;
 }
 
 /**
  * The devices on the bus of one chip. The chip's controller calls this as the program talks on the bus:
- * `connect` with the address and direction, `write` for each byte and `stop`. Reading is not supported:
- * the devices here only listen, so a read finds nobody.
+ * `connect` with the address and direction, `write` or `read` for each byte and `stop`. A device that has
+ * no `read` finds nobody when it is read from.
  */
 export class I2cBus {
   private devices: I2cDevice[] = [];
   private current?: I2cDevice;
+  private reader?: I2cDevice;
 
   /** Replaces the devices that are on the bus. */
   set(devices: I2cDevice[]): void {
@@ -28,17 +33,25 @@ export class I2cBus {
   connect(address: number, write: boolean): boolean {
     const device = this.devices.find((d) => d.address === address);
     this.current = write ? device : undefined;
+    this.reader = write || !device?.read ? undefined : device;
     this.current?.start();
-    return !!this.current;
+    this.reader?.startRead?.();
+    return !!(this.current ?? this.reader);
   }
 
   write(byte: number): boolean {
     return this.current?.write(byte) ?? false;
   }
 
+  /** The next byte of the device being read; a line nobody pulls down reads as 0xff. */
+  read(): number {
+    return this.reader?.read?.() ?? 0xff;
+  }
+
   stop(): void {
     this.current?.stop();
     this.current = undefined;
+    this.reader = undefined;
   }
 }
 

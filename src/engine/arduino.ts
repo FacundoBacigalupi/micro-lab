@@ -130,7 +130,10 @@ export class Arduino implements Mcu {
         const ack = this.i2c.write(value);
         step({ kind: 'byte', value, ack }, () => twi.completeWrite(ack));
       },
-      readByte: () => step({ kind: 'byte', value: 0xff, ack: false }, () => twi.completeRead(0xff)),
+      readByte: (ack) => {
+        const value = this.i2c.read();
+        step({ kind: 'byte', value, ack }, () => twi.completeRead(value));
+      },
     };
     const spi = new AVRSPI(this.cpu, spiConfig, CYCLES_PER_MS * 1000);
     // The byte takes as long as the clock of the bus says; the lines of the bus move meanwhile, so the circuit can see them.
