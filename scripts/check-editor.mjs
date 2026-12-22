@@ -2,8 +2,13 @@
 // frames a selection, resizes the frame and removes the arrow. Prints PASS or FAIL for each step.
 // Usage: node scripts/check-editor.mjs [screenshot.png]   (set EDGE to the browser's path if it is somewhere else)
 import { spawn } from 'node:child_process';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 const edge = process.env.EDGE ?? 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
-const p = spawn(edge, ['--headless=new', '--remote-debugging-port=9444', '--window-size=1400,900', '--disable-gpu', '--user-data-dir=' + process.env.TEMP + '/e2eprof', 'about:blank'], { stdio: 'ignore' });
+// A fresh profile each time: what an earlier run left in the browser's storage would change the board.
+const profile = mkdtempSync(join(tmpdir(), 'check-editor-'));
+const p = spawn(edge, ['--headless=new', '--remote-debugging-port=9444', '--window-size=1400,900', '--disable-gpu', '--user-data-dir=' + profile, 'about:blank'], { stdio: 'ignore' });
 await new Promise((r) => setTimeout(r, 2500));
 const list = await (await fetch('http://127.0.0.1:9444/json')).json();
 const ws = new WebSocket(list.find((t) => t.type === 'page').webSocketDebuggerUrl);
