@@ -31,7 +31,7 @@ describe('annotated examples', () => {
         const [part, pin] = target.split(':');
         const found = parts.find((p) => p.id === part);
         expect(found, `${id}: ${target}`).toBeDefined();
-        if (pin) expect(draw.pinByLabel(found!, pin), `${id}: pin ${target}`).not.toBeNull();
+        for (const name of pin ? pin.split(',') : []) expect(draw.pinByLabel(found!, name), `${id}: pin ${target}`).not.toBeNull();
       }
       for (const group of GROUPS[id] ?? []) for (const part of group.parts) expect(parts.some((p) => p.id === part), `${id}: ${part}`).toBe(true);
     }

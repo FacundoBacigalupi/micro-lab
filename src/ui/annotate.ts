@@ -1,6 +1,6 @@
 import { CALLOUTS, GROUPS } from '../engine/annotations';
 import type { ChipDef, Part } from '../engine/types';
-import { GRID, pinByLabel, pinPosition, size } from './draw';
+import { GRID, pointOnPins, size } from './draw';
 import { routeCircuit } from './layout';
 
 interface Box {
@@ -91,11 +91,10 @@ export function annotate(defs: ChipDef[]): void {
       if (!target) return;
       const note: Part = { id: `callout-${i}`, type: 'note', x: 0, y: 0, label: `callout:${def.id}:${i}`, target: callout.target };
       // A note about a pin goes on the side of the part where the pin is, so that its arrow does not cross the part.
-      const found = pin ? pinByLabel(target, pin) : null;
-      const at = found ? pinPosition(target, found.side, found.index) : null;
-      const aim = at ? { x: target.x + at.x, y: target.y + at.y } : centre(boxOf(target));
-      const side = at ? (at.x <= 0 ? 'left' : 'right') : (callout.side ?? 'top');
-      Object.assign(note, place(boxOf(note), boxOf(target), side, aim, !!at, taken, lines, edges, wires));
+      const on = pin ? pointOnPins(target, pin) : null;
+      const aim = on ? on.end : centre(boxOf(target));
+      const side = on ? on.side : (callout.side ?? 'top');
+      Object.assign(note, place(boxOf(note), boxOf(target), side, aim, !!on, taken, lines, edges, wires));
       lines.push([centre(boxOf(note)), aim]);
       parts.push(note);
       taken.push(boxOf(note));
@@ -146,7 +145,7 @@ function place(note: Box, target: Box, wanted: 'top' | 'bottom' | 'left' | 'righ
         const box = { x: snap(x), y: snap(y), w: note.w, h: note.h };
         if (taken.some((other) => touches(box, other, 10)) || edges.some((other) => touches(box, other, 4))) continue;
         const from = centre(box);
-        const cost = Math.hypot(from.x - aim.x, from.y - aim.y) + (side === wanted ? 0 : 120) + (crosses(from, aim, solid) ? 400 : 0) + (lines.some(([a, b]) => crosses(a, b, [box])) ? 400 : 0) + (wires.some((wire) => touches(box, wire, 2)) ? 500 : 0) + (crosses(from, aim, wires) ? 40 : 0) + lines.filter(([a, b]) => segmentsCross(a, b, from, aim)).length * 300;
+        const cost = Math.hypot(from.x - aim.x, from.y - aim.y) + (side === wanted ? 0 : 120) + (crosses(from, aim, solid) ? 400 : 0) + (lines.some(([a, b]) => crosses(a, b, [box])) ? 400 : 0) + (wires.some((wire) => touches(box, wire, 2)) ? 250 : 0) + (crosses(from, aim, wires) ? 40 : 0) + lines.filter(([a, b]) => segmentsCross(a, b, from, aim)).length * 300;
         if (!best || cost < best.cost) best = { x: box.x, y: box.y, cost };
       }
     }

@@ -320,6 +320,36 @@ function leaves(box: { x: number; y: number; w: number; h: number }, toward: Poi
   return { x: c.x + dx * Math.min(1, t), y: c.y + dy * Math.min(1, t) };
 }
 
+/** How far the bracket that groups several pins stands out from the part. */
+const BRACKET = 12;
+
+/**
+ * Where a note points on a part: one pin, or the middle of a bracket when it names several pins (joined by commas, as in
+ * `u:D10,D11,D12`). `bracket` is the line drawn beside those pins and `side` the side of the part they are on.
+ */
+export function pointOnPins(to: Part, names: string): { end: Point; bracket?: string; side: 'left' | 'right' } | null {
+  const points = names
+    .split(',')
+    .map((name) => pinByLabel(to, name))
+    .filter((found): found is { side: 'i' | 'o'; index: number } => !!found)
+    .map(({ side, index }) => pinPosition(to, side, index));
+  if (!points.length) return null;
+  const side = points[0].x <= 0 ? 'left' : 'right';
+  if (points.length === 1) return { end: { x: to.x + points[0].x, y: to.y + points[0].y }, side };
+  const sign = side === 'left' ? -1 : 1;
+  const top = Math.min(...points.map((p) => p.y)) - 4;
+  const bottom = Math.max(...points.map((p) => p.y)) + 4;
+  const edge = points[0].x + sign * 5;
+  const bar = points[0].x + sign * BRACKET;
+  const bracket = `M${to.x + edge} ${to.y + top} H${to.x + bar} V${to.y + bottom} H${to.x + edge}`;
+  return { end: { x: to.x + bar, y: to.y + (top + bottom) / 2 }, bracket, side };
+}
+
+/** The point of a box nearest to `p`: where an arrow that comes from the box towards `p` starts. */
+function nearest(box: { x: number; y: number; w: number; h: number }, p: Point): Point {
+  return { x: Math.min(box.x + box.w, Math.max(box.x, p.x)), y: Math.min(box.y + box.h, Math.max(box.y, p.y)) };
+}
+
 /** The path of the arrow of a note that points at something, or null when it does not or the target is gone. */
 export function arrowPath(note: Part, parts: Part[]): string | null {
   if (!note.target) return null;
@@ -332,20 +362,23 @@ export function arrowPath(note: Part, parts: Part[]): string | null {
   const target = size(to);
   if (to.label && to.type !== 'note' && to.type !== 'frame') target.h += 18;
   let end: Point;
-  const found = pin ? pinByLabel(to, pin) : null;
-  if (found) {
-    const p = pinPosition(to, found.side, found.index);
-    end = { x: to.x + p.x, y: to.y + p.y };
+  const on = pin ? pointOnPins(to, pin) : null;
+  const found = on !== null;
+  let bracket = '';
+  if (on) {
+    end = on.end;
+    bracket = on.bracket ?? '';
   } else {
     end = leaves({ x: to.x, y: to.y, ...target }, { x: box.x + box.w / 2, y: box.y + box.h / 2 });
     // A box full of pins is pointed at by its title, not by whichever pin is on the way.
     if (isBox(to) && (end.x === to.x || end.x === to.x + target.w)) end.y = to.y + 12;
   }
-  const start = leaves(box, end);
+  // The arrow leaves the note at the point of its edge nearest to what it points at, so that arrows stay short and apart.
+  const start = nearest(box, end);
   const length = Math.hypot(end.x - start.x, end.y - start.y);
   if (length < 8) return null;
   // Stop short of the pin, so that the head does not hide it.
-  const gap = found ? 8 : 3;
+  const gap = found && !bracket ? 8 : 3;
   const ux = (end.x - start.x) / length;
   const uy = (end.y - start.y) / length;
   const tip = { x: end.x - ux * gap, y: end.y - uy * gap };
@@ -354,5 +387,5 @@ export function arrowPath(note: Part, parts: Part[]): string | null {
     const sin = Math.sin(angle);
     return `L${(tip.x - 11 * (ux * cos - uy * sin)).toFixed(1)} ${(tip.y - 11 * (uy * cos + ux * sin)).toFixed(1)}`;
   };
-  return `M${start.x.toFixed(1)} ${start.y.toFixed(1)} L${tip.x.toFixed(1)} ${tip.y.toFixed(1)} ${head(0.45)} M${tip.x.toFixed(1)} ${tip.y.toFixed(1)} ${head(-0.45)}`;
+  return `${bracket} M${start.x.toFixed(1)} ${start.y.toFixed(1)} L${tip.x.toFixed(1)} ${tip.y.toFixed(1)} ${head(0.45)} M${tip.x.toFixed(1)} ${tip.y.toFixed(1)} ${head(-0.45)}`.trim();
 }

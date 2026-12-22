@@ -256,9 +256,9 @@ export const CALLOUTS: Record<string, Callout[]> = {
     c('d', 'Cada punto de la imagen es un bit de la memoria de la pantalla. Mirá el punto que rebota abajo.', 'Every dot of the picture is a bit of the screen memory. Watch the dot that bounces below.', 'top'),
   ],
   'ex-eeprom': [
+    c('u:D11,D12', 'D11 es MOSI: por aquí la placa le manda datos a la memoria. D12, justo debajo, es MISO: por ahí la memoria contesta.', 'D11 is MOSI: the board sends data to the memory here. D12, just below, is MISO: the memory answers there.', 'right'),
     c('u:D10', 'D10 es CS (chip select): bajarlo dice «te hablo a vos». Con CS en alto la memoria ignora todo.', 'D10 is CS (chip select): pulling it low says "I am talking to you". With CS high the memory ignores everything.', 'right'),
     c('u:D13', 'D13 es SCK: el reloj. Un pulso por cada bit que viaja.', 'D13 is SCK: the clock. One pulse for every bit that travels.', 'right'),
-    c('u:D11', 'D11 es MOSI: por aquí la placa le manda datos a la memoria. D12, justo debajo, es MISO: por ahí la memoria contesta.', 'D11 is MOSI: the board sends data to the memory here. D12, just below, is MISO: the memory answers there.', 'right'),
     c('m', 'EEPROM de 32 kB: una memoria que guarda bytes. Abajo ves sus primeros 8 bytes (FF es vacío).', '32 kB EEPROM: a memory that stores bytes. Below you see its first 8 bytes (FF is empty).', 'bottom'),
     c('m:SO', 'SO (Serial Out): la respuesta de la memoria, bit a bit.', 'SO (Serial Out): the answer of the memory, bit by bit.', 'right'),
     c('sck', 'Tres sondas: el reloj, lo que manda la placa y lo que contesta la memoria.', 'Three probes: the clock, what the board sends and what the memory answers.', 'right'),
