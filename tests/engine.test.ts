@@ -893,3 +893,33 @@ describe('notes in the examples', () => {
     expect(adder.circuit.parts.some((p) => p.type === 'note')).toBe(true);
   });
 });
+
+describe('clock faster than the circuit', () => {
+  const find = (id: string) => EXAMPLES.find((e) => e.id === id);
+  it('says nothing when gates answer instantly', () => {
+    const sim = new Simulator(find('ex-cpu')!.circuit, find);
+    sim.setFrequency(50);
+    expect(sim.tooFast()).toBeNull();
+  });
+  it('measures the slowest path in gate delays', () => {
+    const sim = new Simulator(find('ex-full-adder')!.circuit, find);
+    sim.setGateDelay(10, 0);
+    // switch -> xor -> xor -> or: three gates deep.
+    expect(sim.longestPath()).toBe(30);
+  });
+  it('warns when half a period is shorter than the slowest path, and only then', () => {
+    const slow = new Simulator(find('ex-cpu')!.circuit, find);
+    slow.setGateDelay(20, 0.1);
+    slow.setFrequency(4);
+    expect(slow.tooFast()).not.toBeNull();
+    const fine = new Simulator(find('ex-cpu')!.circuit, find);
+    fine.setGateDelay(1, 0.1);
+    fine.setFrequency(1);
+    expect(fine.tooFast()).toBeNull();
+  });
+  it('does not warn about a circuit without a clock', () => {
+    const sim = new Simulator(find('ex-full-adder')!.circuit, find);
+    sim.setGateDelay(1000, 0);
+    expect(sim.tooFast()).toBeNull();
+  });
+});

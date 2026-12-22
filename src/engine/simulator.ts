@@ -96,6 +96,8 @@ export class Simulator {
   /** True while the circuit settles on its own at start: no delays. */
   private settling = false;
   private hasOwnDelay = false;
+  /** `longestPath` until the delays change. */
+  private pathCache?: number;
   private events: Pending[] = [];
   private clockLevel = 0;
   /** Simulated time in milliseconds. */
@@ -297,6 +299,43 @@ export class Simulator {
     return Math.max(0.001, (gate.own ?? this.gateDelay) * (1 + this.variation * (unit(this.gatePaths[index]) * 2 - 1)));
   }
 
+  /**
+   * The longest time a change can take to cross the circuit, in milliseconds: the delays of the gates along the
+   * slowest path. Loops (latches) are cut where the path comes back to a gate it already went through, so this is
+   * an estimate, and a good one for the combinational logic between registers; a chain of registers adds up.
+   */
+  longestPath(): number {
+    if (this.gateDelay <= 0 && !this.hasOwnDelay) return 0;
+    if (this.pathCache !== undefined) return this.pathCache;
+    const driver = new Map<number, number>();
+    this.gates.forEach((gate, i) => driver.set(gate.output, i));
+    const memo = new Map<number, number>();
+    const onPath = new Set<number>();
+    const arrival = (index: number): number => {
+      const known = memo.get(index);
+      if (known !== undefined) return known;
+      onPath.add(index);
+      let before = 0;
+      for (const signal of this.gates[index].inputs) {
+        const from = driver.get(signal);
+        if (from !== undefined && !onPath.has(from)) before = Math.max(before, arrival(from));
+      }
+      onPath.delete(index);
+      const total = before + this.delayOf(index);
+      memo.set(index, total);
+      return total;
+    };
+    this.pathCache = Math.max(0, ...this.gates.map((_, i) => arrival(i)));
+    return this.pathCache;
+  }
+
+  /** When there is a clock and the signals need longer to cross the circuit than half its period: both times, in ms. */
+  tooFast(): { path: number; half: number } | null {
+    if (!this.sources.some((s) => s.part.type === 'clock')) return null;
+    const path = this.longestPath();
+    return path > this.halfPeriod ? { path, half: this.halfPeriod } : null;
+  }
+
   private delayed(): boolean {
     return !this.settling && (this.gateDelay > 0 || this.hasOwnDelay);
   }
@@ -309,6 +348,7 @@ export class Simulator {
     if (ms === this.gateDelay && variation === this.variation) return;
     this.gateDelay = ms;
     this.variation = variation;
+    this.pathCache = undefined;
     this.events = [];
     for (const gate of this.gates) {
       gate.planned = undefined;

@@ -716,11 +716,14 @@ function render(): void {
       .map((name, i) => `<button data-depth="${i}" ${i === inside.length ? 'disabled' : ''}>${escapeHtml(name)}</button>`)
       .join('<span>›</span>'),
   );
+  const slow = sim.tooFast();
   $('#status').textContent = sim.unstable
     ? t('oscillates')
-    : readOnly()
-      ? t('readOnly')
-      : '';
+    : slow
+      ? t('tooFast', { path: Math.round(slow.path), half: Math.round(slow.half) })
+      : readOnly()
+        ? t('readOnly')
+        : '';
   $('#empty').hidden = circuit.parts.length > 0;
   renderStatus();
   renderTabs();
