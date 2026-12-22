@@ -45,7 +45,7 @@ export function chipPorts(chip: ChipDef): { inputs: Part[]; outputs: Part[] } {
 export function pinsOf(part: Part, resolve: ChipResolver): Pins {
   const mcu = modelOf(part.type);
   if (mcu) {
-    const names = [...mcu.analog.map((n) => mcu.pinName(n, true))];
+    const names = [...mcu.analog.map((n) => mcu.pinName(n, true)), ...(mcu.late ?? []).map((n) => mcu.pinName(n, false))];
     return { inputs: [...mcu.inputs.map((n) => mcu.pinName(n, false)), ...names], outputs: [...mcu.outputs.map((n) => mcu.pinName(n, false)), ...names] };
   }
   const id = chipId(part.type);

@@ -1,4 +1,4 @@
-# TODO
+﻿# TODO
 
 ## Analyzer
 
@@ -13,6 +13,7 @@
 - [x] OLED screen (SSD1306, 128×64) on the I²C bus of the Uno and of the Pico
 - [x] SPI on the Uno (hardware `SPI.h`) and an EEPROM 25LC256 on it
 - [x] SPI lines drawn for the analyzer (SCK, MOSI and the answer on SO), at the speed of the bus
+- [x] SPI with the cheap path of pins (as I²C has): measured and dropped, since 3 s of simulated time cost the same with 80 000 SPI edges (`ex-oled-spi`) as with 7 (`ex-blink`), about 5 s: the AVR emulation dominates, not the circuit
 - [x] The same for I²C: SDA and SCL as signals, with start, stop and acknowledge (on the Uno and the Pico, 100 kHz)
 - [x] I²C reading from a device, with a temperature sensor (LM75) and an example, on the Uno and on the Pico
 - [x] LM75: the configuration and the two limits are registers that can be written and read back
@@ -22,7 +23,9 @@
 - [x] An OLED screen on SPI (CS, SCK, SI, DC) with an Uno example and a test, checked in a browser
 - [ ] I²C on the ATtiny85 (it has USI, not TWI)
 - [x] OLED: the contrast (the pixels dim) and the display start line (the picture moves up, which is how a program scrolls it by hand)
-- [ ] OLED: the scroll commands that run by themselves, the display offset and screens of other sizes
+- [x] OLED: the scroll commands that run by themselves (horizontal, and vertical with horizontal, with the vertical area) and the display offset; tested with commands sent by hand, not seen in a browser
+- [x] OLED: a 128×32 screen (a setting of the part, in the inspector); no sketch example for it, and other chips (SH1106) are not covered
+- [ ] OLED: other controllers and sizes (SH1106, 64×48)
 
 ## Gates
 
@@ -35,11 +38,14 @@
 - [x] Examples: 2-to-4 decoder and 4-bit shift register
 - [x] Example: 4-bit memory (decoder, latches and multiplexer)
 - [x] A minimal computer: counter, program memory, adder and accumulator (two instructions)
-- [ ] A bigger CPU: jumps, more registers, a program that can be edited on screen
+- [x] A computer with jumps (`ex-cpu-jump`): a program counter that loads an address, JMP and JNZ, and a program of 4 words held in 24 switches that can be changed while it runs; countdown example, tested
+- [ ] A bigger CPU: more registers, a RAM, more than 4 words (it needs a faster router: the 8-word version took 12 s to route)
+- [ ] Router: it explores millions of cells in a dense circuit (`ex-cpu-jump`: 170 wires in about 1.3 s; the typed-array heap gave 38 %, while weighted A* and a search box around the two ends did not help); that example is annotated when opened, not when the page loads. A real gain needs a different idea (route nets in parallel in a worker, or a coarser grid for long wires)
 - [x] Seven-segment display and constants (high and low)
 - [x] Notes in every example that explain how it works (`src/engine/notes.ts`)
 - [x] Buses, first step: «Connect as a bus» joins two selected parts pin to pin
-- [ ] Buses, drawn as one thick line, and a way to name and group their wires
+- [x] Buses with a name: «Connect as a bus» names its wires (`Wire.bus`), and wires that share a name between the same two parts are drawn as one thick line with the name and the count; right click: name it, separate it, or group selected wires; clicking or deleting takes the whole bus
+- [ ] Buses: the thick line follows only the middle wire and the others stay faint beside it; a trunk that joins every pin, and buses between a chip's grouped pins (`D[0..3]`)
 - [x] Challenges: build each piece starting from NAND (View → Challenges)
 - [x] Touch: hold for the right-click menu, pinch to zoom, one finger on the background pans
 - [x] Touch: delete and select all are in the hold menu
@@ -48,7 +54,7 @@
 ## Project
 
 - [ ] Publish the site: the workflow `.github/workflows/pages.yml` and relative paths are ready, but it has not been run (Pages must be turned on in the repository settings with «GitHub Actions» as the source, then run the workflow by hand); it has no compiler
-- [ ] Tests for the editor: `npm run check:editor` drives the real page: point a note, frame a selection, resize it, drag a part, wire two pins, undo and redo, toggle a switch and delete. Menus (beyond the two it opens), copy and paste, chips and touch are not covered
+- [ ] Tests for the editor: `npm run check:editor` drives the real page: point a note, frame a selection, resize it, drag a part, wire two pins, undo and redo, toggle a switch and delete. It also walks the side panel with the arrow keys. It also copies, pastes, duplicates (from the Edit menu) and cuts. It also makes a circuit from the selection. The other menus, opening chips and touch are not covered
 - [x] Checked in a browser: «Point at…», «Remove the arrow», «Frame the selection» and the frame grip
 - [x] Export and import checked in a browser (a chip with its folder survives; a wrong file is refused)
 - [x] Deleting a library chip checked in a browser (refused when another chip or a board uses it; the tab of a deleted chip stays as unsaved)
@@ -62,7 +68,10 @@
 - [x] ATtiny85: a sketch compiled with the real core (`attiny:avr:ATtinyX5:cpu=attiny85,clock=internal8`) runs, with `millis()` on timer 0 (test and example `tiny-code`)
 - [x] ATtiny85: PWM on PB0 and PB1 (timer 0) already works, with a test
 - [x] ATtiny85: analog inputs A1 to A3, with a test
-- [ ] ATtiny85: timer 1 (PWM on PB4)
+- [x] ATtiny85: timer 1 as PWM on PB4 (OC1B), with prescaler, top (`OCR1C`) and inverted mode, for sketches that write its registers (the core's `analogWrite(4)` does not use it)
+- [x] ATtiny85: timer 1 channel A as PWM on PB1 (`OCR1A`, `PWM1A`, `COM1A1:0`), next to channel B, with a test
+- [x] ATtiny85: timer 1 interrupts (compare A, compare B and overflow, with `TIMSK`; the count always runs from 0 to `OCR1C`)
+- [ ] ATtiny85: polling the `TIFR` flags of timer 1 (only the flags whose interrupt is enabled are raised), `CTC1`/`OCR1C` match flags
 - [x] Raspberry Pi Pico: the chip with its pins on top of `rp2040js` (checked with a Thumb program written by hand)
 - [x] Pico: a sketch compiled with the `rp2040:rp2040` core runs (the boot ROM is in `src/engine/bootrom.ts`), with `delay()` and `Serial1`; example and test `pico-blink`
 - [x] Pico: the USB `Serial`, through the emulator's CDC class
@@ -109,7 +118,8 @@ Everyone hosts it on their own machine, so it has to be easy to install and open
 ## Signal
 
 - [x] Optional gate delay (instant or slow-motion real propagation)
-- [ ] Delay in wires, and a pulse travelling along them
+- [x] Delay in wires (Simulation → «Delay in wires»: ms for every 100 px of wire, with a setting of its own apart from the gates; only for wires that end at a gate)
+- [ ] A pulse drawn travelling along a wire, and delay for wires that end at lights, screens or boards
 - [x] A delay per gate, and a variation between gates
 - [x] A delay per kind of gate (Simulation → «Delay by kind of gate»: NOT 0.5, NAND and NOR 0.7, AND and OR 1, XOR and XNOR 1.6 times the general delay; off by default)
 
@@ -121,7 +131,7 @@ Everyone hosts it on their own machine, so it has to be easy to install and open
 - [x] Analog inputs A0–A5 and a potentiometer
 - [x] PWM shown as brightness
 - [x] A0–A5 as digital outputs
-- [ ] Pins 0 and 1 (they are the serial port)
+- [x] Pins 0 and 1 (the serial port): D0 and D1 are wired as the last two pins, so saved wires keep their place; D1 carries the serial frame while the transmitter is on. A wire on D0 is not fed to `Serial.read()`
 - [x] Code editor and serial monitor
 - [x] Send text to the serial port
 - [x] Syntax highlighting (comments, strings, numbers, keywords, types, Arduino constants and functions)
@@ -136,7 +146,8 @@ Everyone hosts it on their own machine, so it has to be easy to install and open
 - [x] Copy, paste, align, redo, notes and a shortcuts window
 - [x] Resizable panels, code in its own tab, tabs that can be reordered
 - [x] Folders inside folders in the side panel (a folder is named with its path, `Outer/Inner`; right click → «New folder inside»; renaming moves what is inside; removing moves it up). Moving a circuit goes through the menu or by dragging onto the folder, as before
-- [ ] Split the editor in two to see two circuits side by side
+- [x] Split the editor in two (View → «Split the editor in two»): a second pane runs another tab live, with switches and buttons, pan and zoom; «Edit this one» swaps it with the main pane
+- [ ] Edit in both panes at once (the second pane is for watching and trying switches only)
 - [x] Keyboard navigation of the menus (arrows, Enter, Escape; checked in a browser, submenus included)
-- [ ] Keyboard navigation of the side panel
-- [x] Remember the open code (panel or tab) and the selection between visits (saved when the page is hidden or left; checked in a browser). Only the selection of the active tab is kept
+- [x] Keyboard navigation of the side panel (arrows, Home, End, Right and Left to open and close lists; checked in `check:editor`)
+- [x] Remember the open code (panel or tab) and the selection between visits (saved when the page is hidden or left; checked in a browser). The selection of every tab comes back when you return to it

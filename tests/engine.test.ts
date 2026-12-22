@@ -4,7 +4,7 @@ import { compile, findCli } from '../server/compile';
 import { UNO } from '../src/engine/arduino';
 import { PICO_TEST_BLINK, loadPico, loadPicoSketch, wordsOf } from '../src/engine/pico';
 import { Analyzer, duty } from '../src/engine/analyzer';
-import { busWires } from '../src/engine/bus';
+import { busGroups, busWires, canGroup } from '../src/engine/bus';
 import { CHALLENGES, TUTORIAL, check } from '../src/engine/challenges';
 import { EXAMPLES, chip } from '../src/engine/examples';
 import { NOTES, noteText } from '../src/engine/notes';
@@ -17,7 +17,7 @@ import { I2cBus } from '../src/engine/i2c';
 import { RealTimeClock } from '../src/engine/rtc';
 import { Thermometer } from '../src/engine/thermo';
 import { parseHex } from '../src/engine/programs';
-import { Simulator } from '../src/engine/simulator';
+import { Simulator, setWireDelay } from '../src/engine/simulator';
 import { route } from '../src/ui/router';
 import type { ChipDef, Circuit } from '../src/engine/types';
 
@@ -632,6 +632,103 @@ describe('analog pins as outputs', () => {
   });
 });
 
+describe('delay in wires', () => {
+  const line = (): Circuit => ({
+    parts: [
+      { id: 's', type: 'switch', x: 0, y: 0 },
+      { id: 'n', type: 'not', x: 200, y: 0 },
+      { id: 'l', type: 'led', x: 400, y: 0 },
+    ],
+    wires: [
+      { id: 'a', from: { part: 's', pin: 0 }, to: { part: 'n', pin: 0 } },
+      { id: 'b', from: { part: 'n', pin: 0 }, to: { part: 'l', pin: 0 } },
+    ],
+  });
+  /** Turns the switch on and says when the NOT answered, in ms. */
+  const answer = (circuit: Circuit, gate: number, wire: number): number => {
+    setWireDelay(wire);
+    try {
+      const sim = new Simulator(circuit, () => undefined);
+      sim.setGateDelay(gate);
+      sim.setSource('s', true);
+      let time = 0;
+      while (sim.pin('n', 'o', 0) === 1 && time < 500) sim.advance(1), time++;
+      return time;
+    } finally {
+      setWireDelay(0);
+    }
+  };
+
+  it('has a delay of its own: so many ms for every 100 px, whatever the gates take', () => {
+    // 200 px at 10 ms per 100 px: 20 ms on the wire and 20 ms in the gate.
+    expect(answer(line(), 20, 10)).toBe(40);
+    // Slower gates do not change what the wire takes.
+    expect(answer(line(), 40, 10)).toBe(60);
+  });
+
+  it('is off by default, and a shorter wire is faster', () => {
+    expect(answer(line(), 20, 0)).toBe(20);
+    const near = line();
+    near.parts[1].x = 100;
+    expect(answer(near, 20, 10)).toBe(30);
+  });
+
+  it('works with instant gates', () => {
+    // The wire takes its 20 ms; the gate adds a thousandth of a millisecond, which the 1 ms steps of the test round up.
+    expect(answer(line(), 0, 10)).toBeGreaterThanOrEqual(20);
+    expect(answer(line(), 0, 10)).toBeLessThanOrEqual(21);
+  });
+});
+
+describe('serial pins D0 and D1 of the Uno', () => {
+  const board = (code: number[]): Circuit => ({
+    parts: [
+      { id: 'u', type: 'arduino', x: 0, y: 0, program: 'custom', code },
+      { id: 'led', type: 'led', x: 200, y: 0 },
+    ],
+    // Output side, index 18 is D0 and 19 is D1: they come after A0 to A5 so that older wires keep their pins.
+    wires: [],
+  });
+  const names = pinsOf({ id: 'u', type: 'arduino', x: 0, y: 0 }, resolve).inputs;
+
+  it('lists them after the analog pins, so that saved wires stay where they were', () => {
+    expect(names.slice(12, 18)).toEqual(['A0', 'A1', 'A2', 'A3', 'A4', 'A5']);
+    expect(names.slice(18)).toEqual(['D0', 'D1']);
+    expect(pinsOf({ id: 'u', type: 'arduino', x: 0, y: 0 }, resolve).outputs.slice(18)).toEqual(['D0', 'D1']);
+  });
+
+  it('lets a program drive D0 as an ordinary pin', () => {
+    // sbi DDRD, 0 ; sbi PORTD, 0 ; rjmp .
+    const circuit = board([0x9a50, 0x9a58, 0xcfff]);
+    circuit.wires.push({ id: 'w', from: { part: 'u', pin: 18 }, to: { part: 'led', pin: 0 } });
+    const sim = new Simulator(circuit, resolve);
+    sim.advance(5);
+    expect(sim.pin('led', 'i', 0)).toBe(1);
+  });
+
+  it('reads what is wired to D0', () => {
+    const uno = UNO.create([0xcfff], 0);
+    expect(uno.drive(0, 1)).toBe(1);
+    expect(uno.drive(0, 0)).toBe(0);
+  });
+
+  it('shifts a serial byte out on D1 at the baud rate, low bit first', () => {
+    // UCSR0B = TXEN ; UBRR0 = 103 (9600 baud) ; UDR0 = 'A' ; rjmp .
+    const circuit = board([0xe008, 0x9300, 0x00c1, 0xe607, 0x9300, 0x00c4, 0xe401, 0x9300, 0x00c6, 0xcfff]);
+    circuit.wires.push({ id: 'w', from: { part: 'u', pin: 19 }, to: { part: 'led', pin: 0 } });
+    const sim = new Simulator(circuit, resolve);
+    const bit = 0.104;
+    const seen: number[] = [];
+    sim.advance(bit / 2);
+    for (let i = 0; i < 10; i++) {
+      seen.push(sim.pin('led', 'i', 0));
+      sim.advance(bit);
+    }
+    // Start bit, 0x41 = 01000001 from the low bit, stop bit.
+    expect(seen).toEqual([0, 1, 0, 0, 0, 0, 0, 1, 0, 1]);
+  });
+});
+
 describe('extension files', () => {
   const chip = (id: string, inner?: string) => ({
     id,
@@ -938,6 +1035,74 @@ describe.skipIf(!hasCompiler())('ATtiny85 PWM', () => {
   }, 120000);
 });
 
+describe.skipIf(!hasCompiler())('ATtiny85 timer 1', () => {
+  const run = async (code: string, ms = 50, pin = 4) => {
+    const result = await compile(code, 'attiny85');
+    if (!('hex' in result)) return null;
+    const sim = new Simulator({
+      parts: [{ id: 'u', type: 'attiny85', x: 0, y: 0, program: 'custom', code: parseHex(result.hex) }, { id: 'a', type: 'led', x: 0, y: 0 }],
+      wires: [{ id: '1', from: { part: 'u', pin }, to: { part: 'a', pin: 0 } }],
+    }, () => undefined);
+    sim.advance(ms);
+    let high = 0;
+    const samples = 6000;
+    const levels: number[] = [];
+    for (let i = 0; i < samples; i++) {
+      // A step that does not divide the periods under test, or the samples would always land on the same phase.
+      sim.advance(0.00173);
+      high += sim.pin('a', 'i', 0);
+      levels.push(sim.pin('a', 'i', 0));
+    }
+    return { duty: high / samples, flips: levels.filter((v, i) => i && v !== levels[i - 1]).length };
+  };
+
+  it('PWM on PB4 (OC1B) gives the duty cycle OCR1B / (OCR1C + 1)', async () => {
+    // Prescaler 1 and the top at 255: 31 kHz.
+    const out = await run('void setup(){ pinMode(4,OUTPUT); OCR1C=255; OCR1B=64; TCCR1=(1<<CS10); GTCCR=(1<<PWM1B)|(1<<COM1B1); } void loop(){}');
+    if (!out) return;
+    expect(out.duty).toBeCloseTo(0.25, 1);
+    expect(out.flips).toBeGreaterThan(100);
+  }, 120000);
+
+  it('follows the top of the count and the inverted mode', async () => {
+    // Top 99: 25 of 100 steps high, and the inverted mode swaps them.
+    const normal = await run('void setup(){ pinMode(4,OUTPUT); OCR1C=99; OCR1B=25; TCCR1=(1<<CS10); GTCCR=(1<<PWM1B)|(1<<COM1B1); } void loop(){}');
+    const inverted = await run('void setup(){ pinMode(4,OUTPUT); OCR1C=99; OCR1B=25; TCCR1=(1<<CS10); GTCCR=(1<<PWM1B)|(1<<COM1B1)|(1<<COM1B0); } void loop(){}');
+    if (!normal || !inverted) return;
+    expect(normal.duty).toBeCloseTo(0.25, 1);
+    expect(inverted.duty).toBeCloseTo(0.75, 1);
+  }, 120000);
+
+  it('keeps PB4 low or high with a compare value of 0 or above the top, and the prescaler slows it', async () => {
+    const low = await run('void setup(){ pinMode(4,OUTPUT); OCR1C=255; OCR1B=0; TCCR1=(1<<CS10); GTCCR=(1<<PWM1B)|(1<<COM1B1); } void loop(){}');
+    const full = await run('void setup(){ pinMode(4,OUTPUT); OCR1C=100; OCR1B=200; TCCR1=(1<<CS10); GTCCR=(1<<PWM1B)|(1<<COM1B1); } void loop(){}');
+    if (!low || !full) return;
+    expect(low.duty).toBe(0);
+    expect(full.duty).toBe(1);
+  }, 120000);
+
+  it('PWM on PB1 (OC1A) has its own compare value, next to PB4', async () => {
+    const a = await run('void setup(){ pinMode(1,OUTPUT); OCR1C=99; OCR1A=30; TCCR1=(1<<CS10)|(1<<PWM1A)|(1<<COM1A1); } void loop(){}', 50, 1);
+    const both = await run('void setup(){ pinMode(1,OUTPUT); pinMode(4,OUTPUT); OCR1C=99; OCR1A=30; OCR1B=80; TCCR1=(1<<CS10)|(1<<PWM1A)|(1<<COM1A1); GTCCR=(1<<PWM1B)|(1<<COM1B1); } void loop(){}', 50, 4);
+    if (!a || !both) return;
+    expect(a.duty).toBeCloseTo(0.3, 1);
+    expect(both.duty).toBeCloseTo(0.8, 1);
+  }, 120000);
+
+  it('raises the interrupts of compare A and of overflow', async () => {
+    // 64 as prescaler and top 124: a period of 1 ms. The compare A interrupt sets PB0 at 30 and the overflow clears it.
+    const out = await run(
+      'ISR(TIMER1_COMPA_vect){ PORTB |= 1; } ISR(TIMER1_OVF_vect){ PORTB &= ~1; } ' +
+        'void setup(){ pinMode(0,OUTPUT); OCR1C=124; OCR1A=30; TCCR1=(1<<CS12)|(1<<CS11)|(1<<CS10); TIMSK |= (1<<OCIE1A)|(1<<TOIE1); } void loop(){}',
+      50,
+      0,
+    );
+    if (!out) return;
+    expect(out.duty).toBeCloseTo(1 - 31 / 125, 1);
+    expect(out.flips).toBeGreaterThan(15);
+  }, 120000);
+});
+
 describe.skipIf(!hasCompiler())('ATtiny85 analog input', () => {
   it('analogRead(1) follows a potentiometer on A1', async () => {
     const result = await compile('void setup(){ pinMode(0,OUTPUT); } void loop(){ digitalWrite(0, analogRead(1) > 511); }', 'attiny85');
@@ -965,6 +1130,36 @@ describe('minimal computer', () => {
       seen.push([0, 1, 2, 3].reduce((value, pin) => value * 2 + sim.pin('hex', 'i', pin), 0));
     }
     expect(seen).toEqual([1, 4, 7, 10, 13, 0, 3, 6, 1, 4]);
+  });
+});
+
+describe('computer with jumps', () => {
+  const find = (id: string) => EXAMPLES.find((e) => e.id === id);
+  const shown = (sim: Simulator) => [0, 1, 2, 3].reduce((value, pin) => value * 2 + sim.pin('hex', 'i', pin), 0);
+  const cycles = (sim: Simulator, n: number) => Array.from({ length: n }, () => {
+    sim.tick();
+    sim.tick();
+    return shown(sim);
+  });
+
+  it('counts down from 5 with a loop that jumps back while the accumulator is not zero, then starts over', () => {
+    const sim = new Simulator(find('ex-cpu-jump')!.circuit, find);
+    expect(cycles(sim, 15)).toEqual([5, 4, 4, 3, 3, 2, 2, 1, 1, 0, 0, 0, 5, 4, 4]);
+  });
+
+  it('runs the program that the switches hold: change a word while it runs', () => {
+    const circuit = structuredClone(find('ex-cpu-jump')!.circuit);
+    // Word 3 becomes 10 0001: jump to word 1 instead of back to the start, so that it never loads 5 again and goes on wrapping.
+    const set = (word: number, value: number) => {
+      ['o1', 'o0', 'd3', 'd2', 'd1', 'd0'].forEach((k, i) => (circuit.parts.find((p) => p.id === `s${word}${k}`)!.on = ((value >> (5 - i)) & 1) === 1));
+    };
+    // 0: load 3, 1: add 3, 2: jump to 1, 3: nothing.
+    set(0, 0b000011);
+    set(1, 0b010011);
+    set(2, 0b100001);
+    set(3, 0);
+    const sim = new Simulator(circuit, find);
+    expect(cycles(sim, 8)).toEqual([3, 6, 6, 9, 9, 12, 12, 15]);
   });
 });
 
@@ -1159,6 +1354,88 @@ describe('OLED screen', () => {
     send(oled, [0x80, 0xaf, 0x80, 0xa1, 0x80, 0xc8, 0xc0, 0b1, 0xc0, 0b1]);
     expect(pixel(oled, 0, 0)).toBe(1);
     expect(pixel(oled, 1, 0)).toBe(1);
+  });
+  it('shifts the picture down with the display offset, wrapping around', () => {
+    const oled = new Oled();
+    send(oled, [0x00, 0xaf, 0xa1, 0xc8]);
+    send(oled, [0x40, 0b1]);
+    expect(pixel(oled, 0, 0)).toBe(1);
+    send(oled, [0x00, 0xd3, 3]);
+    expect(pixel(oled, 0, 0)).toBe(0);
+    expect(pixel(oled, 0, 3)).toBe(1);
+    send(oled, [0x00, 0xd3, 63]);
+    expect(pixel(oled, 0, 63)).toBe(1);
+  });
+  it('scrolls by itself between the activate and deactivate commands', () => {
+    let now = 0;
+    const oled = new Oled();
+    oled.timeOf = () => now;
+    send(oled, [0x00, 0xaf, 0xa1, 0xc8]);
+    send(oled, [0x40, 0b1]);
+    // Right, pages 0 to 7, every 5 frames (about 48 ms); nothing moves until it is activated.
+    send(oled, [0x00, 0x26, 0, 0, 0, 7, 0, 0xff]);
+    now = 100;
+    expect(pixel(oled, 0, 0)).toBe(1);
+    const before = oled.version;
+    send(oled, [0x00, 0x2f]);
+    now = 100 + 50;
+    expect(pixel(oled, 0, 0)).toBe(0);
+    expect(pixel(oled, 1, 0)).toBe(1);
+    expect(oled.version).toBeGreaterThan(before);
+    now = 100 + 5 * 48.5;
+    expect(pixel(oled, 5, 0)).toBe(1);
+    // It stops, and the picture is where it was written.
+    send(oled, [0x00, 0x2e]);
+    expect(pixel(oled, 0, 0)).toBe(1);
+    expect(pixel(oled, 5, 0)).toBe(0);
+  });
+  it('scrolls to the left, wrapping to the other side, and only the pages asked for', () => {
+    let now = 0;
+    const oled = new Oled();
+    oled.timeOf = () => now;
+    send(oled, [0x00, 0xaf, 0xa1, 0xc8]);
+    send(oled, [0x40, 0b1]);
+    send(oled, [0x00, 0xb1, 0x00, 0x10]);
+    send(oled, [0x40, 0b1]);
+    // Left, page 0 only.
+    send(oled, [0x00, 0x27, 0, 0, 0, 0, 0, 0xff, 0x2f]);
+    now = 50;
+    expect(pixel(oled, 127, 0)).toBe(1);
+    expect(pixel(oled, 0, 0)).toBe(0);
+    // Page 1 stays where it is.
+    expect(pixel(oled, 0, 8)).toBe(1);
+  });
+  it('scrolls up and sideways at once, with a vertical area', () => {
+    let now = 0;
+    const oled = new Oled();
+    oled.timeOf = () => now;
+    send(oled, [0x00, 0xaf, 0xa1, 0xc8]);
+    send(oled, [0x40, 0b1]);
+    // Vertical and right, one row up at each step.
+    send(oled, [0x00, 0x29, 0, 0, 0, 7, 1, 0x2f]);
+    now = 50;
+    // The top row went up out of the screen and came back at the bottom, one column to the right.
+    expect(pixel(oled, 1, 63)).toBe(1);
+    expect(pixel(oled, 0, 0)).toBe(0);
+  });
+  it('has a 128×32 version with half the rows: the picture wraps at 32 and the other pages are ignored', () => {
+    const oled = new Oled(32);
+    expect(oled.bitmap().length).toBe(32 * 16);
+    send(oled, [0x00, 0xaf, 0xa1, 0xc8]);
+    send(oled, [0x40, 0b1]);
+    // Page 3 is the last one; page 4 does not exist and writing to it changes nothing.
+    send(oled, [0x00, 0xb3, 0x00, 0x10]);
+    send(oled, [0x40, 0b1]);
+    send(oled, [0x00, 0xb4, 0x00, 0x10]);
+    send(oled, [0x40, 0xff]);
+    const lit = [...oled.bitmap()].reduce((sum, byte) => sum + byte.toString(2).replace(/0/g, '').length, 0);
+    expect(lit).toBe(2);
+    expect(pixel(oled, 0, 0)).toBe(1);
+    expect(pixel(oled, 0, 24)).toBe(1);
+    // The offset wraps at the bottom of the shorter screen.
+    send(oled, [0x00, 0xd3, 31]);
+    expect(pixel(oled, 0, 31)).toBe(1);
+    expect(pixel(oled, 0, 23)).toBe(1);
   });
   it('follows the horizontal addressing mode and the inverse command', () => {
     const oled = new Oled();
@@ -1583,4 +1860,33 @@ describe('examples of displays, delay and PWM', () => {
     // Hundreds of pulses at the PWM frequency, not a few blinks.
     expect(edges).toBeGreaterThan(200);
   }, 60000);
+});
+
+describe('buses with a name', () => {
+  const parts: Circuit['parts'] = [
+    { id: 'a', type: 'switch', x: 0, y: 0 },
+    { id: 'b', type: 'led', x: 300, y: 0 },
+  ];
+  const wire = (id: string, pin: number, bus?: string) => ({ id, from: { part: 'a', pin }, to: { part: 'b', pin }, ...(bus ? { bus } : {}) });
+
+  it('groups the wires with one name between the same two parts, and leaves a lone wire alone', () => {
+    const circuit: Circuit = { parts, wires: [wire('w0', 0, 'Data'), wire('w1', 1, 'Data'), wire('w2', 2, 'Data'), wire('w3', 3, 'Other'), wire('w4', 4)] };
+    const groups = busGroups(circuit);
+    expect([...groups.values()].map((g) => g.map((w) => w.id))).toEqual([['w0', 'w1', 'w2']]);
+  });
+
+  it('gives the name to the wires that «Connect as a bus» makes', () => {
+    const resolveChip = (id: string) => EXAMPLES.find((c) => c.id === id);
+    const circuit: Circuit = { parts: [{ id: 'a', type: 'chip:ex-register-4', x: 0, y: 0 }, { id: 'b', type: 'chip:ex-register-4', x: 300, y: 0 }], wires: [] };
+    let n = 0;
+    const made = busWires(circuit, resolveChip, ['a', 'b'], () => `w${n++}`, 'Data');
+    expect(made).not.toBeNull();
+    expect(made!.wires.every((w) => w.bus === 'Data')).toBe(true);
+  });
+
+  it('can only group wires that join the same two parts', () => {
+    expect(canGroup([wire('w0', 0), wire('w1', 1)])).toBe(true);
+    expect(canGroup([wire('w0', 0), { ...wire('w1', 1), to: { part: 'c', pin: 1 } }])).toBe(false);
+    expect(canGroup([wire('w0', 0)])).toBe(false);
+  });
 });

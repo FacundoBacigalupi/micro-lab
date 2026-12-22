@@ -52,6 +52,11 @@ export interface McuModel {
   outputs: number[];
   /** Analog pins: listed after the digital ones, as inputs and, in the same order, as outputs. */
   analog: number[];
+  /**
+   * Digital pins listed after the analog ones, as inputs and, in the same order, as outputs. They are pins that
+   * a model gained later (the serial pins of the Uno): the indices of the wires already saved must not move.
+   */
+  late?: number[];
   /** Rows the drawing needs, and where each pin goes: the right side or the left, and which row. */
   rows: number;
   place(pin: number, analog: boolean): { right: boolean; row: number };
@@ -73,3 +78,14 @@ export interface McuModel {
   /** `ref` names a program the model loads by itself when `program` is empty. */
   create(program: number[], start: number, ref?: string): Mcu;
 }
+
+/** The pin that sits at `index` of the part, counting digital pins, then analog ones, then late digital ones. */
+export function slotOf(model: McuModel, index: number): PinSpec {
+  const digital = model.inputs.length;
+  if (index < digital) return { pin: model.inputs[index], analog: false };
+  if (index < digital + model.analog.length) return { pin: model.analog[index - digital], analog: true };
+  return { pin: model.late![index - digital - model.analog.length], analog: false };
+}
+
+/** How many pins the part has on each side. */
+export const slotCount = (model: McuModel): number => model.inputs.length + model.analog.length + (model.late?.length ?? 0);

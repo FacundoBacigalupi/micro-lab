@@ -15,8 +15,8 @@ beforeAll(async () => {
   ({ CALLOUTS, GROUPS } = await import('../src/engine/annotations'));
   draw = await import('../src/ui/draw');
   const { annotate } = await import('../src/ui/annotate');
-  annotate(EXAMPLES);
-});
+  annotate(EXAMPLES, true);
+}, 120000);
 
 const box = (part: Part) => ({ x: part.x, y: part.y, ...draw.size(part) });
 const overlap = (a: ReturnType<typeof box>, b: ReturnType<typeof box>) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;

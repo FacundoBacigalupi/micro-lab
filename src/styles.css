@@ -110,6 +110,13 @@ section { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 #work.code-full #stage, #work.code-full #split-code { display: none; }
 #work.code-full #code-panel { flex: 1; width: auto; border-left: 0; }
 
+#boards { flex: 1; display: flex; min-height: 0; min-width: 0; }
+#pane2 { display: none; flex: 1; position: relative; min-width: 0; border-left: 1px solid var(--line); }
+#boards.split #pane2 { display: flex; flex-direction: column; }
+#boards.flip #pane2 { order: -1; border-left: 0; border-right: 1px solid var(--line); }
+#pane2-bar { display: flex; align-items: center; gap: 6px; padding: 4px 8px; height: 30px; box-sizing: border-box; color: var(--muted); background: var(--panel); border-top: 1px solid var(--line); }
+#pane2-bar select { max-width: 60%; }
+#board2 { flex: 1; width: 100%; min-height: 0; touch-action: none; background-image: radial-gradient(circle at 0 0, var(--dot) 1px, transparent 1.5px); }
 #board {
   flex: 1;
   width: 100%;
@@ -282,6 +289,12 @@ svg text.value { fill: var(--muted); font-size: 11px; }
 .junction.high { fill: var(--high); }
 .wire .grab { stroke: transparent; stroke-width: 10; cursor: pointer; }
 .wire .line { stroke: var(--wire); stroke-width: 2; pointer-events: none; }
+/* The wires of a bus stay thin and faint under one thick line that stands for all of them. */
+.wire.member { opacity: 0.45; pointer-events: none; }
+.wire.bus .line { stroke-width: 7; stroke-linecap: round; }
+.wire.bus.selected .line { stroke-width: 8; }
+.wire.bus:hover .line { stroke-width: 8; }
+.bus-label { fill: var(--muted); font-size: 11px; text-anchor: middle; pointer-events: none; paint-order: stroke; stroke: var(--bg); stroke-width: 3px; }
 .wire.high .line { stroke: var(--high); }
 .wire.selected .line { stroke: var(--accent); stroke-width: 3.5; }
 .wire:hover .line, .wire.net .line { stroke: var(--accent); stroke-width: 3.5; filter: drop-shadow(0 0 3px var(--accent)); }

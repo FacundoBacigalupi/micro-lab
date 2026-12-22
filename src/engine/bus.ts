@@ -8,7 +8,7 @@ import type { ChipResolver, Circuit, Wire } from './types';
  * source. Boards are left out, as their pins are both inputs and outputs. An input that already has a wire is
  * taken over by the new one.
  */
-export function busWires(circuit: Circuit, resolve: ChipResolver, ids: [string, string], newId: () => string): { wires: Wire[]; from: string; to: string } | null {
+export function busWires(circuit: Circuit, resolve: ChipResolver, ids: [string, string], newId: () => string, name?: string): { wires: Wire[]; from: string; to: string } | null {
   const [a, b] = ids.map((id) => circuit.parts.find((p) => p.id === id));
   if (!a || !b || modelOf(a.type) || modelOf(b.type)) return null;
   const [source, target] = a.x <= b.x ? [a, b] : [b, a];
@@ -20,6 +20,26 @@ export function busWires(circuit: Circuit, resolve: ChipResolver, ids: [string, 
     id: newId(),
     from: { part: source.id, pin },
     to: { part: target.id, pin },
+    ...(name ? { bus: name } : {}),
   }));
   return { wires, from: source.id, to: target.id };
 }
+
+/** The key that tells which wires are one bus: the name and the two parts it joins. */
+export const busKey = (wire: Wire): string => `${wire.bus}|${wire.from.part}|${wire.to.part}`;
+
+/** The buses of a circuit: groups of two or more wires that have a name and join the same two parts, by key. */
+export function busGroups(circuit: Circuit): Map<string, Wire[]> {
+  const groups = new Map<string, Wire[]>();
+  for (const wire of circuit.wires) {
+    if (!wire.bus) continue;
+    const key = busKey(wire);
+    groups.set(key, [...(groups.get(key) ?? []), wire]);
+  }
+  for (const [key, wires] of groups) if (wires.length < 2) groups.delete(key);
+  return groups;
+}
+
+/** Whether these wires could be one bus: they all go from one part to one other part. */
+export const canGroup = (wires: Wire[]): boolean =>
+  wires.length >= 2 && wires.every((w) => w.from.part === wires[0].from.part && w.to.part === wires[0].to.part);

@@ -1,3 +1,4 @@
+import { slotCount, slotOf } from '../engine/mcu';
 import { modelOf } from '../engine/models';
 import { chipId, isGate, pinsOf } from '../engine/parts';
 import type { BuiltinType, GateType, Part } from '../engine/types';
@@ -47,7 +48,7 @@ export function size(part: Part): { w: number; h: number } {
   if (part.type === 'matrix') return { w: 200, h: 160 };
   if (part.type === 'servo') return { w: 100, h: 100 };
   if (part.type === 'buzzer') return { w: 100, h: 80 };
-  if (part.type === 'oled' || part.type === 'oledspi') return { w: 300, h: 170 };
+  if (part.type === 'oled' || part.type === 'oledspi') return { w: 300, h: part.rows === 32 ? 106 : 170 };
   if (part.type === 'eeprom') return { w: 200, h: 120 };
   if (part.type === 'thermo') return { w: 180, h: 120 };
   if (part.type === 'rtc') return { w: 180, h: 90 };
@@ -71,8 +72,9 @@ export function pinPosition(part: Part, side: 'i' | 'o', index: number): Point {
   if (mcu) {
     // An analog pin has the same index as an input and as an output, counted after the digital ones.
     const digital = side === 'i' ? mcu.inputs : mcu.outputs;
-    const analog = index >= digital.length;
-    const pin = analog ? mcu.analog[index - digital.length] : digital[index];
+    const analog = index >= digital.length && index < digital.length + mcu.analog.length;
+    const late = index >= digital.length + mcu.analog.length;
+    const pin = late ? mcu.late![index - digital.length - mcu.analog.length] : analog ? mcu.analog[index - digital.length] : digital[index];
     const spot = mcu.place(pin, analog);
     return { x: spot.right ? w : 0, y: 40 + spot.row * GRID };
   }
@@ -138,15 +140,15 @@ export function drawPart(part: Part, level: (side: 'i' | 'o', index: number) => 
   if (mcu) {
     // Every pin goes both ways, so it is drawn once.
     svg += `<rect class="body chip arduino" width="${w}" height="${h}" rx="6"/><text class="title" x="${w / 2}" y="17">${mcu.title}</text>`;
-    const pin = (index: number, analog: boolean) => {
+    const pin = (index: number) => {
       const p = pinPosition(part, 'i', index);
-      const number = analog ? mcu.analog[index - mcu.inputs.length] : mcu.inputs[index];
-      const high = analog ? level('i', index) || level('o', index - mcu.inputs.length + mcu.outputs.length) : level('o', mcu.outputs.indexOf(number));
+      const { pin: number, analog } = slotOf(mcu, index);
+      const late = index >= mcu.inputs.length + mcu.analog.length;
+      const high = analog || late ? level('i', index) || level('o', index - mcu.inputs.length + mcu.outputs.length) : level('o', mcu.outputs.indexOf(number));
       svg += `<text class="pin-name ${p.x ? 'end' : ''}" x="${p.x ? w - 9 : 9}" y="${p.y + 4}">${mcu.pinName(number, analog)}</text>`;
       svg += `<circle class="pin ${high ? 'high' : ''}" cx="${p.x}" cy="${p.y}" r="5" data-side="io" data-pin="${index}"/>`;
     };
-    mcu.inputs.forEach((_, i) => pin(i, false));
-    mcu.analog.forEach((_, i) => pin(mcu.inputs.length + i, true));
+    for (let i = 0; i < slotCount(mcu); i++) pin(i);
     return svg;
   } else if (isBox(part)) {
     svg += `<rect class="body chip" width="${w}" height="${h}" rx="6"/>`;
@@ -213,12 +215,12 @@ export function drawPart(part: Part, level: (side: 'i' | 'o', index: number) => 
     svg += `<circle class="unlit" cx="56" cy="56" r="14"/><path class="horn" d="M56 56 V18" transform="rotate(${angle - 90} 56 56)"/>`;
     svg += `<text class="pin-name" x="9" y="44">SIG</text><text class="value" x="56" y="90">${angle}°</text>`;
   } else if (part.type === 'oled' || part.type === 'oledspi') {
-    svg += `<rect class="body" width="${w}" height="${h}" rx="6"/><rect class="screen oled-bg" x="34" y="30" width="260" height="132" rx="3"/>`;
+    svg += `<rect class="body" width="${w}" height="${h}" rx="6"/><rect class="screen oled-bg" x="34" y="30" width="260" height="${part.rows === 32 ? 68 : 132}" rx="3"/>`;
     pins.inputs.forEach((name, i) => (svg += `<text class="pin-name" x="9" y="${44 + i * GRID}">${name}</text>`));
     // Each run of lit pixels in a row is one rectangle of a single path.
     let lit = '';
     const bits = extra.bits;
-    for (let row = 0; bits && row < 64; row++) {
+    for (let row = 0; bits && row < (part.rows === 32 ? 32 : 64); row++) {
       let x = 0;
       while (x < 128) {
         if (!((bits[row * 16 + (x >> 3)] >> (7 - (x & 7))) & 1)) {
@@ -303,8 +305,8 @@ export function wirePath(a: Point, b: Point): string {
 export function pinLabel(part: Part, side: 'i' | 'o', index: number): string {
   const mcu = modelOf(part.type);
   if (mcu) {
-    const analog = index >= mcu.inputs.length;
-    return mcu.pinName(analog ? mcu.analog[index - mcu.inputs.length] : mcu.inputs[index], analog);
+    const { pin, analog } = slotOf(mcu, index);
+    return mcu.pinName(pin, analog);
   }
   const pins = pinsOf(part, resolve);
   return (side === 'i' ? pins.inputs : pins.outputs)[index] || `${side}${index}`;
@@ -314,7 +316,7 @@ export function pinLabel(part: Part, side: 'i' | 'o', index: number): string {
 export function pinByLabel(part: Part, name: string): { side: 'i' | 'o'; index: number } | null {
   const mcu = modelOf(part.type);
   const pins = pinsOf(part, resolve);
-  const count = (side: 'i' | 'o') => (mcu ? mcu.inputs.length + mcu.analog.length : side === 'i' ? pins.inputs.length : pins.outputs.length);
+  const count = (side: 'i' | 'o') => (mcu ? slotCount(mcu) : side === 'i' ? pins.inputs.length : pins.outputs.length);
   for (const side of ['i', 'o'] as const) {
     if (mcu && side === 'o') break;
     for (let i = 0; i < count(side); i++) if (pinLabel(part, side, i) === name) return { side, index: i };

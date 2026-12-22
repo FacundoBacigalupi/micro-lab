@@ -27,7 +27,7 @@ import { PROGRAMS } from './programs';
 const CYCLES_PER_MS = 16_000;
 
 /**
- * Pins 2 to 13 are wired to the circuit, and the program decides their
+ * Pins 2 to 13 are wired to the circuit (D0 and D1 are listed apart, below), and the program decides their
  * direction. So each one is both an input and an output of the part, listed in
  * two orders so that wires saved when directions were fixed stay in place.
  */
@@ -35,26 +35,30 @@ export const ARDUINO_INPUTS = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
 export const ARDUINO_OUTPUTS = [8, 9, 10, 11, 12, 13, 2, 3, 4, 5, 6, 7];
 /** A0 to A5 are listed after the digital pins, as inputs and, in the same order, as outputs. */
 export const ARDUINO_ANALOG = [0, 1, 2, 3, 4, 5];
+/** D0 (RX) and D1 (TX) are the serial port. They come last so that the wires saved before they existed keep their pins. */
+export const ARDUINO_LATE = [0, 1];
 
-/** The Arduino Uno: pins 2 to 13 on the sides, A0 to A5 on the left, listed after the digital pins. */
+/** The Arduino Uno: pins 2 to 13 on the sides, A0 to A5 on the left, listed after the digital pins, and D0 and D1 last. */
 export const UNO: McuModel = {
   type: 'arduino',
   title: 'Arduino Uno',
   inputs: ARDUINO_INPUTS,
   outputs: ARDUINO_OUTPUTS,
   analog: ARDUINO_ANALOG,
+  late: ARDUINO_LATE,
   // Wire uses A4 (SDA) and A5 (SCL).
   i2c: [{ sda: { pin: 4, analog: true }, scl: { pin: 5, analog: true } }],
   // The hardware SPI: MOSI on D11, MISO on D12 and SCK on D13.
   spi: [{ mosi: { pin: 11, analog: false }, miso: { pin: 12, analog: false }, sck: { pin: 13, analog: false } }],
   rows: 12,
-  place: (pin, analog) => (analog ? { right: false, row: 6 + pin } : { right: pin >= 8, row: (pin - 2) % 6 }),
+  // D0 and D1 take the free rows at the bottom of the right side.
+  place: (pin, analog) => (analog ? { right: false, row: 6 + pin } : pin < 2 ? { right: true, row: 6 + pin } : { right: pin >= 8, row: (pin - 2) % 6 }),
   pinName: (pin, analog) => `${analog ? 'A' : 'D'}${pin}`,
   fqbn: 'arduino:avr:uno',
   image: 'hex',
   programs: PROGRAMS,
   defaultProgram: 'blink',
-  defaultSketch: `// Pins 2 to 13 are wired to the board on screen.
+  defaultSketch: `// Pins 0 to 13 and A0 to A5 are wired to the board on screen.
 void setup() {
   pinMode(13, OUTPUT);
   Serial.begin(9600);
@@ -154,6 +158,7 @@ export class Arduino implements Mcu {
     this.usart = new AVRUSART(this.cpu, usart0Config, CYCLES_PER_MS * 1000);
     this.usart.onByteTransmit = (byte) => {
       this.serial = (this.serial + String.fromCharCode(byte)).slice(-4000);
+      this.shiftOut(byte);
     };
     for (const port of [this.portB, this.portD, this.portC]) port.addListener(() => this.onChange(this.time));
   }
@@ -176,6 +181,26 @@ export class Arduino implements Mcu {
     while (this.cpu.cycles < cycles) {
       avrInstruction(this.cpu);
       this.cpu.tick();
+    }
+  }
+
+  /** The level the serial transmitter puts on D1: high while idle, and a start bit, eight bits and a stop bit per byte. */
+  private txLevel = 1;
+
+  /** Puts a byte on D1 bit by bit, at the baud rate the program set, so that the circuit and the analyzer see the frame. */
+  private shiftOut(byte: number): void {
+    const data = this.cpu.data;
+    const divisor = ((data[usart0Config.UBRRH] << 8) | data[usart0Config.UBRRL]) + 1;
+    // A bit lasts 16 (or 8 with U2X) cycles of the baud generator per step of its divisor.
+    const bit = divisor * (data[usart0Config.UCSRA] & 0x02 ? 8 : 16);
+    // Start bit, then the data bits (low one first); the rest of the frame is the stop bit, which is high.
+    for (let i = 0; i <= this.usart.bitsPerChar + 1; i++) {
+      const level = i === 0 ? 0 : i <= this.usart.bitsPerChar ? (byte >> (i - 1)) & 1 : 1;
+      this.cpu.addClockEvent(() => {
+        if (this.txLevel === level) return;
+        this.txLevel = level;
+        this.onChange(this.time);
+      }, Math.max(1, Math.round(i * bit)));
     }
   }
 
@@ -238,6 +263,11 @@ export class Arduino implements Mcu {
   drive(pin: number, external: number | null): number {
     const [port, bit] = this.port(pin);
     const state = port.pinState(bit);
+    // While the transmitter is on, it drives D1 whatever the port says.
+    if (pin === 1 && this.cpu.data[usart0Config.UCSRB] & 0x08) {
+      port.setPin(bit, false);
+      return this.txLevel;
+    }
     const spi = this.spiLevel(pin);
     if (spi !== undefined && state !== PinState.Input && state !== PinState.InputPullUp) return spi;
     // With nothing wired, the internal pull-up holds the pin high.

@@ -2,8 +2,10 @@ import type { I2cDevice } from './i2c';
 import type { SpiDevice } from './spi';
 
 const WIDTH = 128;
-const HEIGHT = 64;
-const PAGES = HEIGHT / 8;
+/** The chip refreshes about 104 times a second; the scroll commands count their steps in these frames. */
+const FRAME_MS = 1000 / 104;
+/** Frames between two steps of a scroll, by the code the command carries. */
+const SCROLL_FRAMES = [5, 64, 128, 256, 3, 4, 25, 2];
 
 /**
  * An SSD1306 OLED screen of 128 by 64 pixels on I²C, address 0x3C: the commands that the usual libraries
@@ -12,8 +14,11 @@ const PAGES = HEIGHT / 8;
  */
 export class Oled implements I2cDevice {
   readonly address = 0x3c;
+  /** Rows of the screen: 64, or 32 for the smaller modules, which keep half the memory. */
+  readonly rows: number;
+  private readonly pageCount: number;
   /** One byte per column of a page, as the chip keeps them: bit 0 is the top row of the page. */
-  private memory = new Uint8Array(WIDTH * PAGES);
+  private memory: Uint8Array;
   private on = false;
   private inverse = false;
   private allOn = false;
@@ -23,10 +28,21 @@ export class Oled implements I2cDevice {
   /** The brightness set with command 0x81 (0 to 255), and the memory row shown at the top (command 0x40 to 0x7F). */
   contrast = 0x7f;
   private startLine = 0;
+  /** The display offset (command 0xD3): the row of the screen where the start line is shown. */
+  private offset = 0;
+  /** A scroll that was set up with commands 0x26 to 0x2A; it only runs between 0x2F and 0x2E. */
+  private scroll: { right: boolean; first: number; last: number; frames: number; vertical: number } | null = null;
+  private scrolling = false;
+  private scrollSince = 0;
+  /** Rows kept still at the top, and rows that scroll vertically (command 0xA3). */
+  private fixedRows = 0;
+  private scrollRows: number;
+  /** Simulated time in ms, so that a scroll can run by itself; without it the scroll does not move. */
+  timeOf?: () => number;
   private column = 0;
   private page = 0;
   private columns: [number, number] = [0, WIDTH - 1];
-  private pages: [number, number] = [0, PAGES - 1];
+  private pages: [number, number];
   /** Where we are in the bytes of a transaction. */
   private state: 'control' | 'command' | 'data' = 'control';
   /** After a control byte with Co = 1 only the next byte is payload. */
@@ -34,8 +50,26 @@ export class Oled implements I2cDevice {
   private pending: number[] = [];
   private needed = 0;
   private opcode = 0;
+  constructor(rows = 64) {
+    this.rows = rows === 32 ? 32 : 64;
+    this.pageCount = this.rows / 8;
+    this.memory = new Uint8Array(WIDTH * this.pageCount);
+    this.scrollRows = this.rows;
+    this.pages = [0, this.pageCount - 1];
+  }
+
   /** Counts what the program has drawn, so that the page knows when to draw it again. */
-  version = 0;
+  private edits = 0;
+  /** It also changes with every step of a scroll, which happens without anyone writing. */
+  get version(): number {
+    return this.edits + this.steps();
+  }
+
+  /** How many steps the running scroll has taken. */
+  private steps(): number {
+    if (!this.scrolling || !this.scroll || !this.timeOf) return 0;
+    return Math.max(0, Math.floor((this.timeOf() - this.scrollSince) / (this.scroll.frames * FRAME_MS)));
+  }
 
   /** A command byte, as the SPI version of the chip takes it while its DC pin is low. */
   sendCommand(byte: number): void {
@@ -73,8 +107,9 @@ export class Oled implements I2cDevice {
   }
 
   private data(byte: number): void {
-    this.memory[this.page * WIDTH + this.column] = byte;
-    this.version++;
+    // A page the screen does not have is ignored, as the smaller modules do.
+    if (this.page < this.pageCount) this.memory[this.page * WIDTH + this.column] = byte;
+    this.edits++;
     if (this.mode === 1) {
       // Vertical: down the pages, then to the next column.
       if (this.page >= this.pages[1]) {
@@ -100,7 +135,7 @@ export class Oled implements I2cDevice {
       return;
     }
     // Commands that carry arguments.
-    const args = new Map<number, number>([[0x20, 1], [0x21, 2], [0x22, 2], [0x81, 1], [0x8d, 1], [0xd3, 1], [0xd5, 1], [0xd9, 1], [0xda, 1], [0xdb, 1], [0xa8, 1]]);
+    const args = new Map<number, number>([[0x20, 1], [0x21, 2], [0x22, 2], [0x81, 1], [0x8d, 1], [0xd3, 1], [0xd5, 1], [0xd9, 1], [0xda, 1], [0xdb, 1], [0xa8, 1], [0x26, 6], [0x27, 6], [0x29, 5], [0x2a, 5], [0xa3, 2]]);
     const count = args.get(byte);
     if (count) {
       this.opcode = byte;
@@ -117,12 +152,34 @@ export class Oled implements I2cDevice {
     else if (byte === 0xa4 || byte === 0xa5) this.allOn = byte === 0xa5;
     else if (byte === 0xa0 || byte === 0xa1) this.flipX = byte === 0xa1;
     else if (byte === 0xc0 || byte === 0xc8) this.flipY = byte === 0xc8;
-    this.version++;
+    else if (byte === 0x2e) this.scrolling = false;
+    else if (byte === 0x2f) {
+      this.scrolling = this.scroll !== null;
+      this.scrollSince = this.timeOf?.() ?? 0;
+    }
+    this.edits++;
   }
 
-  private finish(opcode: number, [a, b]: number[]): void {
+  private finish(opcode: number, args: number[]): void {
+    const [a, b] = args;
     if (opcode === 0x20) this.mode = a & 3;
-    else if (opcode === 0x81) this.contrast = a & 0xff;
+    else if (opcode === 0xd3) this.offset = a & 63;
+    else if (opcode === 0xa3) {
+      this.fixedRows = Math.min(a & 63, this.rows);
+      this.scrollRows = Math.max(1, Math.min(b & 127, this.rows - this.fixedRows));
+    } else if (opcode === 0x26 || opcode === 0x27 || opcode === 0x29 || opcode === 0x2a) {
+      // Dummy byte, start page, interval, end page; then 0x00 and 0xFF (horizontal) or the rows to move up at each step.
+      const vertical = opcode === 0x29 || opcode === 0x2a;
+      this.scroll = {
+        right: opcode === 0x26 || opcode === 0x29,
+        first: args[1] & 7,
+        last: args[3] & 7,
+        frames: SCROLL_FRAMES[args[2] & 7],
+        vertical: vertical ? args[4] & 63 : 0,
+      };
+      // Setting a scroll up stops the one that was running.
+      this.scrolling = false;
+    } else if (opcode === 0x81) this.contrast = a & 0xff;
     else if (opcode === 0x21) {
       this.columns = [a & 0x7f, b & 0x7f];
       this.column = this.columns[0];
@@ -130,22 +187,33 @@ export class Oled implements I2cDevice {
       this.pages = [a & 7, b & 7];
       this.page = this.pages[0];
     }
-    this.version++;
+    this.edits++;
   }
 
   /** What the screen shows: 64 rows of 16 bytes, the leftmost pixel in the highest bit of the first byte. */
   bitmap(): Uint8Array {
-    const rows = new Uint8Array(HEIGHT * (WIDTH / 8));
+    const rows = new Uint8Array(this.rows * (WIDTH / 8));
     if (!this.on) return rows;
+    const steps = this.steps();
+    const scroll = this.scrolling ? this.scroll : null;
     for (let column = 0; column < WIDTH; column++) {
-      for (let row = 0; row < HEIGHT; row++) {
-        // The start line moves the picture up, and the rows that leave at the top come back at the bottom.
-        const source = (row + this.startLine) & 63;
-        const lit = this.allOn || ((this.memory[(source >> 3) * WIDTH + column] >> (source & 7)) & 1) === 1;
+      for (let row = 0; row < this.rows; row++) {
+        // A vertical scroll moves the rows of its area up, and those that leave at the top come back at the bottom.
+        let shown = row;
+        if (scroll?.vertical && row >= this.fixedRows && row < this.fixedRows + this.scrollRows) {
+          shown = this.fixedRows + ((row - this.fixedRows + scroll.vertical * steps) % this.scrollRows);
+        }
+        // The display offset puts the start line lower on the screen; the start line moves the picture up. Both wrap around.
+        const source = (((shown - this.offset + this.startLine) % this.rows) + this.rows) % this.rows;
+        // A horizontal scroll moves the pages it covers sideways, and what leaves one side comes back on the other.
+        let from = column;
+        const page = source >> 3;
+        if (scroll && page >= scroll.first && page <= scroll.last) from = (column + (scroll.right ? -steps : steps) + WIDTH * (Math.ceil(steps / WIDTH) + 1)) % WIDTH;
+        const lit = this.allOn || ((this.memory[page * WIDTH + from] >> (source & 7)) & 1) === 1;
         if (lit === this.inverse && !this.allOn) continue;
         // The usual modules are wired so that the image is upright with both flips on, which is what libraries send.
         const x = this.flipX ? column : WIDTH - 1 - column;
-        const y = this.flipY ? row : HEIGHT - 1 - row;
+        const y = this.flipY ? row : this.rows - 1 - row;
         rows[y * (WIDTH / 8) + (x >> 3)] |= 0x80 >> (x & 7);
       }
     }
@@ -159,9 +227,13 @@ export class Oled implements I2cDevice {
  * the bytes come through the bus of the chip. It only listens, so what it sends back is nothing.
  */
 export class OledSpi implements SpiDevice {
-  readonly screen = new Oled();
+  readonly screen: Oled;
   private cs = 1;
   private dc = 0;
+
+  constructor(rows = 64) {
+    this.screen = new Oled(rows);
+  }
 
   step([cs, , , dc]: number[]): void {
     this.cs = cs;

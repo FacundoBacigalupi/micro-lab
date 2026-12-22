@@ -27,6 +27,8 @@ export interface Part {
   codeRef?: string;
   /** The frequency of a clock, in Hz; without it the clock follows the general one. */
   freq?: number;
+  /** Rows of an OLED screen: 64 (the default) or 32. */
+  rows?: number;
   /** Size of a frame. */
   w?: number;
   h?: number;
@@ -42,6 +44,8 @@ export interface Wire {
   id: string;
   from: PinRef;
   to: PinRef;
+  /** The name of the bus this wire belongs to: wires with the same name between the same two parts are drawn as one thick line. */
+  bus?: string;
 }
 
 export interface Circuit {

@@ -254,6 +254,91 @@ const cpu = chip('ex-cpu', 'Computador mínimo', [
   ['PC2', 'led', 'p2'],
 ]);
 
+/**
+ * A computer with jumps. A word has two bits of operation and four of data: 00 loads the number into the accumulator,
+ * 01 adds it, 10 jumps to that address and 11 jumps only if the accumulator is not zero. The program is the 4 × 6
+ * switches of the memory: change them while it runs. The program counter loads an address instead of counting when
+ * the word is a jump that is taken.
+ */
+const WORD_BITS = ['o1', 'o0', 'd3', 'd2', 'd1', 'd0'];
+/** A countdown from 5 that starts again when it reaches 0: load 5, add 15 (which is -1), repeat while not zero, start over. */
+const COUNTDOWN = [0b000101, 0b011111, 0b110001, 0b100000];
+const cpuJump = (() => {
+  const parts: [string, BuiltinType | `chip:${string}`, ...Ref[]][] = [['CLK', 'clock'], ['nclk', 'not', 'CLK']];
+  // The program: a switch for each bit of each word.
+  for (let a = 0; a < 4; a++) for (const k of WORD_BITS) parts.push([`s${a}${k}`, 'switch']);
+  // Which word the counter points at: each line is 1 for one address only.
+  for (const i of [0, 1]) parts.push([`q${i}`, 'not', `p${i}`]);
+  for (let a = 0; a < 4; a++) {
+    parts.push([`w${a}`, 'and', (a & 1) === 1 ? 'p0' : 'q0', (a & 2) === 2 ? 'p1' : 'q1']);
+    for (const k of WORD_BITS) parts.push([`m${a}${k}`, 'and', `w${a}`, `s${a}${k}`]);
+  }
+  // Each bit of the word that is read is the OR of the four words.
+  for (const k of WORD_BITS) {
+    parts.push([`r${k}1`, 'or', `m0${k}`, `m1${k}`], [`r${k}2`, 'or', `r${k}1`, `m2${k}`], [`r${k}3`, 'or', `r${k}2`, `m3${k}`]);
+  }
+  const rom = (k: string) => `r${k}3`;
+  // The accumulator: a jump leaves it as it is (its operand is zeroed), and a load zeroes what it held.
+  parts.push(['nop1', 'not', rom('o1')], ['addm', 'or', rom('o0'), rom('o1')]);
+  for (const i of [0, 1, 2, 3]) parts.push([`A${i}`, 'and', ['acc', i], 'addm'], [`B${i}`, 'and', rom(`d${i}`), 'nop1']);
+  parts.push(
+    ['zero', 'low'],
+    ['add', 'chip:ex-adder-4', 'A0', 'A1', 'A2', 'A3', 'B0', 'B1', 'B2', 'B3', 'zero'],
+    ['acc', 'chip:ex-register-4', ['add', 0], ['add', 1], ['add', 2], ['add', 3], 'CLK'],
+    ['shown', 'chip:ex-register-4', ['acc', 0], ['acc', 1], ['acc', 2], ['acc', 3], 'nclk'],
+    ['hex', 'hex', ['shown', 3], ['shown', 2], ['shown', 1], ['shown', 0]],
+  );
+  // Is the accumulator not zero, and is the jump taken (always for 10, only if not zero for 11).
+  parts.push(
+    ['nz0', 'or', ['acc', 0], ['acc', 1]],
+    ['nz1', 'or', ['acc', 2], ['acc', 3]],
+    ['nz', 'or', 'nz0', 'nz1'],
+    ['nop0', 'not', rom('o0')],
+    ['cond', 'or', 'nop0', 'nz'],
+    ['take', 'and', rom('o1'), 'cond'],
+    ['ntake', 'not', 'take'],
+  );
+  // The next address: the counter plus one, or the address of the word when the jump is taken.
+  parts.push(
+    ['inc1', 'xor', 'p1', 'p0'],
+    ['k0', 'and', 'ntake', 'q0'],
+    ['k1', 'and', 'ntake', 'inc1'],
+  );
+  for (const i of [0, 1]) {
+    parts.push([`j${i}`, 'and', 'take', rom(`d${i}`)], [`n${i}`, 'or', `j${i}`, `k${i}`]);
+    parts.push([`p${i}`, 'chip:ex-d-flip-flop', `n${i}`, 'nclk']);
+  }
+  parts.push(['PC0', 'led', 'p0'], ['PC1', 'led', 'p1'], ['JUMP', 'led', 'take']);
+  const def = chip('ex-cpu-jump', 'Computador con saltos', parts);
+  for (const part of def.circuit.parts) {
+    const word = /^s(\d)(o1|o0|d3|d2|d1|d0)$/.exec(part.id);
+    if (!word) continue;
+    part.label = `${word[1]} ${word[2]}`;
+    part.on = ((COUNTDOWN[Number(word[1])] >> (5 - WORD_BITS.indexOf(word[2]))) & 1) === 1;
+  }
+  const at: Record<string, [number, number]> = {
+    CLK: [60, 520], nclk: [60, 600], q0: [200, 520], q1: [200, 580],
+    nop1: [820, 100], addm: [820, 160], A0: [980, 60], A1: [980, 120], A2: [980, 180], A3: [980, 240],
+    B0: [980, 300], B1: [980, 360], B2: [980, 420], B3: [980, 480], zero: [980, 540],
+    add: [1140, 200], acc: [1320, 200], shown: [1500, 200], hex: [1680, 200],
+    nz0: [820, 600], nz1: [820, 660], nz: [980, 630], nop0: [820, 720], cond: [980, 720], take: [1140, 720], ntake: [1300, 720],
+    inc1: [380, 600], k0: [1460, 560], k1: [1460, 620], j0: [1460, 680], j1: [1460, 740], n0: [1620, 560], n1: [1620, 620],
+    p0: [1780, 560], p1: [1780, 660], PC0: [1960, 560], PC1: [1960, 620], JUMP: [1460, 800],
+  };
+  for (let a = 0; a < 4; a++) {
+    WORD_BITS.forEach((k, j) => {
+      at[`s${a}${k}`] = [60 + j * 50, 60 + a * 60];
+      at[`m${a}${k}`] = [480 + j * 60, 60 + a * 60];
+    });
+    at[`w${a}`] = [380, 60 + a * 60];
+  }
+  WORD_BITS.forEach((k, j) => {
+    for (let a = 1; a < 4; a++) at[`r${k}${a}`] = [480 + j * 60, 300 + a * 60];
+  });
+  place(def, at);
+  return def;
+})();
+
 /** Gives the clock of an example its own frequency, in Hz. */
 function clockAt(def: ChipDef, hertz: number): void {
   def.circuit.parts.find((p) => p.type === 'clock')!.freq = hertz;
@@ -263,6 +348,7 @@ function clockAt(def: ChipDef, hertz: number): void {
 clockAt(counter4, 2);
 clockAt(waves, 4);
 clockAt(cpu, 1);
+clockAt(cpuJump, 1);
 
 // Two rows instead of one long one, so that the whole computer fits on the screen at a readable size: the counter and the
 // program memory on top, the accumulator loop below.
@@ -765,6 +851,7 @@ export const EXAMPLES: ChipDef[] = [
   ring,
   programMemory,
   cpu,
+  cpuJump,
   blink,
   tinyAlternate,
   tinyCode,

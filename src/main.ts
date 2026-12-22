@@ -6,7 +6,7 @@ import { obstacles } from './ui/layout';
 import { chipId, chipPorts, chipUses, isGate, pinsOf } from './engine/parts';
 import { wordsOf } from './engine/pico';
 import { parseHex } from './engine/programs';
-import { Simulator } from './engine/simulator';
+import { Simulator, getWireDelay, setWireDelay } from './engine/simulator';
 import type { BuiltinType, ChipDef, Circuit, Part, PinRef, Wire } from './engine/types';
 import { arrowPath, BUILTINS, drawPart, escapeHtml, GRID, partName, pinLabel, pinPosition, size, wirePath, type Extra, type Point } from './ui/draw';
 import { language, setLanguage, t, type Key } from './ui/i18n';
@@ -17,12 +17,13 @@ import { drawWaves, snapToEdge, timeAt } from './ui/waves';
 import { icon, type IconName } from './ui/icons';
 import { closeMenu, showMenu, type MenuItem } from './ui/menu';
 import { ask, notify, promptText } from './ui/notify';
-import { busWires } from './engine/bus';
+import { busGroups, busKey, busWires, canGroup } from './engine/bus';
 import { noteText } from './engine/notes';
 import * as sound from './ui/sound';
 import { openChallenges } from './ui/challenges';
 import { active as activeExtensions, exampleOffered, extName, groupTitle, openExtensions, partOffered } from './ui/extensions';
 import { openQuick, type Entry } from './ui/quick';
+import { Split } from './ui/split';
 import { setTheme, theme, THEMES, type Theme } from './ui/theme';
 import './themes.css';
 import './styles.css';
@@ -53,6 +54,9 @@ let gateDelay = Number(localStorage.getItem('micro-lab.gate-delay')) || 0;
 let variation = Number(localStorage.getItem('micro-lab.gate-variation') ?? 0.1);
 /** Whether each kind of gate has its own delay (an inverter is faster than an XOR). Kept between visits. */
 let byKind = localStorage.getItem('micro-lab.gate-by-kind') === '1';
+
+/** Milliseconds a signal takes to cross 100 px of wire, apart from the gates; 0 is none. Kept between visits. */
+setWireDelay(Number(localStorage.getItem('micro-lab.wire-delay-ms')) || 0);
 
 const stored = store.loadTabs();
 const tabs: Tab[] = stored.docs.map((it) => {
@@ -396,7 +400,7 @@ function connect(a: PinEnd, b: PinEnd): void {
 /** Joins the two selected parts pin to pin, in order, like a bus. */
 function connectBus(): void {
   const ids = [...selected];
-  const made = ids.length === 2 ? busWires(doc.circuit, store.resolve, [ids[0], ids[1]], () => store.newId('w')) : null;
+  const made = ids.length === 2 ? busWires(doc.circuit, store.resolve, [ids[0], ids[1]], () => store.newId('w'), t('busName')) : null;
   if (!made) return notify(t('busNone'), 'error');
   remember();
   const taken = new Set(made.wires.map((w) => w.to.pin));
@@ -404,6 +408,28 @@ function connectBus(): void {
   doc.circuit.wires.push(...made.wires);
   changed();
   notify(t('busDone', { n: made.wires.length }));
+}
+
+/** The ids of all the wires of the bus that a wire belongs to; undefined for any other part or wire. */
+function busOf(id: string): string[] | undefined {
+  const circuit = shownCircuit();
+  const wire = circuit.wires.find((w) => w.id === id);
+  return wire?.bus ? busGroups(circuit).get(busKey(wire))?.map((w) => w.id) : undefined;
+}
+
+/** Gives these wires a bus name (or none), so that they are drawn as one thick line. */
+function setBus(wires: Wire[], name: string | undefined): void {
+  remember();
+  for (const w of wires) {
+    if (name) w.bus = name;
+    else delete w.bus;
+  }
+  changed();
+}
+
+async function renameBus(wires: Wire[]): Promise<void> {
+  const name = await promptText(t('busNameAsk'), wires[0].bus ?? t('busName'), t('busNameOk'), t('cancel'));
+  if (name?.trim()) setBus(wires, name.trim().slice(0, 24));
 }
 
 // ---------------------------------------------------------------- documents
@@ -430,7 +456,8 @@ function show(index: number): void {
   inside = [];
   future = [];
   cursors = [];
-  selected.clear();
+  // What was selected in this tab when it was left, for the parts that are still there.
+  selected = new Set((doc.ui?.selected ?? []).filter((id) => doc.circuit.parts.some((p) => p.id === id)));
   // Rebuilt from the previous one, since the chips it uses may have changed.
   sim = new Simulator(doc.circuit, store.resolve, tab.sim);
   sim.setGateDelay(gateDelay, variation, byKind);
@@ -524,6 +551,8 @@ function duplicateTab(index: number): void {
 function openChip(id: string): void {
   const chip = store.resolve(id);
   if (!chip) return;
+  // The biggest examples get their notes now, not when the page loaded.
+  if (!store.isOwn(id)) annotate([chip], true);
   const isNewTab = !tabs.some((tab, i) => (i === active ? doc : tab.doc).chipId === id);
   open({ chipId: id, name: chip.name, circuit: structuredClone(chip.circuit), dirty: false, preview: true });
   // Examples written as sketches open with their code and serial monitor in view.
@@ -709,19 +738,19 @@ let drawnEdges = 0;
 /** Ten periods of Arduino's usual PWM. */
 const GLOW_WINDOW = 20.4;
 
-function extraOf(part: Part): Extra {
-  const path = pathOf(part.id);
-  if (part.type === 'matrix') return { pixels: sim.pixels(path) };
-  if (part.type === 'servo') return { angle: sim.angle(path) };
-  if (part.type === 'buzzer') return { pitch: running ? (sim.pitches().get(path) ?? 0) : 0 };
-  if (part.type === 'lcd') return { lines: sim.lines(path) };
-  if (part.type === 'eeprom') return { bytes: [...(sim.eeprom(path)?.slice(0, 8) ?? [])] };
-  if (part.type === 'oled' || part.type === 'oledspi') return { bits: sim.screen(path)?.bits, contrast: sim.screen(path)?.contrast };
-  if (part.type === 'thermo') return { temp: sim.temperature(path) };
-  if (part.type === 'rtc') return { clock: sim.clockText(path) };
+/** What a part shows besides its pins, read from simulation `s`; the main board also has the glow of its lights. */
+function extraOf(part: Part, s: Simulator = sim, path: string = pathOf(part.id), main = true): Extra {
+  if (part.type === 'matrix') return { pixels: s.pixels(path) };
+  if (part.type === 'servo') return { angle: s.angle(path) };
+  if (part.type === 'buzzer') return { pitch: running ? (s.pitches().get(path) ?? 0) : 0 };
+  if (part.type === 'lcd') return { lines: s.lines(path) };
+  if (part.type === 'eeprom') return { bytes: [...(s.eeprom(path)?.slice(0, 8) ?? [])] };
+  if (part.type === 'oled' || part.type === 'oledspi') return { bits: s.screen(path)?.bits, contrast: s.screen(path)?.contrast };
+  if (part.type === 'thermo') return { temp: s.temperature(path) };
+  if (part.type === 'rtc') return { clock: s.clockText(path) };
   const trace = glow.trace(part.id);
   // Only the lights of the board itself are recorded; a switch shows at once.
-  if (part.type === 'led' && !readOnly() && running && trace.length > 2) return { brightness: duty(trace, sim.time, GLOW_WINDOW) };
+  if (main && part.type === 'led' && !readOnly() && running && trace.length > 2) return { brightness: duty(trace, s.time, GLOW_WINDOW) };
   return {};
 }
 
@@ -733,11 +762,25 @@ function render(): void {
   board.style.backgroundPosition = `${view.x}px ${view.y}px`;
 
   const paths = wirePaths(circuit);
+  const buses = busGroups(circuit);
+  const inBus = new Set([...buses.values()].flat().map((w) => w.id));
   const wire = (w: Wire) => {
     const d = 'M' + paths.get(w.id)!.map((p) => `${p.x} ${p.y}`).join(' L');
     const high = sim.pin(pathOf(w.from.part), 'o', w.from.pin);
     const net = `${w.from.part}:${w.from.pin}`;
-    return `<g data-wire="${escapeHtml(w.id)}" data-net="${escapeHtml(net)}" class="wire ${high ? 'high' : ''} ${net === hoverNet ? 'net' : ''} ${selected.has(w.id) ? 'selected' : ''}"><path class="grab" d="${d}"/><path class="line" d="${d}"/></g>`;
+    return `<g data-wire="${escapeHtml(w.id)}" data-net="${escapeHtml(net)}" class="wire ${high ? 'high' : ''} ${net === hoverNet ? 'net' : ''} ${selected.has(w.id) ? 'selected' : ''} ${inBus.has(w.id) ? 'member' : ''}"><path class="grab" d="${d}"/><path class="line" d="${d}"/></g>`;
+  };
+  /** One thick line for a bus, along the middle wire of the group, with its name and how many wires it carries. */
+  const bus = (wires: Wire[]) => {
+    const middle = wires[wires.length >> 1];
+    const points = paths.get(middle.id)!;
+    const d = 'M' + points.map((p) => `${p.x} ${p.y}`).join(' L');
+    const high = wires.some((w) => sim.pin(pathOf(w.from.part), 'o', w.from.pin));
+    // The label sits on the middle of the longest straight stretch.
+    let best = [points[0], points[1] ?? points[0]];
+    for (let i = 1; i < points.length; i++) if (Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y) > Math.hypot(best[1].x - best[0].x, best[1].y - best[0].y)) best = [points[i - 1], points[i]];
+    const at = { x: (best[0].x + best[1].x) / 2, y: (best[0].y + best[1].y) / 2 };
+    return `<g data-wire="${escapeHtml(middle.id)}" data-bus="${escapeHtml(busKey(middle))}" class="wire bus ${high ? 'high' : ''} ${wires.some((w) => selected.has(w.id)) ? 'selected' : ''}"><path class="grab" d="${d}"/><path class="line" d="${d}"/><text class="bus-label" x="${at.x}" y="${at.y - 8}">${escapeHtml(middle.bus ?? '')} ×${wires.length}</text></g>`;
   };
   const part = (p: Part) =>
     `<g data-part="${escapeHtml(p.id)}" class="part ${selected.has(p.id) ? 'selected' : ''}" transform="translate(${p.x} ${p.y})">${drawPart(p, (side, i) => sim.pin(pathOf(p.id), side, i), extraOf(p))}</g>`;
@@ -777,6 +820,7 @@ function render(): void {
   scene.innerHTML =
     circuit.parts.filter(behind).map(part).join('') +
     [...circuit.wires].sort((a, b) => level(a) - level(b)).map(wire).join('') +
+    [...buses.values()].map(bus).join('') +
     dots +
     circuit.parts.filter((p) => !behind(p)).map(part).join('') +
     arrows +
@@ -800,6 +844,7 @@ function render(): void {
   $('#empty').hidden = circuit.parts.length > 0;
   renderStatus();
   renderTabs();
+  split.sync();
   renderInspector();
   renderBoardOptions();
   renderCodePanel();
@@ -879,7 +924,10 @@ function renderInspector(): void {
   const only = selected.size === 1 ? findPart([...selected][0]) : undefined;
   const nameable = only && NAMEABLE.includes(only.type) && !readOnly();
   const gates = selectedGates();
-  inspector.hidden = !nameable && !gates.length;
+  const screen = only && (only.type === 'oled' || only.type === 'oledspi') && !readOnly() ? only : undefined;
+  inspector.hidden = !nameable && !gates.length && !screen;
+  $('#rows-label').hidden = !screen;
+  if (screen) $<HTMLSelectElement>('#rows').value = String(screen.rows === 32 ? 32 : 64);
   $('#delay-label').hidden = !gates.length;
   $('#name-label').hidden = !nameable;
   $('#freq-label').hidden = !(only?.type === 'clock' && !readOnly());
@@ -895,7 +943,10 @@ function renderInspector(): void {
     if (document.activeElement !== input) input.value = value;
     return;
   }
-  if (!nameable) return;
+  if (!nameable) {
+    if (screen) $('#knob').hidden = true;
+    return;
+  }
   const knob = $<HTMLInputElement>('#knob');
   knob.hidden = only.type !== 'pot';
   knob.value = String(only.value ?? 512);
@@ -1176,7 +1227,7 @@ board.addEventListener('pointerdown', (event) => {
   const touch = event.pointerType === 'touch';
   if (event.button !== 0 || spaceHeld || (touch && !hit)) {
     // A right click that does not drag opens the menu where it ends.
-    if (event.button === 2 && hit && !selected.has(hit)) selected = new Set([hit]);
+    if (event.button === 2 && hit && !selected.has(hit)) selected = new Set(busOf(hit) ?? [hit]);
     drag = { kind: 'pan', start: { x: event.clientX, y: event.clientY }, origin: { x: view.x, y: view.y }, button: event.button, moved: false, hit };
     render();
     return;
@@ -1200,7 +1251,8 @@ board.addEventListener('pointerdown', (event) => {
       record();
     }
   } else if (wireId) {
-    selected = new Set([wireId]);
+    // A bus is picked whole.
+    selected = new Set(busOf(wireId) ?? [wireId]);
   } else {
     const keep = event.shiftKey ? new Set(selected) : new Set<string>();
     selected = new Set(keep);
@@ -1581,8 +1633,21 @@ function boardMenu(x: number, y: number, hit?: string): void {
       { label: t('delete'), hint: 'Del', disabled: locked, run: removeSelected },
     );
   } else if (hit) {
+    const wire = shownCircuit().wires.find((w) => w.id === hit);
+    const chosen = shownCircuit().wires.filter((w) => selected.has(w.id));
+    const group = wire?.bus ? busGroups(shownCircuit()).get(busKey(wire)) : undefined;
     items.push(
-      { label: t('insertGate'), disabled: locked, items: GATES.map((type) => ({ label: partName(type), run: () => insertGate(hit, type) })) },
+      { label: t('insertGate'), disabled: locked || !!group, items: GATES.map((type) => ({ label: partName(type), run: () => insertGate(hit, type) })) },
+    );
+    if (group) {
+      items.push(
+        { label: t('busRename'), disabled: locked, run: () => renameBus(group) },
+        { label: t('busUngroup'), disabled: locked, run: () => setBus(group, undefined) },
+      );
+    } else if (canGroup(chosen) && !locked) {
+      items.push({ label: t('busGroup'), run: () => renameBus(chosen) });
+    }
+    items.push(
       'separator',
       { label: t('delete'), hint: 'Del', disabled: locked, run: removeSelected },
     );
@@ -1739,8 +1804,57 @@ palette.addEventListener('contextmenu', (event) => {
   if (items.length) showMenu(event.clientX, event.clientY, items);
 });
 
+/** Headings and entries of the panel that can be reached now (not inside a closed or filtered-out list). */
+function panelStops(): HTMLElement[] {
+  return [...palette.querySelectorAll<HTMLElement>('summary, button.item')].filter((el) => el.offsetParent !== null);
+}
+
+/** Arrows move through the panel; Right and Left open and close lists, or go to the heading that holds the entry. */
+function panelKey(event: KeyboardEvent, target: HTMLElement): void {
+  const stops = panelStops();
+  const here = stops.indexOf(target.closest<HTMLElement>('summary, button.item')!);
+  if (here < 0 || event.altKey || event.ctrlKey || event.metaKey) return;
+  const go = (i: number) => {
+    event.preventDefault();
+    stops[Math.max(0, Math.min(stops.length - 1, i))]?.focus();
+  };
+  const list = target.closest('summary')?.parentElement as HTMLDetailsElement | null | undefined;
+  if (event.key === 'ArrowDown') go(here + 1);
+  else if (event.key === 'ArrowUp') go(here - 1);
+  else if (event.key === 'Home') go(0);
+  else if (event.key === 'End') go(stops.length - 1);
+  else if (event.key === 'ArrowRight' && list && !list.open) {
+    event.preventDefault();
+    list.open = true;
+  } else if (event.key === 'ArrowRight' && list) go(here + 1);
+  else if (event.key === 'ArrowLeft' && list?.open) {
+    event.preventDefault();
+    list.open = false;
+  } else if (event.key === 'ArrowLeft') {
+    // From an entry or a closed list: up to the heading of the list that holds it.
+    const holding = (list ? list.parentElement : target)?.closest('details');
+    const heading = holding?.querySelector<HTMLElement>(':scope > summary');
+    if (heading) {
+      event.preventDefault();
+      heading.focus();
+    }
+  }
+}
+
+// From the filter box, Down goes into the panel.
+filterBox.addEventListener('keydown', (event) => {
+  if (event.key !== 'ArrowDown') return;
+  event.preventDefault();
+  panelStops()[0]?.focus();
+});
+
 palette.addEventListener('keydown', (event) => {
-  if (!(event.target as HTMLElement).matches('input.inline')) return;
+  const target = event.target as HTMLElement;
+  if (!target.matches('input.inline')) {
+    // The buttons inside a heading (rename, remove) keep their own keys.
+    if (target.matches('summary, button.item')) panelKey(event, target);
+    return;
+  }
   if (event.key === 'Enter') finishEditing((event.target as HTMLInputElement).value);
   else if (event.key === 'Escape') finishEditing(null);
   event.stopPropagation();
@@ -1793,6 +1907,14 @@ $<HTMLInputElement>('#delay').addEventListener('change', (event) => {
   const text = (event.target as HTMLInputElement).value.trim();
   remember();
   for (const gate of gates) gate.delay = text === '' ? undefined : Math.max(0, Number(text) || 0);
+  changed();
+});
+
+$<HTMLSelectElement>('#rows').addEventListener('change', (event) => {
+  const part = selected.size === 1 ? findPart([...selected][0]) : undefined;
+  if ((part?.type !== 'oled' && part?.type !== 'oledspi') || readOnly()) return;
+  remember();
+  part.rows = (event.target as HTMLSelectElement).value === '32' ? 32 : undefined;
   changed();
 });
 
@@ -2053,6 +2175,7 @@ function topMenu(name: string): MenuItem[] {
         open({ chipId: null, name: challenge.title[language], circuit: structuredClone(challenge.start!), dirty: true });
       }) },
       { label: t('fit'), run: () => { fit(); render(); } },
+      { label: mark(split.on, t('splitView')), run: () => { split.toggle(); fit(); render(); } },
       'separator',
       { label: mark(!serialHidden, t('showSerial')), run: () => setSerialHidden(!serialHidden) },
       { label: mark(sound.soundOn(), t('soundMenu')), run: () => sound.setSound(!sound.soundOn()) },
@@ -2080,6 +2203,19 @@ function topMenu(name: string): MenuItem[] {
             gateDelay = ms;
             localStorage.setItem('micro-lab.gate-delay', String(ms));
             sim.setGateDelay(ms, variation, byKind);
+            render();
+          },
+        })),
+      },
+      {
+        label: t('wireDelay'),
+        items: [0, 1, 5, 20, 100].map((ms) => ({
+          label: mark(getWireDelay() === ms, ms ? t('wireDelayMs', { ms }) : t('noWireDelay')),
+          run: () => {
+            setWireDelay(ms);
+            localStorage.setItem('micro-lab.wire-delay-ms', String(ms));
+            // Wires are part of the circuit's structure: build it again, keeping what the memories hold.
+            rebuild();
             render();
           },
         })),
@@ -2219,6 +2355,7 @@ function frame(now: number): void {
   last = now;
   if (running) {
     sim.advance(elapsed * speed(), record);
+    split.tick(elapsed * speed(), now);
     // While dragging, the next pointer event redraws anyway.
     if (!drag) {
       // Redrawing the board is only needed when something on it flipped.
@@ -2253,6 +2390,28 @@ function frame(now: number): void {
   requestAnimationFrame(frame);
 }
 
+/** The second pane, with another tab running beside the one being edited. */
+const split = new Split({
+  tabs: () => tabs.map((tab, i) => ({ name: nameOf(i === active ? doc : tab.doc) || t('untitled'), doc: tab.doc })),
+  active: () => active,
+  simOf: (index) => {
+    const tab = tabs[index];
+    if (!tab.sim) {
+      tab.sim = new Simulator(tab.doc.circuit, store.resolve);
+      tab.sim.setGateDelay(gateDelay, variation, byKind);
+    }
+    return tab.sim;
+  },
+  activate: (index) => {
+    switchTo(tabs[index]);
+    // The board is another width than when this tab was last shown.
+    fit();
+    render();
+  },
+  extra: (s, part) => extraOf(part, s, part.id, false),
+  running: () => running,
+});
+
 let lastSounding = '';
 let lastWritten = 0;
 
@@ -2266,7 +2425,7 @@ function renderStatus(): void {
   setText('#status-run', t(running ? 'statusRunning' : 'statusPaused'));
   $('#status-run').classList.toggle('paused', !running);
   setText('#status-time', `${(sim.time / 1000).toFixed(1)} s · ×${speed()}`);
-  setText('#status-prop', t('propagation') + ': ' + (gateDelay ? t('delayed', { ms: gateDelay }) : t('instant')));
+  setText('#status-prop', t('propagation') + ': ' + (gateDelay ? t('delayed', { ms: gateDelay }) : t('instant')) + (getWireDelay() ? ' · ' + t('wireDelayMs', { ms: getWireDelay() }) : ''));
   setText('#status-sel', multi ? t('selectingSeveral', { n: selected.size }) : selected.size ? t('statusSelected', { n: selected.size }) : '');
   setText('#status-zoom', `${Math.round(view.zoom * 100)} %`);
 }

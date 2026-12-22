@@ -34,4 +34,4 @@ In `examples.ts`, list each part with what feeds its inputs; the layout is autom
 
 ## Checking the editor in a browser
 
-`npm run check:editor` (with `npm run dev` running) opens the page in headless Edge, places a gate and a note, points the note at a pin, frames the selection, resizes the frame with its grip and removes the arrow, printing PASS or FAIL for each step. Set `EDGE` to the browser's path if it is not in the usual place. It covers only those steps.
+`npm run check:editor` (with `npm run dev` running) opens the page in headless Edge, places a gate and a note, points the note at a pin, frames the selection, resizes the frame with its grip removes the arrow, copies, pastes, duplicates and cuts parts, makes a circuit from the selection, and walks the side panel with the arrow keys, printing PASS or FAIL for each step. Set `EDGE` to the browser's path if it is not in the usual place. It covers only those steps.

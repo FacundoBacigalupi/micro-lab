@@ -15,6 +15,9 @@ interface Point {
   y: number;
 }
 
+/** Examples with more wires than this are annotated when they are opened, not when the page loads. */
+const HEAVY = 120;
+
 /** The room a part takes, with the name it shows under it. */
 const boxOf = (part: Part): Box => {
   const { w, h } = size(part);
@@ -32,9 +35,12 @@ const stretch = (extent: number, most: number, budget: number) => Math.min(most,
  * is drawn around its parts, and each note goes to a free spot beside the part it explains, so that nothing
  * needs a position written by hand. Run once, after the examples are built.
  */
-export function annotate(defs: ChipDef[]): void {
+export function annotate(defs: ChipDef[], includeHeavy = false): void {
   for (const def of defs) {
     if (def.circuit.parts.some((p) => p.type === 'frame' || p.target)) continue;
+    // Routing every wire of a big example takes seconds: it is left for when the example is opened.
+    const heavy = def.circuit.wires.length > HEAVY;
+    if (heavy && !includeHeavy) continue;
     const parts = def.circuit.parts;
     // Room for the notes: the parts of an example that has notes are spread apart from the top left corner.
     if (CALLOUTS[def.id]?.length) {
@@ -77,7 +83,8 @@ export function annotate(defs: ChipDef[]): void {
     });
     // Where the wires run (before the notes: they go around them later), so that a note keeps off them.
     const wires: Box[] = [];
-    if (CALLOUTS[def.id]?.length) {
+    // A big circuit is not routed here either: the notes only keep a little less clear of its wires.
+    if (CALLOUTS[def.id]?.length && !heavy) {
       for (const path of routeCircuit(def.circuit).values()) {
         for (let k = 1; k < path.length; k++) {
           const [p, q] = [path[k - 1], path[k]];

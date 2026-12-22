@@ -26,6 +26,8 @@ interface Gate {
   speed: number;
   /** Tells an output change that is on its way from one that was cancelled. */
   token: number;
+  /** For the element that stands for a wire: its length in px. */
+  wire?: number;
 }
 
 /** An output that will change when simulated time gets to `time`. */
@@ -57,6 +59,9 @@ interface Board {
   outputs: number[];
   analog: number[];
   analogOut: number[];
+  /** Digital pins listed after the analog ones: what the circuit puts on each and the signal each one drives. */
+  late: number[];
+  lateOut: number[];
 }
 
 /** A number from 0 to 1 that depends only on the text, so that the same circuit always behaves the same. */
@@ -65,6 +70,16 @@ function unit(text: string): number {
   for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
   return (hash >>> 0) / 4294967296;
 }
+
+/**
+ * Milliseconds a signal takes to travel 100 px of wire, apart from the delay of the gates: 0 means wires are instant.
+ * Read when a circuit is built, since it decides whether wires get a delay element.
+ */
+let wireDelay = 0;
+export function setWireDelay(msPer100px: number): void {
+  wireDelay = Math.max(0, msPer100px);
+}
+export const getWireDelay = (): number => wireDelay;
 
 /** Arduinos are run in slices this long, so that they can talk to each other. */
 const SLICE = 1;
@@ -83,7 +98,7 @@ export class Simulator {
   private devices = new Map<string, { inputs: number[]; device: Device; /** Signal of the output pin of a device that has one. */ output?: number; /** The board and SPI bus it answers on. */ spi?: { board: Board; bus: number } }>();
   private pendingBoards: { path: string; part: Part }[] = [];
   private onEvent?: () => void;
-  private pendingDevices: { path: string; type: keyof typeof DEVICES; pins: number }[] = [];
+  private pendingDevices: { path: string; type: keyof typeof DEVICES; pins: number; rows?: number }[] = [];
   /** Potentiometer signal -> its level, 0 to 1023. */
   private levels = new Map<number, number>();
   /** Signal 0 is the constant low used by unconnected inputs. */
@@ -123,11 +138,29 @@ export class Simulator {
   constructor(circuit: Circuit, resolve: ChipResolver, previous?: Simulator) {
     const pending: { key: string; path: string }[] = [];
     this.build(circuit, resolve, '', pending, new Set());
-    this.hasOwnDelay = this.gates.some((gate) => (gate.own ?? 0) > 0);
     for (const { key } of pending) this.pins.set(key, this.follow(key));
     // Gate inputs were recorded as pin keys; turn them into signal numbers.
+    const original = this.gates.length;
     this.gates.forEach((gate, i) => {
       gate.inputs = gate.inputs.map((_, pin) => this.follow(`${this.gatePaths[i]}:i${pin}`));
+    });
+    // A wire that takes time is a buffer that copies its source after the time the wire's length asks for.
+    if (wireDelay > 0) {
+      for (let i = 0; i < original; i++) {
+        const gate = this.gates[i];
+        gate.inputs = gate.inputs.map((signal, pin) => {
+          const length = this.lengthTo(`${this.gatePaths[i]}:i${pin}`);
+          if (!signal || length <= 0) return signal;
+          const key = `${this.gatePaths[i]}:w${pin}`;
+          this.gatePaths.push(key);
+          const output = this.signal(key);
+          this.gates.push({ inputs: [signal], output, fn: (v) => v[0], token: 0, wire: length, speed: 1 });
+          return output;
+        });
+      }
+    }
+    this.hasOwnDelay = this.gates.some((gate) => (gate.own ?? 0) > 0 || gate.wire !== undefined);
+    this.gates.forEach((gate, i) => {
       for (const signal of gate.inputs) (this.fanout[signal] ??= []).push(i);
     });
 
@@ -155,10 +188,15 @@ export class Simulator {
         return { signal: source.signal, path: source.path, own, half, next: same ? old.next : this.time + half, level: old?.level ?? 0 };
       });
     for (const { path, part } of this.pendingBoards) this.boot(path, part, previous);
-    for (const { path, type, pins } of this.pendingDevices) {
+    for (const { path, type, pins, rows } of this.pendingDevices) {
       // Like memories, a device keeps what it shows while the circuit is edited.
-      const device = previous?.devices.get(path)?.device ?? new DEVICES[type]();
+      const before = previous?.devices.get(path)?.device;
+      // A screen that changed size starts again, as it would on another module.
+      const sameSize = !(before instanceof Oled || before instanceof OledSpi) || (before instanceof Oled ? before.rows : before.screen.rows) === (rows === 32 ? 32 : 64);
+      const device = (sameSize ? before : undefined) ?? (type === 'oled' ? new Oled(rows) : type === 'oledspi' ? new OledSpi(rows) : new DEVICES[type]());
       if (device instanceof RealTimeClock) device.timeOf = () => this.time;
+      if (device instanceof Oled) device.timeOf = () => this.time;
+      else if (device instanceof OledSpi) device.screen.timeOf = () => this.time;
       this.devices.set(path, { inputs: Array.from({ length: pins }, (_, i) => this.pins.get(`${path}:i${i}`) ?? 0), device, output: this.pins.get(`${path}:o0`) });
     }
     this.attachBuses();
@@ -214,6 +252,8 @@ export class Simulator {
   }
 
   private gatePaths: string[] = [];
+  /** Wire -> its length in px, by the pin it ends on. */
+  private wireLength = new Map<string, number>();
 
   private build(
     circuit: Circuit,
@@ -224,6 +264,9 @@ export class Simulator {
   ): void {
     for (const wire of circuit.wires) {
       this.alias.set(`${prefix}${wire.to.part}:i${wire.to.pin}`, `${prefix}${wire.from.part}:o${wire.from.pin}`);
+      const a = circuit.parts.find((p) => p.id === wire.from.part);
+      const b = circuit.parts.find((p) => p.id === wire.to.part);
+      if (wireDelay > 0 && a && b) this.wireLength.set(`${prefix}${wire.to.part}:i${wire.to.pin}`, Math.hypot(a.x - b.x, a.y - b.y));
     }
     for (const part of circuit.parts) {
       const path = prefix + part.id;
@@ -243,7 +286,7 @@ export class Simulator {
         for (const inner of ports.inputs) pending.push({ key: `${path}/${inner.id}:o0`, path });
         this.build(chip.circuit, resolve, `${path}/`, pending, new Set(stack).add(id));
       } else if (part.type === 'matrix' || part.type === 'servo' || part.type === 'lcd' || part.type === 'buzzer' || part.type === 'oled' || part.type === 'oledspi' || part.type === 'thermo' || part.type === 'rtc' || part.type === 'eeprom') {
-        this.pendingDevices.push({ path, type: part.type, pins: pins.inputs.length });
+        this.pendingDevices.push({ path, type: part.type, pins: pins.inputs.length, rows: part.rows });
         if (pins.outputs.length) this.signal(`${path}:o0`);
       } else if (modelOf(part.type)) {
         this.pendingBoards.push({ path, part });
@@ -273,6 +316,8 @@ export class Simulator {
       outputs: model.outputs.map((_, i) => this.pins.get(`${path}:o${i}`)!),
       analog: model.analog.map((_, i) => this.pins.get(`${path}:i${model.inputs.length + i}`) ?? 0),
       analogOut: model.analog.map((_, i) => this.pins.get(`${path}:o${model.outputs.length + i}`)!),
+      late: (model.late ?? []).map((_, i) => this.pins.get(`${path}:i${model.inputs.length + model.analog.length + i}`) ?? 0),
+      lateOut: (model.late ?? []).map((_, i) => this.pins.get(`${path}:o${model.outputs.length + model.analog.length + i}`)!),
     };
     this.boards.push(board);
     arduino.onChange = (time) => {
@@ -321,6 +366,17 @@ export class Simulator {
       current = this.alias.get(current);
     }
     return 0;
+  }
+
+  /** Length in px of the wires that lead to a pin, back to what drives it (through the chips on the way). */
+  private lengthTo(key: string): number {
+    const seen = new Set<string>();
+    let total = 0;
+    for (let current: string | undefined = key; current !== undefined && !seen.has(current) && !this.signalOf.has(current); current = this.alias.get(current)) {
+      seen.add(current);
+      total += this.wireLength.get(current) ?? 0;
+    }
+    return total;
   }
 
   private enqueue(gate: number): void {
@@ -372,6 +428,7 @@ export class Simulator {
   /** Time one gate takes to answer: its own or the general delay, made a little different for each gate. */
   private delayOf(index: number): number {
     const gate = this.gates[index];
+    if (gate.wire !== undefined) return Math.max(0.001, (wireDelay * gate.wire) / 100);
     // Always a little time, so that a loop of gates cannot go round forever at one instant.
     return Math.max(0.001, (gate.own ?? this.gateDelay * (this.byKind ? gate.speed : 1)) * (1 + this.variation * (unit(this.gatePaths[index]) * 2 - 1)));
   }
@@ -464,6 +521,14 @@ export class Simulator {
           const output = board.outputs[board.model.outputs.indexOf(pin)];
           if (this.values[output] !== level) {
             this.set(output, level);
+            changed = true;
+          }
+        });
+        board.model.late?.forEach((pin, i) => {
+          const wired = board.late[i];
+          const level = board.arduino.drive(pin, wired ? this.values[wired] : null);
+          if (this.values[board.lateOut[i]] !== level) {
+            this.set(board.lateOut[i], level);
             changed = true;
           }
         });
