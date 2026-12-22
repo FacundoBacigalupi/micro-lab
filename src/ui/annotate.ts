@@ -1,6 +1,6 @@
 import { CALLOUTS, GROUPS } from '../engine/annotations';
 import type { ChipDef, Part } from '../engine/types';
-import { GRID, pointOnPins, size } from './draw';
+import { GRID, arrowShaft, pointOnPins, size } from './draw';
 import { routeCircuit } from './layout';
 
 interface Box {
@@ -43,7 +43,7 @@ export function annotate(defs: ChipDef[]): void {
       const top = Math.min(...solid.map((p) => p.y));
       const width = Math.max(...solid.map((p) => p.x + size(p).w)) - left;
       const height = Math.max(...solid.map((p) => p.y + size(p).h)) - top;
-      const sx = stretch(width, 1.5, 1250);
+      const sx = stretch(width, 1.7, 1250);
       const sy = stretch(height, 1.35, 650);
       for (const part of solid) Object.assign(part, { x: snap(left + (part.x - left) * sx), y: snap(top + (part.y - top) * sy) });
     }
@@ -94,8 +94,10 @@ export function annotate(defs: ChipDef[]): void {
       const on = pin ? pointOnPins(target, pin) : null;
       const aim = on ? on.end : centre(boxOf(target));
       const side = on ? on.side : (callout.side ?? 'top');
-      Object.assign(note, place(boxOf(note), boxOf(target), side, aim, !!on, taken, lines, edges, wires));
-      lines.push([centre(boxOf(note)), aim]);
+      Object.assign(note, place(note, parts, boxOf(target), side, aim, !!on, taken, lines, edges, wires));
+      // The arrow as it is drawn: it leaves the edge of the note nearest to what it points at.
+      const shaft = arrowShaft(note, parts);
+      lines.push(shaft ? [shaft.start, shaft.tip] : [centre(boxOf(note)), aim]);
       parts.push(note);
       taken.push(boxOf(note));
     });
@@ -130,7 +132,8 @@ function crosses(a: Point, b: Point, boxes: Box[]): boolean {
  * The spot for a note of the size `note` beside `target` that touches none of `taken`: the closest one to `aim`,
  * with a little extra cost for the sides other than the one wanted, and a lot for an arrow that would cross a part.
  */
-function place(note: Box, target: Box, wanted: 'top' | 'bottom' | 'left' | 'right', aim: Point, toPin: boolean, taken: Box[], lines: [Point, Point][], edges: Box[], wires: Box[]): Point {
+function place(noteOf: Part, parts: Part[], target: Box, wanted: 'top' | 'bottom' | 'left' | 'right', aim: Point, toPin: boolean, taken: Box[], lines: [Point, Point][], edges: Box[], wires: Box[]): Point {
+  const note = boxOf(noteOf);
   let best: (Point & { cost: number }) | undefined;
   // The part itself is no obstacle for an arrow that goes to the part, but it is for one that goes to a pin.
   const solid = toPin ? taken : taken.filter((other) => !(other.x === target.x && other.y === target.y && other.w === target.w && other.h === target.h));
@@ -144,8 +147,11 @@ function place(note: Box, target: Box, wanted: 'top' | 'bottom' | 'left' | 'righ
         const y = side === 'top' ? target.y - note.h - gap : side === 'bottom' ? target.y + target.h + gap : snap(target.y + (target.h - note.h) / 2) + along;
         const box = { x: snap(x), y: snap(y), w: note.w, h: note.h };
         if (taken.some((other) => touches(box, other, 10)) || edges.some((other) => touches(box, other, 4))) continue;
-        const from = centre(box);
-        const cost = Math.hypot(from.x - aim.x, from.y - aim.y) + (side === wanted ? 0 : 120) + (crosses(from, aim, solid) ? 400 : 0) + (lines.some(([a, b]) => crosses(a, b, [box])) ? 400 : 0) + (wires.some((wire) => touches(box, wire, 2)) ? 250 : 0) + (crosses(from, aim, wires) ? 40 : 0) + lines.filter(([a, b]) => segmentsCross(a, b, from, aim)).length * 300;
+        // The line the arrow would really follow from this spot.
+        const shaft = arrowShaft({ ...noteOf, x: box.x, y: box.y }, parts);
+        const from = shaft ? shaft.start : centre(box);
+        const to = shaft ? shaft.tip : aim;
+        const cost = Math.hypot(from.x - aim.x, from.y - aim.y) + (side === wanted ? 0 : 120) + (crosses(from, to, solid) ? 400 : 0) + (lines.some(([a, b]) => crosses(a, b, [box])) ? 400 : 0) + (wires.some((wire) => touches(box, wire, 2)) ? 250 : 0) + (crosses(from, to, wires) ? 40 : 0) + lines.filter(([a, b]) => segmentsCross(a, b, from, to)).length * 300;
         if (!best || cost < best.cost) best = { x: box.x, y: box.y, cost };
       }
     }

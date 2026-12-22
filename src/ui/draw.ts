@@ -362,8 +362,26 @@ function nearest(box: { x: number; y: number; w: number; h: number }, p: Point):
   return { x: Math.min(box.x + box.w, Math.max(box.x, p.x)), y: Math.min(box.y + box.h, Math.max(box.y, p.y)) };
 }
 
+/** Where the arrow of a note starts and where its tip is, or null when it does not point at something that is there. */
+export function arrowShaft(note: Part, parts: Part[]): { start: Point; tip: Point } | null {
+  const geometry = arrowGeometry(note, parts);
+  return geometry && { start: geometry.start, tip: geometry.tip };
+}
+
 /** The path of the arrow of a note that points at something, or null when it does not or the target is gone. */
 export function arrowPath(note: Part, parts: Part[]): string | null {
+  const geometry = arrowGeometry(note, parts);
+  if (!geometry) return null;
+  const { bracket, start, tip, ux, uy } = geometry;
+  const head = (angle: number) => {
+    const cos = Math.cos(angle);
+    const sin = Math.sin(angle);
+    return `L${(tip.x - 11 * (ux * cos - uy * sin)).toFixed(1)} ${(tip.y - 11 * (uy * cos + ux * sin)).toFixed(1)}`;
+  };
+  return `${bracket} M${start.x.toFixed(1)} ${start.y.toFixed(1)} L${tip.x.toFixed(1)} ${tip.y.toFixed(1)} ${head(0.45)} M${tip.x.toFixed(1)} ${tip.y.toFixed(1)} ${head(-0.45)}`.trim();
+}
+
+function arrowGeometry(note: Part, parts: Part[]): { bracket: string; start: Point; tip: Point; ux: number; uy: number } | null {
   if (!note.target) return null;
   const [id, pin] = note.target.split(':');
   const to = parts.find((p) => p.id === id);
@@ -394,10 +412,5 @@ export function arrowPath(note: Part, parts: Part[]): string | null {
   const ux = (end.x - start.x) / length;
   const uy = (end.y - start.y) / length;
   const tip = { x: end.x - ux * gap, y: end.y - uy * gap };
-  const head = (angle: number) => {
-    const cos = Math.cos(angle);
-    const sin = Math.sin(angle);
-    return `L${(tip.x - 11 * (ux * cos - uy * sin)).toFixed(1)} ${(tip.y - 11 * (uy * cos + ux * sin)).toFixed(1)}`;
-  };
-  return `${bracket} M${start.x.toFixed(1)} ${start.y.toFixed(1)} L${tip.x.toFixed(1)} ${tip.y.toFixed(1)} ${head(0.45)} M${tip.x.toFixed(1)} ${tip.y.toFixed(1)} ${head(-0.45)}`.trim();
+  return { bracket, start, tip, ux, uy };
 }

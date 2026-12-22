@@ -53,6 +53,42 @@ describe('annotated examples', () => {
   it('draw an arrow for every note that points', () => {
     for (const def of EXAMPLES) for (const note of def.circuit.parts.filter((p) => p.target)) expect(draw.arrowPath(note, def.circuit.parts), `${def.id}: ${note.id}`).not.toBeNull();
   });
+  it('draw each arrow without crossing another note, another arrow or a part that is not its target', () => {
+    type Segment = [number, number, number, number];
+    const shaft = (path: string): Segment => {
+      const [, a, b, c, d] = /M([-\d.]+) ([-\d.]+) L([-\d.]+) ([-\d.]+)/.exec(path.slice(path.lastIndexOf('M', path.indexOf('L') )))!.map(Number) as number[];
+      return [a, b, c, d] as Segment;
+    };
+    const crossesBox = ([x1, y1, x2, y2]: Segment, b: ReturnType<typeof box>) => {
+      // Sample along the segment, leaving the ends out: an arrow starts on the edge of its note and ends at its target.
+      for (let i = 1; i < 40; i++) {
+        const x = x1 + ((x2 - x1) * i) / 40;
+        const y = y1 + ((y2 - y1) * i) / 40;
+        if (x > b.x && x < b.x + b.w && y > b.y && y < b.y + b.h) return true;
+      }
+      return false;
+    };
+    const cross = (p: Segment, q: Segment) => {
+      const d = (p[2] - p[0]) * (q[3] - q[1]) - (p[3] - p[1]) * (q[2] - q[0]);
+      if (d === 0) return false;
+      const t = ((q[0] - p[0]) * (q[3] - q[1]) - (q[1] - p[1]) * (q[2] - q[0])) / d;
+      const u = ((q[0] - p[0]) * (p[3] - p[1]) - (q[1] - p[1]) * (p[2] - p[0])) / d;
+      return t > 0.02 && t < 0.98 && u > 0.02 && u < 0.98;
+    };
+    const bad: string[] = [];
+    for (const def of EXAMPLES) {
+      const parts = def.circuit.parts;
+      const arrows = parts.filter((p) => p.target).map((note) => ({ note, segment: shaft(draw.arrowPath(note, parts)!) }));
+      for (const { note, segment } of arrows) {
+        const target = note.target!.split(':')[0];
+        for (const part of parts.filter((p) => p.type !== 'frame' && p.id !== note.id && p.id !== target)) {
+          if (crossesBox(segment, box(part))) bad.push(`${def.id}: arrow of ${note.id} crosses ${part.type === 'note' ? 'note' : 'part'} ${part.id}`);
+        }
+        for (const other of arrows.filter((a) => a.note.id > note.id)) if (cross(segment, other.segment)) bad.push(`${def.id}: arrow of ${note.id} crosses the arrow of ${other.note.id}`);
+      }
+    }
+    expect(bad).toEqual([]);
+  });
   it('surround the parts of a frame with room to spare', () => {
     for (const def of EXAMPLES) {
       (GROUPS[def.id] ?? []).forEach((group, i) => {

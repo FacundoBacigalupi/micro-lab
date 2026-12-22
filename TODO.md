@@ -77,6 +77,7 @@
 
 ## Learning and showing off
 
+- [x] Arrows of the notes: a test checks that none crosses another note, another arrow or a part that is not its target (placement now uses the arrow as it is drawn); looked at in a browser: the Pico EEPROM and the 4-bit adder. Arrows over wires are not checked
 - [x] Frames and notes that point (an arrow to a part or a pin), in the editor and in the examples
 - [x] Every example explains each part and pin with notes that point, for someone who knows nothing
 - [x] Examples for what had none: the seven-segment display and the constants, a ring of gates with delay (an oscillator), PWM on the Pico
