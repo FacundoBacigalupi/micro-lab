@@ -1133,6 +1133,56 @@ describe.skipIf(!hasCompiler())('ATtiny85 timer 1', () => {
   }, 120000);
 });
 
+describe.skipIf(!hasCompiler())('ATtiny85 I²C through the USI', () => {
+  it('talks to a screen and a temperature sensor with the strobed clock of TinyWireM', async () => {
+    const { readFileSync } = await import('node:fs');
+    const result = await compile(readFileSync('sketches/tiny-i2c.ino', 'utf8'), 'attiny85');
+    if (!('hex' in result)) return;
+    const sim = new Simulator({
+      parts: [
+        { id: 'u', type: 'attiny85', x: 0, y: 0, program: 'custom', code: parseHex(result.hex) },
+        { id: 'd', type: 'oled', x: 0, y: 0 },
+        { id: 't', type: 'thermo', x: 0, y: 0 },
+        { id: 'p', type: 'pot', x: 0, y: 0, value: 900 },
+        { id: 'a', type: 'led', x: 0, y: 0 },
+      ],
+      wires: [
+        { id: '1', from: { part: 'u', pin: 0 }, to: { part: 'd', pin: 0 } },
+        { id: '2', from: { part: 'u', pin: 2 }, to: { part: 'd', pin: 1 } },
+        { id: '3', from: { part: 'u', pin: 0 }, to: { part: 't', pin: 0 } },
+        { id: '4', from: { part: 'u', pin: 2 }, to: { part: 't', pin: 1 } },
+        { id: '5', from: { part: 'p', pin: 0 }, to: { part: 't', pin: 2 } },
+        { id: '6', from: { part: 'u', pin: 1 }, to: { part: 'a', pin: 0 } },
+      ],
+    }, () => undefined);
+    sim.advance(400);
+    // The screen was turned on and got 16 bytes of 0xFF: 16 columns of 8 dots in the top left.
+    const lit = [...sim.screen('d')!.bits].reduce((sum, byte) => sum + byte.toString(2).replace(/0/g, '').length, 0);
+    expect(lit).toBe(16 * 8);
+    // 900 of 1023 is about 88 degrees: over 30, so PB1 is on; cooled down it goes off.
+    expect(sim.pin('a', 'i', 0)).toBe(1);
+    sim.setLevel('p', 100);
+    sim.advance(400);
+    expect(sim.pin('a', 'i', 0)).toBe(0);
+  }, 180000);
+});
+
+describe('ATtiny85 I²C example', () => {
+  it('draws on the screen and follows the temperature, from the compiled sketch', () => {
+    const example = EXAMPLES.find((e) => e.id === 'ex-tiny-i2c')!;
+    const sim = new Simulator(example.circuit, () => undefined);
+    sim.advance(400);
+    const lit = [...sim.screen('d')!.bits].reduce((sum, byte) => sum + byte.toString(2).replace(/0/g, '').length, 0);
+    expect(lit).toBe(16 * 8);
+    sim.setLevel('P1', 1000);
+    sim.advance(400);
+    expect(sim.pin('PB1', 'i', 0)).toBe(1);
+    sim.setLevel('P1', 100);
+    sim.advance(400);
+    expect(sim.pin('PB1', 'i', 0)).toBe(0);
+  }, 120000);
+});
+
 describe.skipIf(!hasCompiler())('ATtiny85 analog input', () => {
   it('analogRead(1) follows a potentiometer on A1', async () => {
     const result = await compile('void setup(){ pinMode(0,OUTPUT); } void loop(){ digitalWrite(0, analogRead(1) > 511); }', 'attiny85');

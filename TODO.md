@@ -1,9 +1,5 @@
 ﻿# TODO
 
-## Components
-
-- [ ] I²C on the ATtiny85 (it has USI, not TWI)
-
 ## Gates
 
 - [ ] A bigger CPU: more registers, a RAM, more than 4 words (it needs a faster router: the 8-word version took 12 s to route)
@@ -17,6 +13,7 @@
 
 ## Extensions
 
+- [ ] ATtiny85: the rest of the USI (its interrupts, the three-wire mode for SPI, and acting as an I²C slave)
 - [ ] Pico: the cost of busy loops (about 22 million instructions a second in JavaScript, against 125 million on the chip)
 - [ ] ESP32: no emulator in JavaScript that I know of
 - [ ] Extensions that add parts, which needs code: decide how to run it safely, and ask before installing a toolchain

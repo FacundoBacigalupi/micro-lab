@@ -409,6 +409,20 @@ const tinyKnob = sketch(
   [{ id: 'a1', from: { part: 'P1', pin: 0 }, to: { part: 'u', pin: 5 } }],
 );
 
+const tinyI2c = sketch(
+  'tiny-i2c',
+  chip('ex-tiny-i2c', 'ATtiny85: I²C con el USI', [
+    ['P1', 'pot'],
+    ['u', 'attiny85'],
+    // SDA on PB0 and SCL on PB2, the pins of the USI; the knob goes to the pin T of the sensor.
+    ['d', 'oled', ['u', 0], ['u', 2]],
+    ['t', 'thermo', ['u', 0], ['u', 2], ['P1', 0]],
+    ['PB1', 'led', ['u', 1]],
+    ['sda', 'probe', ['u', 0]],
+    ['scl', 'probe', ['u', 2]],
+  ]),
+);
+
 const picoBlink = sketch(
   'pico-blink',
   chip('ex-pico-blink', 'Raspberry Pi Pico: parpadeo', [
@@ -890,6 +904,7 @@ export const EXAMPLES: ChipDef[] = [
   tinyAlternate,
   tinyCode,
   tinyKnob,
+  tinyI2c,
   picoBlink,
   binary,
   echo,

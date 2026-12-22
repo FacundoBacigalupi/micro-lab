@@ -187,6 +187,13 @@ export const CALLOUTS: Record<string, Callout[]> = {
     c('u:PB0', 'PB0 cambia cada 500 ms y PB1 cada 300 ms: usa millis() para medir el tiempo sin frenar.', 'PB0 changes every 500 ms and PB1 every 300 ms: it uses millis() to measure time without stopping.', 'right'),
     c('p0', 'Las ondas no están sincronizadas: se ve que los periodos son distintos.', 'The waves are not in step: you can see the periods are different.', 'bottom'),
   ],
+  'ex-tiny-i2c': [
+    c('u:PB0', 'PB0 es SDA: los datos de I²C. Los dos dispositivos están conectados acá.', 'PB0 is SDA: the I²C data. Both devices are connected here.', 'right'),
+    c('u:PB2', 'PB2 es SCL: el reloj, que el programa mueve a mano con el USI.', 'PB2 is SCL: the clock, which the sketch moves by hand with the USI.', 'right'),
+    c('d', 'Pantalla OLED en la dirección 0x3C: el programa la enciende y dibuja una barra arriba a la izquierda.', 'OLED screen at address 0x3C: the sketch turns it on and draws a bar at the top left.', 'top'),
+    c('t', 'Sensor de temperatura LM75 en la dirección 0x48: el programa le pregunta cuántos grados hay.', 'LM75 temperature sensor at address 0x48: the sketch asks it how many degrees it is.', 'bottom'),
+    c('PB1', 'Se prende cuando hacen 30 grados o más.', 'It turns on at 30 degrees or more.', 'top'),
+  ],
   'ex-tiny-knob': [
     c('P1', 'Perilla (potenciómetro): da un valor de 0 a 1023. Girala con el mouse o la rueda.', 'Knob (potentiometer): gives a value from 0 to 1023. Turn it with the mouse or the wheel.', 'top'),
     c('u:A1', 'A1 (PB2) es una entrada analógica: analogRead la convierte en un número.', 'A1 (PB2) is an analog input: analogRead turns it into a number.', 'left'),

@@ -1,4 +1,5 @@
 import { AVRADC, AVRIOPort, AVRTimer, ADCMuxInputType, ADCReference, avrInstruction, CPU, PinState, timer0Config, type ADCConfig, type AVRPortConfig, type AVRTimerConfig } from 'avr8js';
+import { I2cBus, type I2cDevice } from './i2c';
 import type { Mcu, McuModel } from './mcu';
 
 type AVRInterruptConfig = Parameters<CPU['queueInterrupt']>[0];
@@ -77,6 +78,16 @@ const CHANNELS = [
   { control: T1.GTCCR, ocr: T1.OCR1B, pin: 4 },
 ];
 
+/**
+ * The USI, as far as the I²C master of the usual libraries (TinyWireM, the application note AVR310) uses it: two-wire mode
+ * with the clock strobed by software. Registers: USICR 0x2D (USIWM1:0 are bits 5:4, USICS1:0 bits 3:2, USICLK bit 1, USITC
+ * bit 0), USISR 0x2E (flags USISIF, USIOIF and USIPF in bits 7:5, the 4-bit counter in bits 3:0) and USIDR 0x2F.
+ * SDA is PB0 and SCL is PB2.
+ */
+const USI = { USICR: 0x2d, USISR: 0x2e, USIDR: 0x2f };
+const SDA = 1 << 0;
+const SCL = 1 << 2;
+
 /** An emulated ATtiny85: pins PB0 to PB4, timers 0 and 1 (PWM only), an analog converter and no serial port. */
 export class Attiny85 implements Mcu {
   private cpu: CPU;
@@ -98,11 +109,172 @@ export class Attiny85 implements Mcu {
     new AVRTimer(this.cpu, timer0);
     this.adc = new AVRADC(this.cpu, adc);
     this.startTimer1();
+    this.startUsi();
     this.port.addListener(() => {
+      this.refreshLines();
       // The pin may have just become an output: the PWM of timer 1 starts driving it then.
       if (!this.pwmEvent && CHANNELS.some((channel) => this.cpu.data[channel.control] & 0x40)) this.plan();
       this.onChange(this.time);
     });
+  }
+
+  // The I²C bus the USI talks on: what the program sends is decoded from the two lines, bit by bit, as a device would.
+  private readonly bus = new I2cBus();
+  /** The level of the lines as the bus sees them, the shift register's output latch, and whether a device holds SDA low. */
+  private sda = 1;
+  private scl = 1;
+  private latch = 1;
+  private slaveLow = false;
+  /** Where the decoder is in a transaction. */
+  private phase: 'idle' | 'recv' | 'ackwait' | 'ack' | 'send' | 'mack' = 'idle';
+  private byte = 0;
+  private bits = 0;
+  private first = true;
+  private reading = false;
+  private acked = false;
+  private masterAck = false;
+
+  /** USIWM = 2: the two-wire mode, in which SDA and SCL are open-drain and belong to the USI. */
+  private usiOn(): boolean {
+    return ((this.cpu.data[USI.USICR] >> 4) & 3) === 2;
+  }
+
+  /** The levels of SDA and SCL: a line is low when the chip pulls it down (an output with a low bit) or a device does. */
+  private lines(): { sda: number; scl: number } {
+    const { data } = this.cpu;
+    const ddr = data[portB.DDR];
+    const port = data[portB.PORT];
+    const sdaLow = (ddr & SDA && (!(port & SDA) || !this.latch)) || this.slaveLow;
+    const sclLow = ddr & SCL && !(port & SCL);
+    return { sda: sdaLow ? 0 : 1, scl: sclLow ? 0 : 1 };
+  }
+
+  /** Looks at the lines again after anything that can move them, and lets the bus decoder follow the changes. */
+  private refreshLines(): void {
+    if (!this.usiOn()) return;
+    for (let round = 0; round < 4; round++) {
+      const { sda, scl } = this.lines();
+      if (sda === this.sda && scl === this.scl) return;
+      const before = { sda: this.sda, scl: this.scl };
+      this.sda = sda;
+      this.scl = scl;
+      this.follow(before.sda, before.scl);
+      this.onChange(this.time);
+    }
+  }
+
+  /** The device side of the bus: a start, a stop, or a clock edge with SDA steady. */
+  private follow(previousSda: number, previousScl: number): void {
+    const { sda, scl } = this;
+    if (scl && previousScl && sda !== previousSda) {
+      if (!sda) {
+        // Start (or repeated start): an address comes next.
+        this.phase = 'recv';
+        this.bits = 0;
+        this.byte = 0;
+        this.first = true;
+      } else if (this.phase !== 'idle') {
+        this.bus.stop();
+        this.phase = 'idle';
+        this.slaveLow = false;
+      }
+      return;
+    }
+    if (!previousScl && scl) {
+      // Rising edge: the bit on SDA is read.
+      if (this.phase === 'recv') {
+        this.byte = ((this.byte << 1) | sda) & 0xff;
+        if (++this.bits === 8) {
+          if (this.first) {
+            this.reading = (this.byte & 1) === 1;
+            this.acked = this.bus.connect(this.byte >> 1, !this.reading);
+            this.first = false;
+          } else this.acked = this.bus.write(this.byte);
+          this.phase = 'ackwait';
+        }
+      } else if (this.phase === 'mack') this.masterAck = sda === 0;
+    } else if (previousScl && !scl) {
+      // Falling edge: the device changes what it drives.
+      if (this.phase === 'ackwait') {
+        this.slaveLow = this.acked;
+        this.phase = 'ack';
+      } else if (this.phase === 'ack') {
+        this.slaveLow = false;
+        if (this.reading && this.acked) this.startSending();
+        else {
+          this.phase = 'recv';
+          this.bits = 0;
+          this.byte = 0;
+        }
+      } else if (this.phase === 'send') {
+        if (++this.bits < 8) this.slaveLow = ((this.byte >> (7 - this.bits)) & 1) === 0;
+        else {
+          this.slaveLow = false;
+          this.phase = 'mack';
+        }
+      } else if (this.phase === 'mack') {
+        if (this.masterAck) this.startSending();
+        else {
+          this.phase = 'recv';
+          this.bits = 0;
+          this.byte = 0;
+        }
+      }
+    }
+  }
+
+  /** Reads the next byte from the device and puts its first bit on SDA. */
+  private startSending(): void {
+    this.byte = this.bus.read();
+    this.bits = 0;
+    this.slaveLow = (this.byte & 0x80) === 0;
+    this.phase = 'send';
+  }
+
+  private startUsi(): void {
+    const { cpu } = this;
+    // Writing one to a flag clears it; the counter takes the four low bits written.
+    cpu.writeHooks[USI.USISR] = (value) => {
+      const old = cpu.data[USI.USISR];
+      cpu.data[USI.USISR] = (old & 0xe0 & ~(value & 0xe0)) | (value & 0x0f);
+      return true;
+    };
+    cpu.writeHooks[USI.USIDR] = (value) => {
+      cpu.data[USI.USIDR] = value;
+      // The output latch follows the register while SCL is low.
+      if (this.scl === 0 || !this.usiOn()) this.latch = (value >> 7) & 1;
+      this.refreshLines();
+      this.onChange(this.time);
+      return true;
+    };
+    cpu.writeHooks[USI.USICR] = (value) => {
+      // USITC and USICLK are strobes: they read as zero.
+      cpu.data[USI.USICR] = value & ~3;
+      this.sda = this.lines().sda;
+      this.scl = this.lines().scl;
+      if (value & 1) this.strobe(value);
+      this.refreshLines();
+      return true;
+    };
+  }
+
+  /** Writing USITC toggles SCL; with the software clock strobe it also clocks the shift register and the counter. */
+  private strobe(value: number): void {
+    const { cpu } = this;
+    const source = (value >> 2) & 3;
+    // Toggle the SCL pin the way writing a one to its PIN bit does.
+    cpu.writeData(portB.PIN, SCL);
+    this.refreshLines();
+    if (!(value & 2) || !source) return;
+    const rising = this.scl === 1;
+    // The register shifts in the level of SDA on a rising edge (source 2); the counter counts both edges.
+    if (rising && source === 2) cpu.data[USI.USIDR] = ((cpu.data[USI.USIDR] << 1) | this.sda) & 0xff;
+    if (!rising) this.latch = (cpu.data[USI.USIDR] >> 7) & 1;
+    const count = ((cpu.data[USI.USISR] & 0x0f) + 1) & 0x0f;
+    cpu.data[USI.USISR] = (cpu.data[USI.USISR] & 0xf0) | count;
+    // The counter going from 15 to 0 raises USIOIF.
+    if (count === 0) cpu.data[USI.USISR] |= 0x40;
+    this.refreshLines();
   }
 
   /** The level timer 1 puts on each of its pins while its PWM is on, and the cycle at which its count was last at zero. */
@@ -276,6 +448,10 @@ export class Attiny85 implements Mcu {
 
   send(): void {}
 
+  attachI2c(_bus: number, devices: I2cDevice[]): void {
+    this.bus.set(devices);
+  }
+
   setAnalog(pin: number, level: number): void {
     // The middle of the step, so that analogRead returns exactly `level`.
     this.adc.channelValues[pin] = ((level + 0.5) / 1024) * 5;
@@ -286,6 +462,12 @@ export class Attiny85 implements Mcu {
   }
 
   drive(pin: number, external: number | null): number {
+    // In the two-wire mode of the USI, SDA and SCL are the lines of the bus, which a device may hold low as well.
+    if ((pin === 0 || pin === 2) && this.usiOn()) {
+      const level = pin === 0 ? this.sda : this.scl;
+      this.port.setPin(pin, level === 1);
+      return level;
+    }
     // While the PWM of timer 1 is on, it drives PB1 or PB4 whatever the port says.
     const channel = CHANNELS.findIndex((c) => c.pin === pin);
     if (channel >= 0 && this.pwmOn(channel)) return this.pwm[channel];
@@ -336,6 +518,8 @@ export const ATTINY85: McuModel = {
   inputs: [0, 1, 2, 3, 4],
   outputs: [0, 1, 2, 3, 4],
   analog: [1, 2, 3],
+  // The USI as I²C: SDA on PB0 and SCL on PB2.
+  i2c: [{ sda: { pin: 0, analog: false }, scl: { pin: 2, analog: false } }],
   rows: 5,
   // As in the package: PB3 and PB4 on the left, PB0 to PB2 on the right.
   place: (pin, analog) => (analog ? { right: false, row: 1 + pin } : pin >= 3 ? { right: false, row: pin - 3 } : { right: true, row: pin }),
