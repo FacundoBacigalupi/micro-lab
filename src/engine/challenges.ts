@@ -89,6 +89,20 @@ export const CHALLENGES: Challenge[] = [
     ],
   },
   {
+    id: 'jk-flip-flop', group: 'memory', inputs: ['J', 'K', 'CLK'], outputs: ['Q', '!Q'],
+    title: { es: 'Flip-flop JK', en: 'JK flip-flop' },
+    goal: { es: 'En cada subida de CLK: con J = 1 y K = 0 Q pasa a 1, con J = 0 y K = 1 pasa a 0, con los dos apagados se queda y con los dos encendidos cambia al contrario (toggle). Fuera de la subida no cambia nada.', en: 'On each rising edge of CLK: with J = 1 and K = 0 Q becomes 1, with J = 0 and K = 1 it becomes 0, with both off it stays and with both on it flips to the opposite (toggle). Between edges nothing changes.' },
+    hint: { es: 'Usá el flip-flop D que ya armaste. Lo que tiene que entrar en D es: J cuando Q está en 0, y lo contrario de K cuando Q está en 1. Para eso necesitás las dos salidas de vuelta como entradas.', en: 'Use the D flip-flop you already built. What must enter D is: J when Q is 0, and the opposite of K when Q is 1. For that you need both outputs fed back as inputs.' },
+    after: { es: 'Con J y K juntos en 1 tenés un flip-flop T: cada pulso lo da vuelta. Encadenando varios se arma un contador.', en: 'With J and K tied together at 1 you have a T flip-flop: each pulse flips it. Chain several and you have a counter.' },
+    sequence: [
+      hold([0, 1, 0], [null, null]), hold([0, 1, 1], [0, 1]), hold([0, 1, 0], [0, 1]),
+      hold([1, 1, 0], [0, 1]), hold([1, 1, 1], [1, 0]), hold([1, 1, 0], [1, 0]),
+      hold([1, 1, 1], [0, 1]), hold([1, 1, 0], [0, 1]),
+      hold([1, 0, 0], [0, 1]), hold([1, 0, 1], [1, 0]), hold([1, 0, 0], [1, 0]),
+      hold([0, 0, 0], [1, 0]), hold([0, 0, 1], [1, 0]), hold([0, 0, 0], [1, 0]),
+    ],
+  },
+  {
     id: 'nand-not', group: 'nand', only: NAND_ONLY, inputs: ['A'], outputs: ['Q'],
     title: { es: 'NOT con NAND', en: 'NOT from NAND' },
     goal: { es: 'Armá un inversor usando solo compuertas NAND.', en: 'Build an inverter using only NAND gates.' },

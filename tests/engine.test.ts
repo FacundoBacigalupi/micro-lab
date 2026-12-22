@@ -6,7 +6,7 @@ import { PICO_TEST_BLINK, loadPico, loadPicoSketch, wordsOf } from '../src/engin
 import { Analyzer, duty } from '../src/engine/analyzer';
 import { busWires } from '../src/engine/bus';
 import { CHALLENGES, TUTORIAL, check } from '../src/engine/challenges';
-import { EXAMPLES } from '../src/engine/examples';
+import { EXAMPLES, chip } from '../src/engine/examples';
 import { NOTES, noteText } from '../src/engine/notes';
 import { pinsOf } from '../src/engine/parts';
 import { Eeprom25 } from '../src/engine/eeprom';
@@ -889,6 +889,24 @@ describe('challenges that remember', () => {
       expect(check(c, resolve(example)!.circuit, resolve)).toEqual({ ok: true });
     });
   }
+  it('jk-flip-flop accepts a D flip-flop with the feedback J·!Q + !K·Q, and rejects a plain D flip-flop', () => {
+    const c = CHALLENGES.find((x) => x.id === 'jk-flip-flop')!;
+    const jk = chip('jk', 'JK', [
+      ['J', 'switch'],
+      ['K', 'switch'],
+      ['CLK', 'switch'],
+      ['nk', 'not', 'K'],
+      ['a', 'and', 'J', ['ff', 1]],
+      ['b', 'and', 'nk', ['ff', 0]],
+      ['d', 'or', 'a', 'b'],
+      ['ff', 'chip:ex-d-flip-flop', 'd', 'CLK'],
+      ['Q', 'led', ['ff', 0]],
+      ['!Q', 'led', ['ff', 1]],
+    ]);
+    expect(check(c, jk.circuit, resolve)).toEqual({ ok: true });
+    const plain = chip('plain', 'D', [['J', 'switch'], ['K', 'switch'], ['CLK', 'switch'], ['ff', 'chip:ex-d-flip-flop', 'J', 'CLK'], ['Q', 'led', ['ff', 0]], ['!Q', 'led', ['ff', 1]]]);
+    expect(check(c, plain.circuit, resolve)).toMatchObject({ ok: false, problem: 'wrong' });
+  });
   it('rejects a D latch that never holds', () => {
     const c = CHALLENGES.find((x) => x.id === 'd-latch')!;
     const wire = { parts: [{ id: 'd', type: 'switch', x: 0, y: 0 }, { id: 'e', type: 'switch', x: 0, y: 9 }, { id: 'q', type: 'led', x: 0, y: 0 }, { id: 'n', type: 'led', x: 0, y: 9 }],
