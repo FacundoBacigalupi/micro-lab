@@ -109,6 +109,14 @@ export function annotate(defs: ChipDef[]): void {
   }
 }
 
+/** Whether the segment `a`-`b` crosses the segment `c`-`d` (they do not count when they only share an end). */
+function segmentsCross(a: Point, b: Point, c: Point, d: Point): boolean {
+  const side = (p: Point, q: Point, r: Point) => Math.sign((q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x));
+  const near = (p: Point, q: Point) => Math.hypot(p.x - q.x, p.y - q.y) < 2;
+  if (near(a, c) || near(a, d) || near(b, c) || near(b, d)) return false;
+  return side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0;
+}
+
 /** Whether the straight line from `a` to `b` goes through any of the boxes (the ends are left out). */
 function crosses(a: Point, b: Point, boxes: Box[]): boolean {
   for (let step = 1; step < 24; step++) {
@@ -138,7 +146,7 @@ function place(note: Box, target: Box, wanted: 'top' | 'bottom' | 'left' | 'righ
         const box = { x: snap(x), y: snap(y), w: note.w, h: note.h };
         if (taken.some((other) => touches(box, other, 10)) || edges.some((other) => touches(box, other, 4))) continue;
         const from = centre(box);
-        const cost = Math.hypot(from.x - aim.x, from.y - aim.y) + (side === wanted ? 0 : 120) + (crosses(from, aim, solid) ? 400 : 0) + (lines.some(([a, b]) => crosses(a, b, [box])) ? 400 : 0) + (wires.some((wire) => touches(box, wire, 2)) ? 500 : 0) + (crosses(from, aim, wires) ? 40 : 0);
+        const cost = Math.hypot(from.x - aim.x, from.y - aim.y) + (side === wanted ? 0 : 120) + (crosses(from, aim, solid) ? 400 : 0) + (lines.some(([a, b]) => crosses(a, b, [box])) ? 400 : 0) + (wires.some((wire) => touches(box, wire, 2)) ? 500 : 0) + (crosses(from, aim, wires) ? 40 : 0) + lines.filter(([a, b]) => segmentsCross(a, b, from, aim)).length * 300;
         if (!best || cost < best.cost) best = { x: box.x, y: box.y, cost };
       }
     }
