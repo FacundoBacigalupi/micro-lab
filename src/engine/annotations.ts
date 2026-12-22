@@ -300,6 +300,12 @@ export const CALLOUTS: Record<string, Callout[]> = {
     c('u:GP4', 'GP4 es SDA: datos de I²C, la pregunta y la respuesta.', 'GP4 is SDA: I²C data, the question and the answer.', 'right'),
     c('u:GP5', 'GP5 es SCL: el reloj de I²C.', 'GP5 is SCL: the I²C clock.', 'right'),
   ],
+  'ex-pico-rtc': [
+    c('c', 'Reloj DS1307 (dirección 0x68): cuenta la hora y la fecha solo. La placa se las escribe y después se las pregunta.', 'DS1307 clock (address 0x68): it counts the time and the date by itself. The board writes them and then asks for them.', 'top'),
+    c('u:GP4', 'GP4 es SDA: datos de I²C.', 'GP4 is SDA: I²C data.', 'right'),
+    c('u:GP5', 'GP5 es SCL: el reloj de I²C.', 'GP5 is SCL: the I²C clock.', 'right'),
+    c('GP25', 'Cambia cada segundo.', 'It changes every second.', 'top'),
+  ],
   'ex-pico-oled': [
     c('u:GP4', 'GP4 es SDA: el cable de datos de I²C.', 'GP4 is SDA: the I²C data wire.', 'right'),
     c('u:GP5', 'GP5 es SCL: el reloj de I²C.', 'GP5 is SCL: the I²C clock.', 'right'),

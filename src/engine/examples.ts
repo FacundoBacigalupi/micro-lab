@@ -562,6 +562,18 @@ const picoThermo = sketch(
   ]),
 );
 
+const picoClock = sketch(
+  'pico-rtc',
+  chip('ex-pico-rtc', 'Raspberry Pi Pico: reloj de tiempo real', [
+    ['u', 'pico'],
+    // SDA on GP4 and SCL on GP5.
+    ['c', 'rtc', ['u', 4], ['u', 5]],
+    ['GP25', 'led', ['u', 23]],
+    ['sda', 'probe', ['u', 4]],
+    ['scl', 'probe', ['u', 5]],
+  ]),
+);
+
 const picoOled = sketch(
   'pico-oled',
   chip('ex-pico-oled', 'Raspberry Pi Pico: pantalla OLED', [
@@ -756,6 +768,7 @@ export const EXAMPLES: ChipDef[] = [
   picoFade,
   picoOled,
   picoThermo,
+  picoClock,
 ];
 
 applyNotes(EXAMPLES);

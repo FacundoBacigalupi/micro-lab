@@ -1364,6 +1364,14 @@ describe('I²C temperature sensor', () => {
     sim.advance(3000);
     expect(sim.serial('u')).toContain('Temperature: 25.');
   });
+  it('is read by the Pico, which prints the date too and goes to the 29th of a leap February at midnight', { timeout: 120_000 }, () => {
+    const example = EXAMPLES.find((e) => e.id === 'ex-pico-rtc')!;
+    const sim = new Simulator(example.circuit, () => undefined);
+    sim.advance(3000);
+    expect(sim.serial('u')).toContain('2024-02-28 23:59:5');
+    sim.advance(9000);
+    expect(sim.serial('u')).toContain('2024-02-29 00:00:0');
+  });
   it('is read by the Arduino, which prints the temperature and lights D13 when it is hot', { timeout: 120_000 }, () => {
     const example = EXAMPLES.find((e) => e.id === 'ex-thermo')!;
     const sim = new Simulator(example.circuit, () => undefined);

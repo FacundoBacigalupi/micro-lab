@@ -18,7 +18,8 @@
 - [x] LM75: the configuration and the two limits are registers that can be written and read back
 - [x] DS1307 real-time clock on I²C (set by a write, read back in BCD) with an example on the Uno
 - [x] DS1307 date: the day of the week, date, month and year change at midnight, with leap years
-- [ ] More I²C and SPI devices (an SPI screen), the clock on the Pico, and I²C on the ATtiny85 (it has USI, not TWI)
+- [x] The DS1307 on the Pico, with an example that shows the date (test in `tests/engine.test.ts`, inside the temperature sensor group)
+- [ ] More I²C and SPI devices (an SPI screen) and I²C on the ATtiny85 (it has USI, not TWI)
 - [x] OLED: the contrast (the pixels dim) and the display start line (the picture moves up, which is how a program scrolls it by hand)
 - [ ] OLED: the scroll commands that run by themselves, the display offset and screens of other sizes
 

@@ -202,6 +202,11 @@ export const NOTES: Record<string, Text[]> = {
     { es: 'El mismo sensor de temperatura LM75 en una Raspberry Pi Pico: SDA en GP4 y SCL en GP5. La perilla en T es el calor.', en: 'The same LM75 temperature sensor on a Raspberry Pi Pico: SDA on GP4 and SCL on GP5. The knob on T is the heat.' },
     { es: 'El programa pregunta el registro 0 y lee dos bytes; escribe la temperatura por USB serie (abrí el monitor) y prende el LED de la placa desde los 30 grados.', en: 'The sketch asks for register 0 and reads two bytes; it writes the temperature on USB serial (open the monitor) and turns on the board light from 30 degrees up.' },
   ],
+  'ex-pico-rtc': [
+    { es: 'El reloj DS1307 en una Raspberry Pi Pico: SDA en GP4 y SCL en GP5.', en: 'The DS1307 clock on a Raspberry Pi Pico: SDA on GP4 and SCL on GP5.' },
+    { es: 'El programa escribe 28 de febrero de 2024, 23:59:50, y lee la hora y la fecha cada segundo por USB serie (abrí el monitor).', en: 'The sketch writes 28 February 2024, 23:59:50, and reads the time and date every second over USB serial (open the monitor).' },
+    { es: 'A medianoche la fecha pasa al 29: 2024 es bisiesto y el reloj lo sabe.', en: 'At midnight the date goes to the 29th: 2024 is a leap year and the clock knows it.' },
+  ],
   'ex-pico-oled': [
     { es: 'La misma pantalla OLED en una Raspberry Pi Pico: SDA en GP4 y SCL en GP5, que es lo que usa Wire por defecto en la Pico.', en: 'The same OLED screen on a Raspberry Pi Pico: SDA on GP4 and SCL on GP5, which is what Wire uses by default on the Pico.' },
     { es: 'El programa es el mismo que el del Arduino: cambia el chip, no el código que habla con la pantalla.', en: 'The sketch is the same as the Arduino one: the chip changes, not the code that talks to the screen.' },
