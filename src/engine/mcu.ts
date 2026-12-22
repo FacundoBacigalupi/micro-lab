@@ -20,6 +20,8 @@ export interface Mcu {
   readonly serial: string;
   /** Called when an output pin changes, with the time it happened. */
   onChange: (time: number) => void;
+  /** Only the lines of a bus moved (I²C): the circuit may look at just those pins, which is much cheaper than `onChange`. */
+  onLines?: (time: number) => void;
   run(until: number): void;
   send(text: string): void;
   /** Puts a level from 0 to 1023 (0 to 5 V) on an analog pin. */
@@ -30,6 +32,8 @@ export interface Mcu {
   analogOutput(pin: number): number | null;
   /** Puts these devices on I²C bus number `bus` of the chip (see `McuModel.i2c`), in place of the ones before. */
   attachI2c?(bus: number, devices: I2cDevice[]): void;
+  /** Whether anything but the devices listens to the lines of an I²C bus; if not, they need not wake the circuit. */
+  watchI2c?(bus: number, watched: boolean): void;
   /** Puts these devices on SPI bus number `bus` of the chip (see `McuModel.spi`), in place of the ones before. */
   attachSpi?(bus: number, devices: SpiDevice[]): void;
   /** The level the selected device puts on MISO of SPI bus `bus`, as of the bit being shifted. */

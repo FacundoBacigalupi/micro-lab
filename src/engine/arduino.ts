@@ -84,6 +84,7 @@ export class Arduino implements Mcu {
   private incoming: number[] = [];
   /** Called when an output pin changes, with the time it happened. */
   onChange: (time: number) => void = () => {};
+  onLines?: (time: number) => void;
   /** What the program has written to the serial port, the latest part of it. */
   serial = '';
 
@@ -107,8 +108,10 @@ export class Arduino implements Mcu {
       const total = i2cBits(what) * Math.round((CYCLES_PER_MS * 1000) / 100000);
       for (const edge of i2cWaveform(what)) {
         this.cpu.addClockEvent(() => {
+          // A step repeats levels the lines already have: only a real change is worth waking the circuit.
+          if (edge.sda === this.i2cLines.sda && edge.scl === this.i2cLines.scl) return;
           this.i2cLines = { sda: edge.sda, scl: edge.scl };
-          this.onChange(this.time);
+          if (this.i2cWatched) (this.onLines ?? this.onChange)(this.time);
         }, Math.max(1, Math.round(edge.at * total)));
       }
       this.cpu.addClockEvent(done, total);
@@ -176,6 +179,11 @@ export class Arduino implements Mcu {
   private readonly i2c = new I2cBus();
   /** The lines of the I²C bus as the last step left them: both high when the bus is idle. */
   private i2cLines = { sda: 1, scl: 1 };
+  private i2cWatched = true;
+
+  watchI2c(_bus: number, watched: boolean): void {
+    this.i2cWatched = watched;
+  }
   private readonly spi = new SpiBus();
   /** The lines of the SPI bus as the last transfer left them; the clock goes back to its idle level when none is on. */
   private lines = { sck: 0, mosi: 0, miso: 0, busy: false };

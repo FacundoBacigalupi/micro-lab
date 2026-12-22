@@ -77,3 +77,20 @@ describe('annotated examples', () => {
     expect(bad).toEqual([]);
   });
 });
+
+describe('wave drawing', () => {
+  it('keeps the drawing small when a bus leaves hundreds of thousands of changes', async () => {
+    const changes = Array.from({ length: 400_000 }, (_, i) => ({ time: i * 0.01, value: i % 2 }));
+    const started = Date.now();
+    const { drawWaves } = await import('../src/ui/waves');
+    const { svg } = drawWaves([{ name: 'scl', changes }], 4000, 10_000, 800);
+    expect(Date.now() - started).toBeLessThan(500);
+    expect(svg.length).toBeLessThan(20_000);
+  });
+  it('still draws plain edges as they are', async () => {
+    const { drawWaves } = await import('../src/ui/waves');
+    const { svg } = drawWaves([{ name: 'a', changes: [{ time: 0, value: 0 }, { time: 1000, value: 1 }, { time: 2000, value: 0 }] }], 3000, 10_000, 800);
+    const line = /class="wave-line" d="([^"]*)"/.exec(svg)![1];
+    expect(line.match(/ V/g)).toHaveLength(2);
+  });
+});

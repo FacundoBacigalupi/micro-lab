@@ -28,6 +28,7 @@ export class Pico implements Mcu {
   private readonly chip: RP2040;
   private readonly clock: SimClock;
   onChange: (time: number) => void = () => {};
+  onLines?: (time: number) => void;
   /** What the program wrote to the USB serial port (`Serial`) and to UART0 (`Serial1`). */
   serial = '';
   private readonly usb: USBCDC;
@@ -90,8 +91,11 @@ export class Pico implements Mcu {
         for (const edge of i2cWaveform(what)) {
           this.clock
             .createAlarm(() => {
+              const lines = this.i2cLines[index];
+              // A step repeats levels the lines already have: only a real change is worth waking the circuit.
+              if (edge.sda === lines.sda && edge.scl === lines.scl) return;
               this.i2cLines[index] = { sda: edge.sda, scl: edge.scl };
-              this.onChange(this.time);
+              if (this.i2cWatched[index]) (this.onLines ?? this.onChange)(this.time);
             })
             .schedule(Math.max(1, edge.at * total));
         }
@@ -117,6 +121,11 @@ export class Pico implements Mcu {
   private readonly buses = [new I2cBus(), new I2cBus()];
   /** The lines of each I²C bus as the last step left them. */
   private readonly i2cLines = [0, 1].map(() => ({ sda: 1, scl: 1 }));
+  private readonly i2cWatched = [true, true];
+
+  watchI2c(bus: number, watched: boolean): void {
+    this.i2cWatched[bus] = watched;
+  }
   private readonly spiBuses = [new SpiBus(), new SpiBus()];
   /** The lines of each SPI bus as the last transfer left them. */
   private readonly lines = [0, 1].map(() => ({ sck: 0, mosi: 0, miso: 0, busy: false }));

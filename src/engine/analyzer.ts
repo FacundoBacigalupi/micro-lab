@@ -16,6 +16,8 @@ export function duty(trace: readonly Change[], now: number, window: number): num
   return high / Math.min(window, Math.max(now - (trace[0]?.time ?? now), 1e-9));
 }
 
+const MOST_CHANGES = 100_000;
+
 /** Records the history of the probed signals, like a logic analyzer. */
 export class Analyzer {
   private traces = new Map<string, Change[]>();
@@ -29,7 +31,10 @@ export class Analyzer {
     if (trace.at(-1)?.value === value) return;
     trace.push({ time, value });
     // Drop what is too old, keeping the level at the start of the window.
-    while (trace.length > 1 && trace[1].time < time - this.keep) trace.shift();
+    let old = 0;
+    while (old + 1 < trace.length && trace[old + 1].time < time - this.keep) old++;
+    // Dropped in batches, and never more than a fixed number of changes: a bus leaves thousands a second.
+    if (old > 1000 || trace.length > MOST_CHANGES * 2) trace.splice(0, Math.max(old, trace.length - MOST_CHANGES));
   }
 
   trace(channel: string): readonly Change[] {

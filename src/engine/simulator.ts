@@ -179,6 +179,9 @@ export class Simulator {
         const scl = signal(bus.scl);
         const wired = screens.filter(({ inputs }) => inputs[0] === sda && inputs[1] === scl).map(({ device }) => device as Oled);
         board.arduino.attachI2c?.(index, wired);
+        // The lines only matter to the circuit if a probe, a gate or the like is wired to them besides the screens.
+        const readers = (line?: number) => (line === undefined ? 0 : [...this.pins].filter(([key, value]) => value === line && /:i\d+$/.test(key)).length);
+        board.arduino.watchI2c?.(index, readers(sda) > wired.length || readers(scl) > wired.length);
       });
       board.model.spi?.forEach(({ sck, mosi }, index) => {
         const signal = ({ pin, analog }: PinSpec): number | undefined => (analog ? board.analogOut[board.model.analog.indexOf(pin)] : board.outputs[board.model.outputs.indexOf(pin)]);
@@ -255,6 +258,24 @@ export class Simulator {
       this.time = time;
       this.edges++;
       this.propagate();
+      this.onEvent?.();
+    };
+    // A bus moves thousands of times a second: look only at its two pins, and settle the circuit only if a gate listens to them.
+    arduino.onLines = (time) => {
+      this.time = time;
+      this.edges++;
+      let listened = false;
+      for (const bus of model.i2c ?? []) {
+        for (const { pin, analog } of [bus.sda, bus.scl]) {
+          const output = analog ? board.analogOut[model.analog.indexOf(pin)] : board.outputs[model.outputs.indexOf(pin)];
+          const wired = board.inputs[model.inputs.indexOf(pin)];
+          const level = analog ? arduino.analogOutput(pin) ?? this.values[output] : arduino.drive(pin, wired ? this.values[wired] : null);
+          if (this.values[output] === level) continue;
+          this.set(output, level);
+          if (this.fanout[output]?.length) listened = true;
+        }
+      }
+      if (listened) this.propagate();
       this.onEvent?.();
     };
   }

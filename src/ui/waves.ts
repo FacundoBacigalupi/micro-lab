@@ -49,10 +49,40 @@ export function drawWaves(channels: Channel[], now: number, span: number, width:
   channels.forEach(({ name, changes }, row) => {
     const y = (value: number) => row * ROW + (value ? 7 : 27);
     let path = '';
-    for (const { time, value } of changes) {
-      if (time <= start) path = `M${x(start)} ${y(value)}`;
-      else path += path ? ` H${x(time)} V${y(value)}` : `M${x(time)} ${y(value)}`;
+    // Skip what is older than the window (keeping the level at its start), by bisection: a bus leaves millions of changes.
+    let low = 0;
+    let high = changes.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (changes[middle].time <= start) low = middle + 1;
+      else high = middle;
     }
+    let first = Math.max(0, low - 1);
+    if (changes[first] && changes[first].time <= start) {
+      path = `M${x(start)} ${y(changes[first].value)}`;
+      first++;
+    }
+    // Changes closer than a pixel are drawn as one bar, as a logic analyzer does when it is zoomed out.
+    let lastX = -Infinity;
+    let level = 0;
+    let dense = false;
+    const flush = () => {
+      if (dense) path += ` V${y(1)} V${y(0)} V${y(level)}`;
+      dense = false;
+    };
+    for (let i = first; i < changes.length; i++) {
+      const { time, value } = changes[i];
+      const px = x(time);
+      if (path && px - lastX < 0.6) {
+        dense = true;
+        level = value;
+        continue;
+      }
+      flush();
+      path += path ? ` H${px} V${y(value)}` : `M${px} ${y(value)}`;
+      lastX = px;
+    }
+    flush();
     if (path) path += ` H${x(now)}`;
     svg += `<text class="channel" x="8" y="${row * ROW + 22}">${escapeHtml(name)}</text><path class="wave-line" d="${path}"/>`;
   });

@@ -2176,6 +2176,7 @@ function frequency(): number {
 }
 
 let lastStatus = 0;
+let lastDraw = 0;
 
 function frame(now: number): void {
   // A background tab gets no frames: do not replay the gap when it returns.
@@ -2186,8 +2187,11 @@ function frame(now: number): void {
     // While dragging, the next pointer event redraws anyway.
     if (!drag) {
       // Redrawing the board is only needed when something on it flipped.
-      if (sim.edges !== drawnEdges) render();
-      else renderAnalyzer();
+      // A bus moves thousands of times a second: the board is redrawn at most about 20 times a second, the waves every frame.
+      if (sim.edges !== drawnEdges && now - lastDraw >= 50) {
+        lastDraw = now;
+        render();
+      } else renderAnalyzer();
       renderSerial();
     }
     // The clock in the status bar moves with simulated time.
@@ -2201,8 +2205,9 @@ function frame(now: number): void {
   sound.update(pitches);
   // An OLED screen changes without any pin flipping: look at how much was written to it.
   const written = sim.screenVersion();
-  if (written !== lastWritten) {
+  if (written !== lastWritten && now - lastDraw >= 50) {
     lastWritten = written;
+    lastDraw = now;
     if (!drag) render();
   }
   const sounding = [...pitches.values()].map((hertz) => Math.round(hertz)).join();
