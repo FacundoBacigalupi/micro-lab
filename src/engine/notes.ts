@@ -48,7 +48,7 @@ export const NOTES: Record<string, Text[]> = {
   'ex-counter-4': [
     { es: 'Contador de 4 bits: cuenta los pulsos del reloj, de 0 a 15, y vuelve a 0.', en: '4-bit counter: counts the clock pulses, from 0 to 15, and starts again at 0.' },
     { es: 'Cada flip-flop se invierte en cada pulso de entrada y le pasa su caída al siguiente: divide la frecuencia a la mitad.', en: 'Each flip-flop flips on every input pulse and hands its falling edge to the next: it halves the frequency.' },
-    { es: 'El display hex muestra la cuenta. Subí la frecuencia de la simulación para verlo correr.', en: 'The hex display shows the count. Raise the simulation frequency to watch it run.' },
+    { es: 'El display hex muestra la cuenta. Subí la frecuencia para verlo correr; con retardo en las compuertas, si es muy alta se salta números.', en: 'The hex display shows the count. Raise the frequency to watch it run; with gate delay, if it is too high it skips numbers.' },
   ],
   'ex-waves': [
     { es: 'El mismo contador, con sondas para ver las ondas abajo en el analizador.', en: 'The same counter, with probes to see the waves in the analyzer below.' },
@@ -89,6 +89,7 @@ export const NOTES: Record<string, Text[]> = {
     { es: 'Si la operación es «cargar», el acumulador toma el número; si es «sumar», le suma el número a lo que tenía.', en: 'If the operation is "load" the accumulator takes the number; if it is "add" the number is added to what it held.' },
     { es: 'El número grande es el acumulador: 1, 4, 7, 10, 13, 0, 3, 6... (suma de a 3 y da la vuelta en 16).', en: 'The big number is the accumulator: 1, 4, 7, 10, 13, 0, 3, 6... (adds 3 and wraps at 16).' },
     { es: 'El PC avanza cuando el reloj baja y el acumulador toma su valor cuando sube, así no se pisan.', en: 'The PC moves when the clock falls and the accumulator takes its value when it rises, so they do not collide.' },
+    { es: 'Con retardo en las compuertas, la señal tarda en recorrer el circuito: si el reloj es más rápido que eso el número sale cualquiera, como en un chip real. Bajá la frecuencia.', en: 'With gate delay the signal takes time to cross the circuit: if the clock is faster than that the number comes out wrong, as on a real chip. Lower the frequency.' },
   ],
   'ex-blink': [
     { es: 'Un Arduino Uno con su programa de fábrica: prende y apaga el pin 13 (el LED de la placa) cada medio segundo.', en: 'An Arduino Uno with its built-in program: it turns pin 13 (the on-board LED) on and off every half second.' },

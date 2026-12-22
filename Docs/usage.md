@@ -88,6 +88,10 @@ The «Inputs and outputs» list also has «High (1)» and «Low (0)» constants 
 
 Place «Probe» parts and connect them: the analyzer appears below the board with one channel per probe, ordered from top to bottom and named after it. The span can be 4, 10 or 30 seconds, and «Clear» empties it. Click the waves to put the cursors A and B (they stick to a nearby edge); the readout above the chart gives the time between them and its frequency. Pausing stops simulated time, so nothing new is drawn until «Run» or «Step».
 
+## Speed limit with gate delay
+
+With «Signal propagation» set to something other than instant, every gate answers after its delay (and a little more or less with variation), so a change takes time to cross a circuit. A circuit can only be clocked as fast as its longest path: if the next clock edge arrives before the signals have settled, the registers store half-changed values and a number like the one on the «Minimal computer» comes out wrong, as it would on a real chip. For example the computer needs a half-period of about 100 ms with 5 ms gates, so it stays right at 1 to 4 Hz and breaks at 8 Hz. Lower the clock frequency (or the delay) and it recovers.
+
 ## Notes in the examples
 
 Every example opens with notes above the circuit that say what it does and how to try it. They follow the interface language. Select one and use the name box to edit it; once you change it, it becomes plain text in your copy.
