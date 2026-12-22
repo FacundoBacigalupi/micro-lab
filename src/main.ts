@@ -675,6 +675,7 @@ function extraOf(part: Part): Extra {
   if (part.type === 'servo') return { angle: sim.angle(path) };
   if (part.type === 'buzzer') return { pitch: running ? (sim.pitches().get(path) ?? 0) : 0 };
   if (part.type === 'lcd') return { lines: sim.lines(path) };
+  if (part.type === 'oled') return { bits: sim.screen(path)?.bits };
   const trace = glow.trace(part.id);
   // Only the lights of the board itself are recorded; a switch shows at once.
   if (part.type === 'led' && !readOnly() && running && trace.length > 2) return { brightness: duty(trace, sim.time, GLOW_WINDOW) };
@@ -2112,6 +2113,12 @@ function frame(now: number): void {
   // Buzzers sound at their pitch (and go quiet when paused); the part is drawn again when one starts or stops.
   const pitches = running ? sim.pitches() : new Map<string, number>();
   sound.update(pitches);
+  // An OLED screen changes without any pin flipping: look at how much was written to it.
+  const written = sim.screenVersion();
+  if (written !== lastWritten) {
+    lastWritten = written;
+    if (!drag) render();
+  }
   const sounding = [...pitches.values()].map((hertz) => Math.round(hertz)).join();
   if (sounding !== lastSounding) {
     lastSounding = sounding;
@@ -2121,6 +2128,7 @@ function frame(now: number): void {
 }
 
 let lastSounding = '';
+let lastWritten = 0;
 
 /** Sets a text only when it changed, so that the page is not touched every frame for nothing. */
 function setText(selector: string, text: string): void {

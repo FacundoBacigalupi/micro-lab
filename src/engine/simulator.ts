@@ -1,8 +1,9 @@
-import type { Mcu, McuModel } from './mcu';
+import type { Mcu, McuModel, PinSpec } from './mcu';
 import { modelOf } from './models';
 import { Buzzer } from './buzzer';
 import { Lcd } from './lcd';
 import { Matrix } from './matrix';
+import { Oled } from './oled';
 import { Servo } from './servo';
 import { chipId, chipPorts, GATES, isGate, pinsOf } from './parts';
 import type { ChipResolver, Circuit, Part } from './types';
@@ -35,9 +36,9 @@ interface Source {
 }
 
 /** Something that only listens: it is told the levels of its pins when they may have changed. */
-type Device = Matrix | Servo | Lcd | Buzzer;
+type Device = Matrix | Servo | Lcd | Buzzer | Oled;
 
-const DEVICES = { matrix: Matrix, servo: Servo, lcd: Lcd, buzzer: Buzzer };
+const DEVICES = { matrix: Matrix, servo: Servo, lcd: Lcd, buzzer: Buzzer, oled: Oled };
 
 interface Board {
   key: string;
@@ -139,6 +140,7 @@ export class Simulator {
       const device = previous?.devices.get(path)?.device ?? new DEVICES[type]();
       this.devices.set(path, { inputs: Array.from({ length: pins }, (_, i) => this.pins.get(`${path}:i${i}`) ?? 0), device });
     }
+    this.attachBuses();
     for (const source of this.sources) {
       if (source.part.type === 'switch') this.values[source.signal] = source.part.on ? 1 : 0;
       else if (source.part.type === 'clock') this.values[source.signal] = this.clockLevel;
@@ -155,6 +157,20 @@ export class Simulator {
     this.gates.forEach((_, i) => this.enqueue(i));
     this.propagate();
     this.settling = false;
+  }
+
+  /** Puts each screen that is wired to the SDA and SCL pins of a chip on that chip's I²C bus. */
+  private attachBuses(): void {
+    const screens = [...this.devices.values()].filter((entry) => entry.device instanceof Oled);
+    for (const board of this.boards) {
+      board.model.i2c?.forEach((bus, index) => {
+        const signal = ({ pin, analog }: PinSpec): number | undefined => (analog ? board.analogOut[board.model.analog.indexOf(pin)] : board.outputs[board.model.outputs.indexOf(pin)]);
+        const sda = signal(bus.sda);
+        const scl = signal(bus.scl);
+        const wired = screens.filter(({ inputs }) => inputs[0] === sda && inputs[1] === scl).map(({ device }) => device as Oled);
+        board.arduino.attachI2c?.(index, wired);
+      });
+    }
   }
 
   private gatePaths: string[] = [];
@@ -186,7 +202,7 @@ export class Simulator {
         });
         for (const inner of ports.inputs) pending.push({ key: `${path}/${inner.id}:o0`, path });
         this.build(chip.circuit, resolve, `${path}/`, pending, new Set(stack).add(id));
-      } else if (part.type === 'matrix' || part.type === 'servo' || part.type === 'lcd' || part.type === 'buzzer') {
+      } else if (part.type === 'matrix' || part.type === 'servo' || part.type === 'lcd' || part.type === 'buzzer' || part.type === 'oled') {
         this.pendingDevices.push({ path, type: part.type, pins: pins.inputs.length });
       } else if (modelOf(part.type)) {
         this.pendingBoards.push({ path, part });
@@ -417,6 +433,19 @@ export class Simulator {
   pixels(path: string): number[] {
     const device = this.devices.get(path)?.device;
     return device instanceof Matrix ? device.pixels() : [];
+  }
+
+  /** The pixels of the OLED screen at a path: 64 rows of 16 bytes, leftmost pixel in the top bit; and how many times it was written to. */
+  screen(path: string): { bits: Uint8Array; version: number } | undefined {
+    const device = this.devices.get(path)?.device;
+    return device instanceof Oled ? { bits: device.bitmap(), version: device.version } : undefined;
+  }
+
+  /** How much has been written to all the OLED screens, to know when to draw them again. */
+  screenVersion(): number {
+    let total = 0;
+    for (const { device } of this.devices.values()) if (device instanceof Oled) total += device.version;
+    return total;
   }
 
   /** Pitch in Hz of every buzzer by path; 0 when it is silent. */

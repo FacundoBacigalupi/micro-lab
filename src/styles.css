@@ -308,3 +308,6 @@ body.resizing * { pointer-events: none; }
 #challenge-bar p { margin: 2px 0 0; color: var(--muted); }
 #challenge-bar .actions { display: flex; gap: 8px; flex: none; }
 #challenge-bar .bad { color: var(--warning); }
+
+.screen.oled-bg { fill: #05080c; }
+.oled-on { fill: #7fd8ff; }

@@ -405,6 +405,23 @@ const melody = sketch(
   ]),
 );
 
+const screenOled = sketch(
+  'oled',
+  chip('ex-oled', 'Arduino: pantalla OLED', [
+    ['u', 'arduino'],
+    // A4 (SDA) and A5 (SCL) are the pins after the twelve digital ones.
+    ['d', 'oled', ['u', 16], ['u', 17]],
+  ]),
+);
+
+const picoOled = sketch(
+  'pico-oled',
+  chip('ex-pico-oled', 'Raspberry Pi Pico: pantalla OLED', [
+    ['u', 'pico'],
+    ['d', 'oled', ['u', 4], ['u', 5]],
+  ]),
+);
+
 const mux4 = chip('ex-mux-4', 'Multiplexor 4 a 1', [
   ['I0', 'switch'],
   ['I1', 'switch'],
@@ -577,6 +594,8 @@ export const EXAMPLES: ChipDef[] = [
   arm,
   screen,
   melody,
+  screenOled,
+  picoOled,
 ];
 
 applyNotes(EXAMPLES);

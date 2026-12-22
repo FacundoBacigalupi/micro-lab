@@ -1,5 +1,6 @@
 import { GPIOPinState, RP2040, USBCDC } from 'rp2040js';
 import { bootromB1 } from './bootrom';
+import { I2cBus, type I2cDevice } from './i2c';
 import type { Mcu, McuModel } from './mcu';
 
 /** The clock the chip creates for itself: a counter of simulated nanoseconds with alarms. */
@@ -52,6 +53,24 @@ export class Pico implements Mcu {
     // The page plays the computer on the other end of the USB cable.
     this.usb = new USBCDC(this.chip.usbCtrl);
     this.usb.onSerialData = (bytes) => write(new TextDecoder().decode(bytes));
+    // Both I²C controllers hand what the program says to the devices on their bus.
+    this.chip.i2c.forEach((controller, index) => {
+      const bus = this.buses[index];
+      controller.onStart = () => controller.completeStart();
+      controller.onConnect = (address, mode) => controller.completeConnect(bus.connect(address, mode === 0));
+      controller.onWriteByte = (value) => controller.completeWrite(bus.write(value));
+      controller.onReadByte = () => controller.completeRead(0xff);
+      controller.onStop = () => {
+        bus.stop();
+        controller.completeStop();
+      };
+    });
+  }
+
+  private readonly buses = [new I2cBus(), new I2cBus()];
+
+  attachI2c(bus: number, devices: I2cDevice[]): void {
+    this.buses[bus]?.set(devices);
   }
 
   get time(): number {
@@ -135,6 +154,11 @@ export const PICO: McuModel = {
   inputs: DIGITAL,
   outputs: DIGITAL,
   analog: ANALOG,
+  // Wire is the first controller on GP4 and GP5 and Wire1 the second on GP6 and GP7.
+  i2c: [
+    { sda: { pin: 4, analog: false }, scl: { pin: 5, analog: false } },
+    { sda: { pin: 6, analog: false }, scl: { pin: 7, analog: false } },
+  ],
   rows: 16,
   // GP0 to GP15 down the left side, the rest on the right, with the analog ones last.
   place: (pin, analog) => (pin < 16 ? { right: false, row: pin } : { right: true, row: analog ? 9 + pin - 26 : pin === 25 ? 7 : pin - 16 }),

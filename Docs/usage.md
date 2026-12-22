@@ -77,6 +77,10 @@ An 8×8 matrix with a MAX7219: wire DIN, CS and CLK to any three pins and send i
 
 The «Buzzer» (under the Arduino extension) sounds at the pitch of the pulses that reach its pin, which is what `tone()` makes: the part shows the frequency while it sounds and the page plays it, so a melody can be heard. Browsers only allow sound after you have clicked or pressed a key once in the page; pausing silences it, and **View → Buzzer sound** turns it off. It reads only pulses between 20 Hz and 20 kHz, so a slow blink on its pin makes no sound. The «Arduino: melody» example plays a scale.
 
+## OLED screen and I²C
+
+The «OLED screen 128×64» (under Displays) is an SSD1306 on I²C, address 0x3C, with two pins, SDA and SCL. Wire them to the bus of a chip: A4 (SDA) and A5 (SCL) on the Arduino Uno, or GP4 and GP5 (`Wire`) or GP6 and GP7 (`Wire1`) on the Pico. The page does not draw those wires as signals: when the program talks on the bus, the bytes go to the screen that is wired there, so several screens on different buses work, and a screen wired anywhere else shows nothing. It understands what the usual libraries send (display on and off, addressing modes, page and column, inverse, flips) and the picture written into its memory; it only listens, so reading from it finds nobody. The «OLED screen» examples draw text with `Wire` alone, so no library is needed to compile them.
+
 ## Screen, servo and brightness
 
 The 16×2 screen is an HD44780 wired with four data lines, for the `LiquidCrystal` library (no custom characters or scrolling). The servo follows the pulses of the `Servo` library. Lights on the board show `analogWrite` as brightness. To compile sketches that use those libraries: `arduino-cli lib install Servo LiquidCrystal`.

@@ -27,6 +27,7 @@ const es = {
   matrix: 'Matriz LED 8×8',
   servo: 'Servo',
   buzzer: 'Zumbador',
+  oled: 'Pantalla OLED 128×64',
   lcd: 'Pantalla LCD 16×2',
   analyzer: 'Analizador de ondas',
   clear: 'Limpiar',
@@ -298,6 +299,8 @@ const es = {
   picoExamples: 'Raspberry Pi Pico',
   'ex-pico-blink': 'Raspberry Pi Pico: parpadeo',
   'ex-buzzer': 'Arduino: melodía',
+  'ex-oled': 'Arduino: pantalla OLED',
+  'ex-pico-oled': 'Raspberry Pi Pico: pantalla OLED',
 };
 
 export type Key = keyof typeof es;
@@ -329,6 +332,7 @@ const en: Record<Key, string> = {
   matrix: '8×8 LED matrix',
   servo: 'Servo',
   buzzer: 'Buzzer',
+  oled: 'OLED screen 128×64',
   lcd: '16×2 LCD screen',
   analyzer: 'Wave analyzer',
   clear: 'Clear',
@@ -600,6 +604,8 @@ const en: Record<Key, string> = {
   picoExamples: 'Raspberry Pi Pico',
   'ex-pico-blink': 'Raspberry Pi Pico: blink',
   'ex-buzzer': 'Arduino: melody',
+  'ex-oled': 'Arduino: OLED screen',
+  'ex-pico-oled': 'Raspberry Pi Pico: OLED screen',
 };
 
 export type Language = 'es' | 'en';

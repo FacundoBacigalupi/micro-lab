@@ -3,6 +3,7 @@ import {
   AVRADC,
   AVRIOPort,
   AVRTimer,
+  AVRTWI,
   AVRUSART,
   avrInstruction,
   CPU,
@@ -13,8 +14,10 @@ import {
   timer0Config,
   timer1Config,
   timer2Config,
+  twiConfig,
   usart0Config,
 } from 'avr8js';
+import { I2cBus, type I2cDevice } from './i2c';
 import type { Mcu, McuModel } from './mcu';
 import { PROGRAMS } from './programs';
 
@@ -37,6 +40,8 @@ export const UNO: McuModel = {
   inputs: ARDUINO_INPUTS,
   outputs: ARDUINO_OUTPUTS,
   analog: ARDUINO_ANALOG,
+  // Wire uses A4 (SDA) and A5 (SCL).
+  i2c: [{ sda: { pin: 4, analog: true }, scl: { pin: 5, analog: true } }],
   rows: 12,
   place: (pin, analog) => (analog ? { right: false, row: 6 + pin } : { right: pin >= 8, row: (pin - 2) % 6 }),
   pinName: (pin, analog) => `${analog ? 'A' : 'D'}${pin}`,
@@ -91,6 +96,17 @@ export class Arduino implements Mcu {
     this.adc = new AVRADC(this.cpu, adcConfig);
     // Arduino's delay() and serial functions need these to make progress.
     for (const config of [timer0Config, timer1Config, timer2Config]) new AVRTimer(this.cpu, config);
+    const twi = new AVRTWI(this.cpu, twiConfig, CYCLES_PER_MS * 1000);
+    twi.eventHandler = {
+      start: () => twi.completeStart(),
+      stop: () => {
+        this.i2c.stop();
+        twi.completeStop();
+      },
+      connectToSlave: (address, write) => twi.completeConnect(this.i2c.connect(address, write)),
+      writeByte: (value) => twi.completeWrite(this.i2c.write(value)),
+      readByte: () => twi.completeRead(0xff),
+    };
     this.usart = new AVRUSART(this.cpu, usart0Config, CYCLES_PER_MS * 1000);
     this.usart.onByteTransmit = (byte) => {
       this.serial = (this.serial + String.fromCharCode(byte)).slice(-4000);
@@ -117,6 +133,12 @@ export class Arduino implements Mcu {
       avrInstruction(this.cpu);
       this.cpu.tick();
     }
+  }
+
+  private readonly i2c = new I2cBus();
+
+  attachI2c(_bus: number, devices: I2cDevice[]): void {
+    this.i2c.set(devices);
   }
 
   /** Puts a level from 0 to 1023 (0 to 5 V) on an analog pin. */

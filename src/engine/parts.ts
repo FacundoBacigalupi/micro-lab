@@ -76,6 +76,8 @@ export function pinsOf(part: Part, resolve: ChipResolver): Pins {
       return { inputs: [], outputs: [] };
     case 'lcd':
       return { inputs: ['RS', 'E', 'D4', 'D5', 'D6', 'D7'], outputs: [] };
+    case 'oled':
+      return { inputs: ['SDA', 'SCL'], outputs: [] };
     case 'matrix':
       return { inputs: ['DIN', 'CS', 'CLK'], outputs: [] };
     case 'seg7':

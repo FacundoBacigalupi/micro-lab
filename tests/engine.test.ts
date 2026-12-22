@@ -9,6 +9,7 @@ import { CHALLENGES, TUTORIAL, check } from '../src/engine/challenges';
 import { EXAMPLES } from '../src/engine/examples';
 import { NOTES, noteText } from '../src/engine/notes';
 import { pinsOf } from '../src/engine/parts';
+import { Oled } from '../src/engine/oled';
 import { parseHex } from '../src/engine/programs';
 import { Simulator } from '../src/engine/simulator';
 import { route } from '../src/ui/router';
@@ -1029,5 +1030,71 @@ describe('buzzer', () => {
     const wanted = [262, 294, 330, 349, 392, 349, 330, 294, 262];
     expect(heard.slice(0, 9).map(Math.round)).toHaveLength(9);
     heard.slice(0, 9).forEach((hertz, i) => expect(Math.abs(hertz / wanted[i] - 1)).toBeLessThan(0.02));
+  }, 60000);
+});
+
+describe('OLED screen', () => {
+  const send = (oled: Oled, bytes: number[]) => {
+    oled.start();
+    expect(bytes.every((b) => oled.write(b))).toBe(true);
+    oled.stop();
+  };
+  const pixel = (oled: Oled, x: number, y: number) => (oled.bitmap()[y * 16 + (x >> 3)] >> (7 - (x & 7))) & 1;
+
+  it('shows nothing until it is turned on', () => {
+    const oled = new Oled();
+    send(oled, [0x40, 0xff]);
+    expect(oled.bitmap().every((b) => b === 0)).toBe(true);
+    send(oled, [0x00, 0xaf]);
+    expect(oled.bitmap().some((b) => b !== 0)).toBe(true);
+  });
+  it('writes a column of 8 dots at the page and column it was sent to, upright with both flips', () => {
+    const oled = new Oled();
+    // on, flips like the libraries, page 2, column 5; then one data byte with its two lowest dots lit
+    send(oled, [0x00, 0xaf, 0xa1, 0xc8, 0xb2, 0x05, 0x10]);
+    send(oled, [0x40, 0b11]);
+    expect(pixel(oled, 5, 16)).toBe(1);
+    expect(pixel(oled, 5, 17)).toBe(1);
+    expect(pixel(oled, 5, 18)).toBe(0);
+    expect(pixel(oled, 6, 16)).toBe(0);
+  });
+  it('turns the picture around without the flips, as a real module does', () => {
+    const oled = new Oled();
+    send(oled, [0x00, 0xaf]);
+    send(oled, [0x40, 0b1]);
+    expect(pixel(oled, 127, 63)).toBe(1);
+  });
+  it('takes a control byte before each byte when the continuation bit is set', () => {
+    const oled = new Oled();
+    send(oled, [0x80, 0xaf, 0x80, 0xa1, 0x80, 0xc8, 0xc0, 0b1, 0xc0, 0b1]);
+    expect(pixel(oled, 0, 0)).toBe(1);
+    expect(pixel(oled, 1, 0)).toBe(1);
+  });
+  it('follows the horizontal addressing mode and the inverse command', () => {
+    const oled = new Oled();
+    // horizontal mode, columns 0 to 1, pages 0 to 1: the third byte starts the second page
+    send(oled, [0x00, 0xaf, 0xa1, 0xc8, 0x20, 0x00, 0x21, 0x00, 0x01, 0x22, 0x00, 0x01]);
+    send(oled, [0x40, 1, 1, 1]);
+    expect(pixel(oled, 0, 8)).toBe(1);
+    expect(pixel(oled, 0, 0)).toBe(1);
+    send(oled, [0x00, 0xa7]);
+    expect(pixel(oled, 0, 0)).toBe(0);
+    expect(pixel(oled, 50, 50)).toBe(1);
+  });
+  it('is reached by the program of the Pico through its I²C bus', () => {
+    const example = EXAMPLES.find((e) => e.id === 'ex-pico-oled')!;
+    const sim = new Simulator(example.circuit, () => undefined);
+    sim.advance(700);
+    const lit = [...sim.screen('d')!.bits].reduce((sum, byte) => sum + byte.toString(2).replace(/0/g, '').length, 0);
+    // "MICRO LAB" and the rest of the text: a few hundred dots, in the top rows.
+    expect(lit).toBeGreaterThan(200);
+    expect([...sim.screen('d')!.bits.slice(0, 16 * 8)].some((byte) => byte !== 0)).toBe(true);
+  }, 60000);
+  it('is reached by the program of the Arduino through TWI', () => {
+    const example = EXAMPLES.find((e) => e.id === 'ex-oled')!;
+    const sim = new Simulator(example.circuit, () => undefined);
+    sim.advance(1500);
+    const lit = [...sim.screen('d')!.bits].reduce((sum, byte) => sum + byte.toString(2).replace(/0/g, '').length, 0);
+    expect(lit).toBeGreaterThan(200);
   }, 60000);
 });

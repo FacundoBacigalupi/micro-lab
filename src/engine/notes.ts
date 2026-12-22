@@ -143,6 +143,16 @@ export const NOTES: Record<string, Text[]> = {
     { es: 'Se oye en la página mientras corre (clic en cualquier lado la primera vez); en Ver podés apagar el sonido.', en: 'You hear it in the page while it runs (click anywhere the first time); in View you can turn the sound off.' },
     { es: 'La sonda de abajo muestra los pulsos: cuanto más agudo el tono, más juntos están.', en: 'The probe below shows the pulses: the higher the pitch, the closer together they are.' },
   ],
+  'ex-oled': [
+    { es: 'Una pantalla OLED de 128×64 puntos, controlada con el chip SSD1306, en el bus I²C del Arduino: SDA en A4 y SCL en A5.', en: 'A 128×64 dot OLED screen, driven by the SSD1306 chip, on the I²C bus of the Arduino: SDA on A4 and SCL on A5.' },
+    { es: 'El programa le habla con la librería Wire: le manda comandos (encender, modo de direcciones) y luego los bytes de cada columna de 8 puntos.', en: 'The sketch talks to it with the Wire library: it sends commands (turn on, addressing mode) and then the bytes of each 8-dot column.' },
+    { es: 'I²C usa solo dos cables para muchos dispositivos: cada uno responde a una dirección (esta pantalla, la 0x3C).', en: 'I²C uses just two wires for many devices: each answers to an address (this screen, 0x3C).' },
+    { es: 'Dibuja letras con una fuente chica que está en el propio programa, y el reloj de abajo se actualiza cada cuarto de segundo.', en: 'It draws letters with a small font kept in the sketch itself, and the clock below updates every quarter second.' },
+  ],
+  'ex-pico-oled': [
+    { es: 'La misma pantalla OLED en una Raspberry Pi Pico: SDA en GP4 y SCL en GP5, que es lo que usa Wire por defecto en la Pico.', en: 'The same OLED screen on a Raspberry Pi Pico: SDA on GP4 and SCL on GP5, which is what Wire uses by default on the Pico.' },
+    { es: 'El programa es el mismo que el del Arduino: cambia el chip, no el código que habla con la pantalla.', en: 'The sketch is the same as the Arduino one: the chip changes, not the code that talks to the screen.' },
+  ],
   'ex-lcd': [
     { es: 'Una pantalla de 16×2 caracteres manejada con la librería LiquidCrystal: usa los pines 8 a 13 (RS, E y D4 a D7).', en: 'A 16×2 character screen driven with the LiquidCrystal library: it uses pins 8 to 13 (RS, E and D4 to D7).' },
     { es: 'Escribe un mensaje arriba y los segundos desde que arrancó la placa abajo.', en: 'It writes a message on top and the seconds since the board started below.' },

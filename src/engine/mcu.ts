@@ -3,6 +3,14 @@
  * palette only know this description, so a new chip is a new model and an emulator that follows `Mcu`.
  */
 
+import type { I2cDevice } from './i2c';
+
+/** A pin of a model, as the pin list of the model names it. */
+export interface PinSpec {
+  pin: number;
+  analog: boolean;
+}
+
 /** What a running emulator offers to the simulator. */
 export interface Mcu {
   /** Simulated time, in milliseconds. */
@@ -19,6 +27,8 @@ export interface Mcu {
   drive(pin: number, external: number | null): number;
   /** The level the program drives on an analog pin once it is an output; `null` while it is an input. */
   analogOutput(pin: number): number | null;
+  /** Puts these devices on I²C bus number `bus` of the chip (see `McuModel.i2c`), in place of the ones before. */
+  attachI2c?(bus: number, devices: I2cDevice[]): void;
 }
 
 export interface McuModel {
@@ -38,6 +48,8 @@ export interface McuModel {
   place(pin: number, analog: boolean): { right: boolean; row: number };
   /** Name of a pin on the part. */
   pinName(pin: number, analog: boolean): string;
+  /** The I²C buses of the chip and the pins each one uses, if the emulator has them. */
+  i2c?: { sda: PinSpec; scl: PinSpec }[];
   /** Board identifier that `arduino-cli` compiles for. */
   fqbn: string;
   /** What the compiler gives back: an Intel `.hex` (AVR) or a flash image `.bin` (RP2040). */
