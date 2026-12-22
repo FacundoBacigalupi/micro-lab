@@ -1,5 +1,6 @@
 import { slotCount, slotOf } from '../engine/mcu';
 import { modelOf } from '../engine/models';
+import { oledRows } from '../engine/oled';
 import { chipId, isGate, pinsOf } from '../engine/parts';
 import type { BuiltinType, GateType, Part } from '../engine/types';
 import { CALLOUT_WIDTH, noteHeight, noteText, NOTE_WIDTH, wrapText } from '../engine/notes';
@@ -48,7 +49,7 @@ export function size(part: Part): { w: number; h: number } {
   if (part.type === 'matrix') return { w: 200, h: 160 };
   if (part.type === 'servo') return { w: 100, h: 100 };
   if (part.type === 'buzzer') return { w: 100, h: 80 };
-  if (part.type === 'oled' || part.type === 'oledspi') return { w: 300, h: part.rows === 32 ? 106 : 170 };
+  if (part.type === 'oled' || part.type === 'oledspi') return { w: 300, h: part.rows === 32 ? 106 : part.rows === 48 ? 138 : 170 };
   if (part.type === 'eeprom') return { w: 200, h: 120 };
   if (part.type === 'thermo') return { w: 180, h: 120 };
   if (part.type === 'rtc') return { w: 180, h: 90 };
@@ -215,20 +216,21 @@ export function drawPart(part: Part, level: (side: 'i' | 'o', index: number) => 
     svg += `<circle class="unlit" cx="56" cy="56" r="14"/><path class="horn" d="M56 56 V18" transform="rotate(${angle - 90} 56 56)"/>`;
     svg += `<text class="pin-name" x="9" y="44">SIG</text><text class="value" x="56" y="90">${angle}°</text>`;
   } else if (part.type === 'oled' || part.type === 'oledspi') {
-    svg += `<rect class="body" width="${w}" height="${h}" rx="6"/><rect class="screen oled-bg" x="34" y="30" width="260" height="${part.rows === 32 ? 68 : 132}" rx="3"/>`;
+    svg += `<rect class="body" width="${w}" height="${h}" rx="6"/><rect class="screen oled-bg" x="34" y="30" width="${part.rows === 48 ? 132 : 260}" height="${oledRows(part.rows) * 2 + 4}" rx="3"/>`;
     pins.inputs.forEach((name, i) => (svg += `<text class="pin-name" x="9" y="${44 + i * GRID}">${name}</text>`));
     // Each run of lit pixels in a row is one rectangle of a single path.
     let lit = '';
     const bits = extra.bits;
-    for (let row = 0; bits && row < (part.rows === 32 ? 32 : 64); row++) {
+    const columns = part.rows === 48 ? 64 : 128;
+    for (let row = 0; bits && row < oledRows(part.rows); row++) {
       let x = 0;
-      while (x < 128) {
+      while (x < columns) {
         if (!((bits[row * 16 + (x >> 3)] >> (7 - (x & 7))) & 1)) {
           x++;
           continue;
         }
         const from = x;
-        while (x < 128 && (bits[row * 16 + (x >> 3)] >> (7 - (x & 7))) & 1) x++;
+        while (x < columns && (bits[row * 16 + (x >> 3)] >> (7 - (x & 7))) & 1) x++;
         lit += `M${36 + from * 2} ${32 + row * 2}h${(x - from) * 2}v2h${-(x - from) * 2}z`;
       }
     }

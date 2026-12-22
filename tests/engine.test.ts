@@ -1343,6 +1343,19 @@ describe('OLED screen', () => {
     expect(pixel(oled, 5, 18)).toBe(0);
     expect(pixel(oled, 6, 16)).toBe(0);
   });
+  it('a 64 by 48 module shows the middle 64 columns of the memory', () => {
+    const oled = new Oled(48);
+    expect(oled.rows).toBe(48);
+    expect(oled.bitmap().length).toBe(48 * 16);
+    // Column 32 of the memory is the first one shown; page 5 is the last page.
+    send(oled, [0x00, 0xaf, 0xa1, 0xc8, 0xb5, 0x00, 0x12]);
+    send(oled, [0x40, 0b1]);
+    expect(pixel(oled, 0, 40)).toBe(1);
+    // A page the module does not have is ignored.
+    send(oled, [0x00, 0xb6, 0x00, 0x12]);
+    send(oled, [0x40, 0xff]);
+    expect(oled.bitmap().filter((b) => b).length).toBe(1);
+  });
   it('an SH1106 shows the memory from its third column and has no addressing modes', () => {
     const oled = new Oled(64, 'sh1106');
     // Page 0, column 2 (what libraries for the SH1106 write first), one data byte; and a mode command that it does not know.

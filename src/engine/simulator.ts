@@ -6,7 +6,7 @@ import { Matrix } from './matrix';
 import { Eeprom25 } from './eeprom';
 import { RealTimeClock } from './rtc';
 import { Thermometer } from './thermo';
-import { Oled, OledSpi } from './oled';
+import { Oled, OledSpi, oledRows } from './oled';
 import { Servo } from './servo';
 import { chipId, chipPorts, GATES, isGate, pinsOf } from './parts';
 import type { ChipResolver, Circuit, Part } from './types';
@@ -193,7 +193,7 @@ export class Simulator {
       const before = previous?.devices.get(path)?.device;
       // A screen that changed size starts again, as it would on another module.
       const screen = before instanceof OledSpi ? before.screen : before instanceof Oled ? before : undefined;
-      const sameSize = !screen || (screen.rows === (rows === 32 ? 32 : 64) && screen.controller === (controller ?? 'ssd1306'));
+      const sameSize = !screen || (screen.rows === oledRows(rows) && screen.controller === (controller ?? 'ssd1306'));
       const device = (sameSize ? before : undefined) ?? (type === 'oled' ? new Oled(rows, controller) : type === 'oledspi' ? new OledSpi(rows, controller) : new DEVICES[type]());
       if (device instanceof RealTimeClock) device.timeOf = () => this.time;
       if (device instanceof Oled) device.timeOf = () => this.time;

@@ -1,5 +1,6 @@
 import { Analyzer, duty } from './engine/analyzer';
 import { modelOf } from './engine/models';
+import { oledRows } from './engine/oled';
 import { EXAMPLES } from './engine/examples';
 import { annotate } from './ui/annotate';
 import { obstacles } from './ui/layout';
@@ -927,7 +928,7 @@ function renderInspector(): void {
   const screen = only && (only.type === 'oled' || only.type === 'oledspi') && !readOnly() ? only : undefined;
   inspector.hidden = !nameable && !gates.length && !screen;
   $('#rows-label').hidden = !screen;
-  if (screen) $<HTMLSelectElement>('#rows').value = screen.controller === 'sh1106' ? 'sh1106' : String(screen.rows === 32 ? 32 : 64);
+  if (screen) $<HTMLSelectElement>('#rows').value = screen.controller === 'sh1106' ? 'sh1106' : String(oledRows(screen.rows));
   $('#delay-label').hidden = !gates.length;
   $('#name-label').hidden = !nameable;
   $('#freq-label').hidden = !(only?.type === 'clock' && !readOnly());
@@ -1915,7 +1916,7 @@ $<HTMLSelectElement>('#rows').addEventListener('change', (event) => {
   if ((part?.type !== 'oled' && part?.type !== 'oledspi') || readOnly()) return;
   remember();
   const size = (event.target as HTMLSelectElement).value;
-  part.rows = size === '32' ? 32 : undefined;
+  part.rows = size === '32' ? 32 : size === '48' ? 48 : undefined;
   part.controller = size === 'sh1106' ? 'sh1106' : undefined;
   changed();
 });

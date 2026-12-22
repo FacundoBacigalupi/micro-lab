@@ -84,7 +84,7 @@ The «OLED screen 128×64» (under Peripherals) is an SSD1306 on I²C, address 0
 
 The scroll commands that run by themselves also work (right or left over some pages, or up and sideways at once with a vertical area, at the interval the command asks for, counted in the chip's frames of about 104 per second), and so does the display offset (command 0xD3), which moves the picture down and wraps it around. The scroll runs in simulated time and stops with the command that deactivates it.
 
-Select an OLED screen and choose «Screen» in the bar: 128×64 (the default), 128×32, the other common size, or 128×64 SH1106, the cousin chip: it keeps 132 columns of memory and shows 128 from the third one, so a sketch for the SSD1306 looks shifted by two dots (as on a real module), it only has the page addressing mode and it has no scrolling commands. The smaller one keeps half the memory (four pages): what a program writes to the pages it does not have is ignored, and the offset and start line wrap at 32 rows. Changing the size starts the screen again, blank.
+Select an OLED screen and choose «Screen» in the bar: 128×64 (the default), 128×32, 64×48 (the 0.66" module: 6 pages, and it shows the middle 64 of the 128 columns of memory, so libraries for it write from column 32), or 128×64 SH1106, the cousin chip: it keeps 132 columns of memory and shows 128 from the third one, so a sketch for the SSD1306 looks shifted by two dots (as on a real module), it only has the page addressing mode and it has no scrolling commands. The smaller one keeps half the memory (four pages): what a program writes to the pages it does not have is ignored, and the offset and start line wrap at 32 rows. Changing the size starts the screen again, blank.
 
 ## SPI EEPROM
 

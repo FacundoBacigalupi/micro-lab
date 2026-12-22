@@ -26,7 +26,8 @@
 - [x] OLED: the scroll commands that run by themselves (horizontal, and vertical with horizontal, with the vertical area) and the display offset; tested with commands sent by hand, not seen in a browser
 - [x] OLED: a 128×32 screen (a setting of the part, in the inspector); no sketch example for it
 - [x] OLED: the SH1106 (a setting in the same list): 132 columns of memory shown from the third, page mode only, no scrolling; tested with commands sent by hand
-- [ ] OLED: 64×48 (the 0.66" module), and a sketch example for the 128×32 and the SH1106
+- [x] OLED: 64×48 (the 0.66" module), shown in the middle 64 columns of memory; looked at in a browser, tested with commands sent by hand
+- [ ] OLED: a sketch example for the 128×32, the 64×48 and the SH1106
 
 ## Gates
 

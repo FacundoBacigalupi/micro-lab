@@ -27,7 +27,7 @@ export interface Part {
   codeRef?: string;
   /** The frequency of a clock, in Hz; without it the clock follows the general one. */
   freq?: number;
-  /** Rows of an OLED screen: 64 (the default) or 32. */
+  /** Rows of an OLED screen: 64 (the default), 32 or 48 (the 64 by 48 module). */
   rows?: number;
   /** The controller of an OLED screen: the SSD1306 by default, or the SH1106 (132 columns of memory, page mode only). */
   controller?: 'sh1106';
