@@ -19,7 +19,10 @@ export interface Challenge {
   answer: (bits: number[]) => number[];
   /** Gates the circuit may use: without it any gate is fine. */
   only?: string[];
-  group: 'nand' | 'table';
+  group: 'nand' | 'table' | 'tutorial';
+  /** Advice shown while working on it, and what to do once it is done. */
+  hint?: Text;
+  after?: Text;
 }
 
 const bit = (value: boolean | number): number => (value ? 1 : 0);
@@ -97,6 +100,52 @@ export const CHALLENGES: Challenge[] = [
     title: { es: 'Decodificador 2 a 4', en: '2-to-4 decoder' },
     goal: { es: 'Se enciende solo la salida cuyo número es el que forman las entradas (A1 es el bit alto).', en: 'Only the output whose number the inputs form turns on (A1 is the high bit).' },
     answer: ([a1, a0]) => [0, 1, 2, 3].map((n) => bit(n === a1 * 2 + a0)),
+  },
+];
+
+const num = (bits: number[]): number => bits.reduce((sum, b) => sum * 2 + b, 0);
+const toBits = (value: number, width: number): number[] => Array.from({ length: width }, (_, i) => (value >> (width - 1 - i)) & 1);
+
+/** Steps that continue each other: each one is built from the previous. */
+export const TUTORIAL: Challenge[] = [
+  {
+    id: 'tut-wire', group: 'tutorial', inputs: ['A'], outputs: ['Q'],
+    title: { es: 'Paso 1: un cable con interruptor', en: 'Step 1: a switch and a light' },
+    goal: { es: 'Poné un interruptor y un LED y unilos con un cable.', en: 'Place a switch and an LED and join them with a wire.' },
+    hint: { es: 'Arrastrá las piezas desde la paleta y tirá un cable del círculo de salida al de entrada.', en: 'Drag the parts from the palette and pull a wire from the output circle to the input circle.' },
+    answer: ([a]) => [a],
+  },
+  {
+    id: 'tut-half', group: 'tutorial', inputs: ['A', 'B'], outputs: ['SUM', 'CARRY'],
+    title: { es: 'Paso 2: sumar dos bits', en: 'Step 2: add two bits' },
+    goal: { es: 'Sumá A y B: SUM arriba, CARRY abajo.', en: 'Add A and B: SUM on top, CARRY below.' },
+    hint: { es: 'Una XOR da la suma y una AND da el acarreo. Después guardalo como chip («Guardar como chip») para usarlo en el próximo paso.', en: 'An XOR gives the sum and an AND gives the carry. Then save it as a chip (“Save as chip”) to use in the next step.' },
+    answer: ([a, b]) => [a ^ b, a & b],
+  },
+  {
+    id: 'tut-full', group: 'tutorial', inputs: ['A', 'B', 'CIN'], outputs: ['SUM', 'COUT'],
+    title: { es: 'Paso 3: sumar con acarreo', en: 'Step 3: add with a carry' },
+    goal: { es: 'Sumá tres bits: A, B y el acarreo que viene de la columna anterior.', en: 'Add three bits: A, B and the carry from the previous column.' },
+    hint: { es: 'Dos de tus semisumadores y una OR alcanzan. Guardalo también como chip.', en: 'Two of your half adders and an OR are enough. Save this one as a chip too.' },
+    answer: ([a, b, c]) => [a ^ b ^ c, (a & b) | (c & (a ^ b))],
+  },
+  {
+    id: 'tut-add2', group: 'tutorial', inputs: ['A1', 'A0', 'B1', 'B0'], outputs: ['S2', 'S1', 'S0'],
+    title: { es: 'Paso 4: sumar números de dos bits', en: 'Step 4: add two-bit numbers' },
+    goal: { es: 'Sumá A (A1 A0) y B (B1 B0): el resultado va de S2, el más alto, a S0.', en: 'Add A (A1 A0) and B (B1 B0): the result goes from S2, the highest, to S0.' },
+    hint: { es: 'Un semisumador para la columna de abajo y un sumador completo para la de arriba, con el acarreo pasando de una a la otra.', en: 'A half adder for the lower column and a full adder for the upper one, with the carry passing from one to the other.' },
+    answer: (bits) => toBits(num(bits.slice(0, 2)) + num(bits.slice(2)), 3),
+  },
+  {
+    id: 'tut-add4', group: 'tutorial', inputs: ['A3', 'A2', 'A1', 'A0', 'B3', 'B2', 'B1', 'B0'], outputs: ['S4', 'S3', 'S2', 'S1', 'S0'],
+    title: { es: 'Paso 5: una calculadora de 4 bits', en: 'Step 5: a 4-bit calculator' },
+    goal: { es: 'Sumá dos números de 4 bits: S4 es el más alto.', en: 'Add two 4-bit numbers: S4 is the highest.' },
+    hint: { es: 'Es lo mismo otra vez: un semisumador y tres sumadores completos en cadena.', en: 'The same idea again: a half adder and three full adders in a chain.' },
+    after: {
+      es: '¡Armaste una calculadora desde cero! Ahora conectale una pieza «Hex» a las salidas, o abrí el ejemplo «Sumador de 4 bits» para compararlo con el tuyo.',
+      en: 'You built a calculator from scratch! Now connect a “Hex” part to the outputs, or open the “4-bit adder” example to compare it with yours.',
+    },
+    answer: (bits) => toBits(num(bits.slice(0, 4)) + num(bits.slice(4)), 5),
   },
 ];
 

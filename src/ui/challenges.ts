@@ -1,4 +1,4 @@
-import { CHALLENGES, check, type Challenge } from '../engine/challenges';
+import { CHALLENGES, TUTORIAL, check, type Challenge } from '../engine/challenges';
 import type { Circuit } from '../engine/types';
 import { language, t } from './i18n';
 import { notify } from './notify';
@@ -38,7 +38,9 @@ function begin(challenge: Challenge, circuit: () => Circuit): void {
   const pins = document.createElement('p');
   pins.textContent = `${t('challengeInputs', { names: challenge.inputs.join(', ') })} · ${t('challengeOutputs', { names: challenge.outputs.join(', ') })}`;
   const result = document.createElement('p');
-  info.append(title, goal, pins, result);
+  const hint = document.createElement('p');
+  hint.textContent = challenge.hint ? say(challenge.hint) : '';
+  info.append(title, goal, hint, pins, result);
   const verify = document.createElement('button');
   verify.textContent = t('challengeCheck');
   const leave = document.createElement('button');
@@ -57,6 +59,9 @@ function begin(challenge: Challenge, circuit: () => Circuit): void {
       result.textContent = '';
       notify(t('challengeDone', { name: say(challenge.title) }));
       leaveChallenge();
+      const next = TUTORIAL[TUTORIAL.indexOf(challenge) + 1];
+      if (challenge.after) notify(say(challenge.after));
+      if (next) begin(next, circuit);
       return;
     }
     const bits = (list: number[]) => list.join('');
@@ -95,12 +100,12 @@ export function openChallenges(circuit: () => Circuit): void {
   box.addEventListener('pointerdown', (event) => event.target === box && close());
   window.addEventListener('keydown', onKey, true);
   const done = solved();
-  for (const group of ['nand', 'table'] as const) {
+  for (const group of ['tutorial', 'nand', 'table'] as const) {
     const heading = document.createElement('p');
     heading.className = 'ch-group';
-    heading.textContent = t(group === 'nand' ? 'challengeNand' : 'challengeTable');
+    heading.textContent = t(group === 'tutorial' ? 'challengeTutorial' : group === 'nand' ? 'challengeNand' : 'challengeTable');
     list.append(heading);
-    for (const challenge of CHALLENGES.filter((c) => c.group === group)) {
+    for (const challenge of group === 'tutorial' ? TUTORIAL : CHALLENGES.filter((c) => c.group === group)) {
       const card = document.createElement('div');
       card.className = 'ext-card' + (done.has(challenge.id) ? ' solved' : '');
       const info = document.createElement('div');

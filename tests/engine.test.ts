@@ -4,7 +4,7 @@ import { compile, findCli } from '../server/compile';
 import { UNO } from '../src/engine/arduino';
 import { PICO_TEST_BLINK } from '../src/engine/pico';
 import { Analyzer, duty } from '../src/engine/analyzer';
-import { CHALLENGES, check } from '../src/engine/challenges';
+import { CHALLENGES, TUTORIAL, check } from '../src/engine/challenges';
 import { EXAMPLES } from '../src/engine/examples';
 import { pinsOf } from '../src/engine/parts';
 import { parseHex } from '../src/engine/programs';
@@ -766,8 +766,27 @@ describe('challenges', () => {
   });
 
   it('every challenge can be solved by its own answer table', () => {
-    for (const challenge of CHALLENGES) {
+    for (const challenge of [...CHALLENGES, ...TUTORIAL]) {
       expect(challenge.answer(challenge.inputs.map(() => 0))).toHaveLength(challenge.outputs.length);
     }
+  });
+});
+
+describe('tutorial', () => {
+  it('asks for the sums of 4-bit numbers', () => {
+    const step = TUTORIAL.find((c) => c.id === 'tut-add4')!;
+    expect(step.answer([1, 0, 1, 1, 0, 1, 1, 1])).toEqual([1, 0, 0, 1, 0]);
+  });
+  it('a half adder and a full adder from the examples solve the two-bit step', () => {
+    const resolve = (id: string) => EXAMPLES.find((e) => e.id === id);
+    const p = (id: string, type: string, y: number) => ({ id, type, x: 0, y }) as Circuit['parts'][number];
+    const w = (id: string, a: string, ap: number, b: string, bp: number) => ({ id, from: { part: a, pin: ap }, to: { part: b, pin: bp } });
+    const circuit: Circuit = {
+      parts: [p('a1', 'switch', 0), p('a0', 'switch', 1), p('b1', 'switch', 2), p('b0', 'switch', 3), p('h', 'chip:ex-half-adder', 0), p('f', 'chip:ex-full-adder', 0),
+        p('s2', 'led', 0), p('s1', 'led', 1), p('s0', 'led', 2)],
+      wires: [w('1', 'a0', 0, 'h', 0), w('2', 'b0', 0, 'h', 1), w('3', 'a1', 0, 'f', 0), w('4', 'b1', 0, 'f', 1), w('5', 'h', 1, 'f', 2),
+        w('6', 'f', 1, 's2', 0), w('7', 'f', 0, 's1', 0), w('8', 'h', 0, 's0', 0)],
+    };
+    expect(check(TUTORIAL.find((c) => c.id === 'tut-add2')!, circuit, resolve)).toEqual({ ok: true });
   });
 });

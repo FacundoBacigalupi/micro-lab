@@ -16,7 +16,7 @@ An extension is a pack of parts and examples: «Common logic gates», «Arduino 
 
 ## Challenges
 
-**View → Challenges** lists exercises. Some ask you to build a piece (NOT, AND, OR, NOR, XOR, a half adder, a full adder) using only NAND gates; others ask for a circuit that matches a truth table (a multiplexer, majority, parity, a comparator, a decoder). Pick one with *Start* and a bar at the bottom shows the goal and the order of the pins: switches are the inputs and LEDs the outputs, both read from top to bottom. Build it in the current tab (chips from your library count, and their gates are checked too) and press *Check my circuit*. It tries every combination of inputs and, if one is wrong, tells you which. The ones you solve are remembered in this browser.
+**View → Challenges** lists exercises. Some ask you to build a piece (NOT, AND, OR, NOR, XOR, a half adder, a full adder) using only NAND gates; others ask for a circuit that matches a truth table (a multiplexer, majority, parity, a comparator, a decoder). The first group is a tutorial in five steps, each one built from the last (a wire, a half adder, a full adder, a 2-bit adder and a 4-bit calculator); finishing a step starts the next. Pick any one with *Start* and a bar at the bottom shows the goal and the order of the pins: switches are the inputs and LEDs the outputs, both read from top to bottom. Build it in the current tab (chips from your library count, and their gates are checked too) and press *Check my circuit*. It tries every combination of inputs and, if one is wrong, tells you which. The ones you solve are remembered in this browser.
 
 ## Tabs
 
