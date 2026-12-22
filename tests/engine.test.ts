@@ -1186,6 +1186,42 @@ describe('OLED screen', () => {
   }, 60000);
 });
 
+describe('I²C temperature sensor registers', () => {
+  it('keeps the configuration and the limits, which are read back, and the pointer stays between reads', () => {
+    const sensor = new Thermometer();
+    const bus = new I2cBus();
+    bus.set([sensor]);
+    const read = (register: number | null, count: number) => {
+      if (register !== null) {
+        bus.connect(0x48, true);
+        bus.write(register);
+        bus.stop();
+      }
+      bus.connect(0x48, false);
+      const bytes = Array.from({ length: count }, () => bus.read());
+      bus.stop();
+      return bytes;
+    };
+    // The limits start at 75 and 80 degrees, and the configuration at 0.
+    expect(read(2, 2)).toEqual([75, 0]);
+    expect(read(3, 2)).toEqual([80, 0]);
+    expect(read(1, 1)).toEqual([0]);
+    // Write Tos = 30.5 degrees and the configuration, in one transaction each.
+    bus.connect(0x48, true);
+    for (const byte of [3, 30, 0x80]) bus.write(byte);
+    bus.stop();
+    bus.connect(0x48, true);
+    for (const byte of [1, 0x02]) bus.write(byte);
+    bus.stop();
+    expect(read(3, 2)).toEqual([30, 0x80]);
+    expect(read(1, 1)).toEqual([2]);
+    // The temperature is read-only: writing to it changes nothing, and the pointer stays where it was left.
+    sensor.level = 1023;
+    expect(read(0, 2)).toEqual([50, 0]);
+    expect(read(null, 2)).toEqual([50, 0]);
+  });
+});
+
 describe('I²C real-time clock', () => {
   it('is set by a write, counts by itself and is read back in BCD', () => {
     const clock = new RealTimeClock();

@@ -15,6 +15,7 @@
 - [x] SPI lines drawn for the analyzer (SCK, MOSI and the answer on SO), at the speed of the bus
 - [x] The same for I²C: SDA and SCL as signals, with start, stop and acknowledge (on the Uno and the Pico, 100 kHz)
 - [x] I²C reading from a device, with a temperature sensor (LM75) and an example, on the Uno and on the Pico
+- [x] LM75: the configuration and the two limits are registers that can be written and read back
 - [x] DS1307 real-time clock on I²C (set by a write, read back in BCD) with an example on the Uno
 - [x] DS1307 date: the day of the week, date, month and year change at midnight, with leap years
 - [ ] More I²C and SPI devices (an SPI screen), the clock on the Pico, and I²C on the ATtiny85 (it has USI, not TWI)
