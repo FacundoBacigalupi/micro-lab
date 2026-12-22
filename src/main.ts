@@ -15,6 +15,7 @@ import { drawWaves, snapToEdge, timeAt } from './ui/waves';
 import { icon, type IconName } from './ui/icons';
 import { closeMenu, showMenu, type MenuItem } from './ui/menu';
 import { ask, notify, promptText } from './ui/notify';
+import { noteText } from './engine/notes';
 import { openChallenges } from './ui/challenges';
 import { active as activeExtensions, exampleOffered, extName, groupTitle, openExtensions, partOffered } from './ui/extensions';
 import { openQuick, type Entry } from './ui/quick';
@@ -822,10 +823,10 @@ function renderInspector(): void {
   knob.value = String(only.value ?? 512);
   const input = $<HTMLInputElement>('#label');
   // A note is a sentence; the names of pins are short.
-  input.maxLength = only.type === 'note' ? 80 : 12;
+  input.maxLength = only.type === 'note' ? 160 : 12;
   if (input.dataset.part !== only.id) {
     input.dataset.part = only.id;
-    input.value = only.label ?? '';
+    input.value = only.type === 'note' ? noteText(only.label, language) : (only.label ?? '');
   }
 }
 

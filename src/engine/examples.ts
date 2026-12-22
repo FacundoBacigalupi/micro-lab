@@ -1,3 +1,4 @@
+import { applyNotes } from './notes';
 import { wordsOf } from './pico';
 import { parseHex } from './programs';
 import sketches from './sketches.json';
@@ -244,6 +245,9 @@ const cpu = chip('ex-cpu', 'Computador mínimo', [
   ['acc', 'chip:ex-register-4', ['add', 0], ['add', 1], ['add', 2], ['add', 3], 'CLK'],
   ['hex', 'hex', ['acc', 3], ['acc', 2], ['acc', 1], ['acc', 0]],
   ['ADD', 'led', ['rom', 0]],
+  ['PC0', 'led', 'p0'],
+  ['PC1', 'led', 'p1'],
+  ['PC2', 'led', 'p2'],
 ]);
 
 /** An example with an Arduino running one of the built-in programs. */
@@ -559,3 +563,5 @@ export const EXAMPLES: ChipDef[] = [
   arm,
   screen,
 ];
+
+applyNotes(EXAMPLES);

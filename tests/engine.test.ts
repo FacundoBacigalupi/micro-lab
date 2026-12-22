@@ -6,6 +6,7 @@ import { PICO_TEST_BLINK } from '../src/engine/pico';
 import { Analyzer, duty } from '../src/engine/analyzer';
 import { CHALLENGES, TUTORIAL, check } from '../src/engine/challenges';
 import { EXAMPLES } from '../src/engine/examples';
+import { NOTES, noteText } from '../src/engine/notes';
 import { pinsOf } from '../src/engine/parts';
 import { parseHex } from '../src/engine/programs';
 import { Simulator } from '../src/engine/simulator';
@@ -872,5 +873,23 @@ describe('minimal computer', () => {
       seen.push([0, 1, 2, 3].reduce((value, pin) => value * 2 + sim.pin('hex', 'i', pin), 0));
     }
     expect(seen).toEqual([1, 4, 7, 10, 13, 0, 3, 6, 1, 4]);
+  });
+});
+
+describe('notes in the examples', () => {
+  it('every example explains itself, in both languages, and every note has its text', () => {
+    for (const example of EXAMPLES) {
+      const notes = example.circuit.parts.filter((p) => p.type === 'note');
+      expect(notes.length, example.id).toBeGreaterThan(0);
+      for (const note of notes) {
+        for (const language of ['es', 'en'] as const) expect(noteText(note.label, language).length, `${example.id} ${note.id}`).toBeGreaterThan(10);
+      }
+    }
+    expect(Object.keys(NOTES).every((id) => EXAMPLES.some((e) => e.id === id))).toBe(true);
+  });
+  it('notes do not change the pins of an example', () => {
+    const adder = EXAMPLES.find((e) => e.id === 'ex-full-adder')!;
+    expect(pinsOf({ id: 'x', type: 'chip:ex-full-adder', x: 0, y: 0 }, (id) => EXAMPLES.find((e) => e.id === id))).toEqual({ inputs: ['A', 'B', 'Cin'], outputs: ['S', 'Cout'] });
+    expect(adder.circuit.parts.some((p) => p.type === 'note')).toBe(true);
   });
 });

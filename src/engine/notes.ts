@@ -1,0 +1,163 @@
+import type { Text } from './challenges';
+import type { ChipDef, Part } from './types';
+
+/**
+ * Explanations that the examples carry as notes, one line each and in both languages of the interface,
+ * by example id. A note's label is `note:<id>:<n>` and the page looks the text up when it draws it, so
+ * that it follows the language and the examples do not need a key in the interface texts for each line.
+ */
+export const NOTES: Record<string, Text[]> = {
+  'ex-half-adder': [
+    { es: 'Medio sumador: suma dos bits. Prendé A y B con los interruptores y mirá S y C.', en: 'Half adder: adds two bits. Flip A and B with the switches and watch S and C.' },
+    { es: 'S (suma) es 1 cuando A y B son distintos: lo da una XOR.', en: 'S (sum) is 1 when A and B differ: an XOR gives it.' },
+    { es: 'C (acarreo) es 1 solo cuando los dos son 1: lo da una AND. 1 + 1 = 10 en binario.', en: 'C (carry) is 1 only when both are 1: an AND gives it. 1 + 1 = 10 in binary.' },
+  ],
+  'ex-full-adder': [
+    { es: 'Sumador completo: suma A, B y el acarreo que viene de la columna anterior (Cin).', en: 'Full adder: adds A, B and the carry that comes from the previous column (Cin).' },
+    { es: 'Son dos medios sumadores en fila: el primero suma A y B, el segundo le suma Cin.', en: 'It is two half adders in a row: the first adds A and B, the second adds Cin.' },
+    { es: 'Si cualquiera de los dos genera acarreo, Cout se enciende (la OR de la derecha).', en: 'If either of them makes a carry, Cout turns on (the OR on the right).' },
+  ],
+  'ex-adder-4': [
+    { es: 'Sumador de 4 bits: cuatro sumadores completos en cadena. A y B van de A0/B0 (el bit más chico) a A3/B3.', en: '4-bit adder: four full adders in a chain. A and B go from A0/B0 (the lowest bit) to A3/B3.' },
+    { es: 'El acarreo de cada columna entra en la siguiente, como al sumar con lápiz y papel.', en: 'The carry of each column enters the next one, like adding with pencil and paper.' },
+    { es: 'S0 a S3 es el resultado y Cout se enciende si no entró en 4 bits (por ejemplo 9 + 9).', en: 'S0 to S3 is the result and Cout turns on if it did not fit in 4 bits (for example 9 + 9).' },
+  ],
+  'ex-sr-latch': [
+    { es: 'Latch SR: la memoria más chica, de un bit. Son dos NOR que se miran entre sí.', en: 'SR latch: the smallest memory, one bit. It is two NOR gates that feed each other.' },
+    { es: 'Apretá S (set) para que Q quede en 1 y R (reset) para que quede en 0.', en: 'Press S (set) to make Q 1 and R (reset) to make it 0.' },
+    { es: 'Soltando los dos botones Q recuerda el último valor. No aprietes los dos a la vez.', en: 'With both buttons released Q remembers the last value. Do not press both at once.' },
+  ],
+  'ex-d-latch': [
+    { es: 'Latch D: guarda el bit D cuando E (enable) está en 1.', en: 'D latch: stores the bit D while E (enable) is 1.' },
+    { es: 'Con E encendido Q copia a D todo el tiempo. Apagá E y Q se queda con el último valor.', en: 'While E is on, Q copies D all the time. Turn E off and Q keeps the last value.' },
+    { es: 'Es un latch SR con dos NAND adelante, para que no haya que pensar en set y reset.', en: 'It is an SR latch with two NANDs in front, so there is no need to think about set and reset.' },
+  ],
+  'ex-d-flip-flop': [
+    { es: 'Flip-flop D: toma D solo en el instante en que CLK pasa de 0 a 1 (flanco de subida).', en: 'D flip-flop: takes D only at the moment CLK goes from 0 to 1 (rising edge).' },
+    { es: 'Son dos latches D en fila: el primero (maestro) está abierto con CLK en 0, el segundo con CLK en 1.', en: 'It is two D latches in a row: the first (master) is open with CLK at 0, the second with CLK at 1.' },
+    { es: 'Así la salida cambia una sola vez por pulso. Cambiá D con CLK en 1: Q no se entera.', en: 'So the output changes once per pulse. Change D while CLK is 1: Q does not notice.' },
+  ],
+  'ex-register-4': [
+    { es: 'Registro de 4 bits: cuatro flip-flops D que comparten el mismo CLK.', en: '4-bit register: four D flip-flops that share the same CLK.' },
+    { es: 'Poné un número en D0 a D3 y subí CLK: queda guardado en Q0 a Q3 hasta el próximo pulso.', en: 'Put a number on D0 to D3 and raise CLK: it stays stored in Q0 to Q3 until the next pulse.' },
+  ],
+  'ex-shift-4': [
+    { es: 'Registro de desplazamiento: los bits se corren un lugar por cada pulso de CLK.', en: 'Shift register: the bits move one place on each CLK pulse.' },
+    { es: 'Cada flip-flop toma lo que tenía el anterior; el primero toma IN. Probá IN en 1 y apretá CLK varias veces.', en: 'Each flip-flop takes what the previous one had; the first takes IN. Try IN at 1 and press CLK several times.' },
+  ],
+  'ex-counter-4': [
+    { es: 'Contador de 4 bits: cuenta los pulsos del reloj, de 0 a 15, y vuelve a 0.', en: '4-bit counter: counts the clock pulses, from 0 to 15, and starts again at 0.' },
+    { es: 'Cada flip-flop se invierte en cada pulso de entrada y le pasa su caída al siguiente: divide la frecuencia a la mitad.', en: 'Each flip-flop flips on every input pulse and hands its falling edge to the next: it halves the frequency.' },
+    { es: 'El display hex muestra la cuenta. Subí la frecuencia de la simulación para verlo correr.', en: 'The hex display shows the count. Raise the simulation frequency to watch it run.' },
+  ],
+  'ex-waves': [
+    { es: 'El mismo contador, con sondas para ver las ondas abajo en el analizador.', en: 'The same counter, with probes to see the waves in the analyzer below.' },
+    { es: 'Cada bit tiene la mitad de la frecuencia del anterior: pulsá las ondas para medir con los cursores A y B.', en: 'Each bit has half the frequency of the one before: click the waves to measure with cursors A and B.' },
+  ],
+  'ex-mux-4': [
+    { es: 'Multiplexor 4 a 1: elige cuál de las cuatro entradas I0 a I3 sale por Y.', en: '4-to-1 multiplexer: picks which of the four inputs I0 to I3 comes out of Y.' },
+    { es: 'S0 y S1 forman un número del 0 al 3; solo la AND de ese número deja pasar su entrada.', en: 'S0 and S1 make a number from 0 to 3; only the AND for that number lets its input through.' },
+    { es: 'Las tres OR de la derecha juntan las cuatro vías en una sola salida.', en: 'The three ORs on the right gather the four paths into one output.' },
+  ],
+  'ex-decoder-2': [
+    { es: 'Decodificador 2 a 4: convierte un número de dos bits en una línea encendida de cuatro.', en: '2-to-4 decoder: turns a two-bit number into one lit line out of four.' },
+    { es: 'A1 A0 = 00 enciende Y0, 01 enciende Y1, 10 enciende Y2 y 11 enciende Y3.', en: 'A1 A0 = 00 lights Y0, 01 lights Y1, 10 lights Y2 and 11 lights Y3.' },
+  ],
+  'ex-ram-4': [
+    { es: 'Memoria de 4 bits: cuatro latches D, uno por dirección (A1 A0).', en: '4-bit memory: four D latches, one per address (A1 A0).' },
+    { es: 'Para escribir: elegí la dirección, poné el dato en D y subí WE. El decodificador abre solo esa celda.', en: 'To write: choose the address, put the data on D and raise WE. The decoder opens only that cell.' },
+    { es: 'Para leer: cambiá la dirección; el multiplexor muestra en Q lo guardado en esa celda.', en: 'To read: change the address; the multiplexer shows in Q what that cell holds.' },
+  ],
+  'ex-alu-bit': [
+    { es: 'ALU de 1 bit: una unidad aritmético-lógica. OP1 OP0 elige la operación: 00 suma, 01 resta, 10 AND, 11 OR.', en: '1-bit ALU: an arithmetic-logic unit. OP1 OP0 picks the operation: 00 add, 01 subtract, 10 AND, 11 OR.' },
+    { es: 'Se calculan todas a la vez y un multiplexor deja pasar solo la elegida.', en: 'All are computed at once and a multiplexer lets only the chosen one through.' },
+    { es: 'Restar es sumar con B invertido (la XOR) y Cin en 1: así se resta con el mismo sumador.', en: 'Subtracting is adding with B inverted (the XOR) and Cin at 1: that is how the same adder subtracts.' },
+  ],
+  'ex-alu-4': [
+    { es: 'ALU de 4 bits: cuatro ALU de 1 bit en cadena, con el acarreo pasando de una a la otra.', en: '4-bit ALU: four 1-bit ALUs in a chain, with the carry passing from one to the next.' },
+    { es: 'Poné A y B, elegí la operación con OP0 y OP1 y leé el resultado en el display hex.', en: 'Set A and B, choose the operation with OP0 and OP1 and read the result on the hex display.' },
+    { es: 'Para restar, OP = 01 y el acarreo de entrada se pone en 1 solo (OP0 va a Cin del primer bit).', en: 'To subtract, OP = 01 and the carry in is set to 1 by itself (OP0 goes to Cin of the first bit).' },
+  ],
+  'ex-rom-8': [
+    { es: 'Memoria de programa: 8 palabras de 5 bits que no se pueden cambiar (ROM), hecha solo con compuertas.', en: 'Program memory: 8 words of 5 bits that cannot be changed (ROM), made only of gates.' },
+    { es: 'Las tres entradas A0 a A2 eligen una palabra: las ANDs la detectan y cada salida es la OR de las palabras que tienen ese bit en 1.', en: 'The three inputs A0 to A2 choose a word: the ANDs detect it and each output is the OR of the words that have that bit at 1.' },
+    { es: 'La salida op dice qué hacer (0 cargar, 1 sumar) y D0 a D3 es el número.', en: 'The op output says what to do (0 load, 1 add) and D0 to D3 is the number.' },
+  ],
+  'ex-cpu': [
+    { es: 'Computador mínimo: un contador de programa (PC), una memoria de programa, un sumador y un acumulador.', en: 'Minimal computer: a program counter (PC), a program memory, an adder and an accumulator.' },
+    { es: 'En cada ciclo el PC (los tres flip-flops, que ves en PC0 a PC2) elige una palabra de la memoria.', en: 'On each cycle the PC (the three flip-flops, shown on PC0 to PC2) picks a word of the memory.' },
+    { es: 'Si la operación es «cargar», el acumulador toma el número; si es «sumar», le suma el número a lo que tenía.', en: 'If the operation is "load" the accumulator takes the number; if it is "add" the number is added to what it held.' },
+    { es: 'El número grande es el acumulador: 1, 4, 7, 10, 13, 0, 3, 6... (suma de a 3 y da la vuelta en 16).', en: 'The big number is the accumulator: 1, 4, 7, 10, 13, 0, 3, 6... (adds 3 and wraps at 16).' },
+    { es: 'El PC avanza cuando el reloj baja y el acumulador toma su valor cuando sube, así no se pisan.', en: 'The PC moves when the clock falls and the accumulator takes its value when it rises, so they do not collide.' },
+  ],
+  'ex-blink': [
+    { es: 'Un Arduino Uno con su programa de fábrica: prende y apaga el pin 13 (el LED de la placa) cada medio segundo.', en: 'An Arduino Uno with its built-in program: it turns pin 13 (the on-board LED) on and off every half second.' },
+    { es: 'La sonda de abajo dibuja la onda de ese pin en el analizador. Elegí la placa para cambiar de programa.', en: 'The probe below draws the wave of that pin in the analyzer. Select the board to change its program.' },
+  ],
+  'ex-tiny-alternate': [
+    { es: 'Un ATtiny85, un microcontrolador chico de 8 pines, con un programa que alterna PB0 y PB1 cada medio segundo.', en: 'An ATtiny85, a small 8-pin microcontroller, running a program that alternates PB0 and PB1 every half second.' },
+    { es: 'Las sondas muestran las dos ondas: una es lo contrario de la otra.', en: 'The probes show the two waves: one is the opposite of the other.' },
+  ],
+  'ex-tiny-code': [
+    { es: 'Un ATtiny85 con un programa en C++ (abrí la pestaña de código): PB0 cambia cada 500 ms y PB1 cada 300 ms.', en: 'An ATtiny85 with a C++ sketch (open the code tab): PB0 changes every 500 ms and PB1 every 300 ms.' },
+    { es: 'Usa millis(), que cuenta el tiempo con el timer 0 del chip. Las ondas muestran que no están sincronizadas.', en: 'It uses millis(), which counts time with the chip\'s timer 0. The waves show they are not in step.' },
+  ],
+  'ex-pico-blink': [
+    { es: 'Una Raspberry Pi Pico (chip RP2040) con un programa en C++ que parpadea GP25, el LED de la placa.', en: 'A Raspberry Pi Pico (RP2040 chip) with a C++ sketch that blinks GP25, the on-board LED.' },
+    { es: 'También escribe «on» y «off» por Serial: abrí el monitor serie para leerlos.', en: 'It also writes "on" and "off" to Serial: open the serial monitor to read them.' },
+  ],
+  'ex-binary': [
+    { es: 'Un Arduino con el programa «Contador»: cuenta en binario en cuatro pines, uno por bit.', en: 'An Arduino with the "Counter" program: it counts in binary on four pins, one per bit.' },
+    { es: 'El display hex junta los cuatro bits en un número; las sondas muestran cada bit como una onda.', en: 'The hex display joins the four bits into a number; the probes show each bit as a wave.' },
+  ],
+  'ex-echo': [
+    { es: 'Un botón en el pin D2 y un LED en el D13: el programa lee el botón y copia su estado al LED.', en: 'A button on pin D2 and an LED on D13: the program reads the button and copies its state to the LED.' },
+    { es: 'Es lo más simple que puede hacer un microcontrolador: leer una entrada y escribir una salida.', en: 'It is the simplest thing a microcontroller can do: read an input and write an output.' },
+  ],
+  'ex-knob': [
+    { es: 'Girá la perilla (el potenciómetro) en A0: el programa la lee con analogRead, de 0 a 1023.', en: 'Turn the knob (the potentiometer) on A0: the program reads it with analogRead, from 0 to 1023.' },
+    { es: 'Cuanto más a la derecha, más lento parpadea el LED. El valor también sale por el monitor serie.', en: 'The further right, the slower the LED blinks. The value also goes out on the serial monitor.' },
+  ],
+  'ex-serial': [
+    { es: 'Abrí el monitor serie y escribí 1 o 0: el programa lee cada letra con Serial.read() y prende o apaga el LED.', en: 'Open the serial monitor and type 1 or 0: the program reads each letter with Serial.read() and turns the LED on or off.' },
+    { es: 'Así una computadora le da órdenes a la placa por el cable USB.', en: 'This is how a computer gives orders to the board over the USB cable.' },
+  ],
+  'ex-matrix': [
+    { es: 'Una matriz de LEDs de 8×8 con el chip MAX7219: el Arduino le manda cada fila como un byte por tres cables (DIN, CS, CLK).', en: 'An 8×8 LED matrix with the MAX7219 chip: the Arduino sends each row as a byte over three wires (DIN, CS, CLK).' },
+    { es: 'Alterna un corazón y una cara. La perilla en A0 regula la velocidad.', en: 'It alternates a heart and a face. The knob on A0 sets the speed.' },
+  ],
+  'ex-fade': [
+    { es: 'analogWrite sube y baja el brillo del LED en el pin 9 con PWM: prende y apaga el pin muy rápido.', en: 'analogWrite raises and lowers the LED brightness on pin 9 with PWM: it switches the pin on and off very fast.' },
+    { es: 'Cuanto más tiempo está prendido en cada ciclo, más brilla. La sonda de abajo lo muestra como una onda cada vez más ancha.', en: 'The longer it is on in each cycle, the brighter it is. The probe below shows it as a wave that gets wider.' },
+  ],
+  'ex-servo': [
+    { es: 'Un servo en el pin 9 y una perilla en A0: el programa convierte 0 a 1023 en un ángulo de 0 a 180 grados.', en: 'A servo on pin 9 and a knob on A0: the program turns 0 to 1023 into an angle from 0 to 180 degrees.' },
+    { es: 'Girá la perilla (potenciómetro) y mirá el brazo del servo seguirla.', en: 'Turn the knob (potentiometer) and watch the servo arm follow it.' },
+  ],
+  'ex-lcd': [
+    { es: 'Una pantalla de 16×2 caracteres manejada con la librería LiquidCrystal: usa los pines 8 a 13 (RS, E y D4 a D7).', en: 'A 16×2 character screen driven with the LiquidCrystal library: it uses pins 8 to 13 (RS, E and D4 to D7).' },
+    { es: 'Escribe un mensaje arriba y los segundos desde que arrancó la placa abajo.', en: 'It writes a message on top and the seconds since the board started below.' },
+  ],
+};
+
+/** The parts and the shift that put the notes of example `id` in a column above everything else. */
+export function applyNotes(defs: ChipDef[]): void {
+  for (const def of defs) {
+    const notes = NOTES[def.id];
+    if (!notes) continue;
+    const pitch = 50;
+    const top = 20 + notes.length * pitch;
+    for (const part of def.circuit.parts) part.y += top;
+    notes.forEach((_, i) => {
+      const note: Part = { id: `note-${i}`, type: 'note', x: 60, y: 20 + i * pitch, label: `note:${def.id}:${i}` };
+      def.circuit.parts.push(note);
+    });
+  }
+}
+
+/** The text a note shows: a lookup for the examples' notes, and the label as written for the others. */
+export function noteText(label: string | undefined, language: 'es' | 'en'): string {
+  const match = /^note:([^:]+):(\d+)$/.exec(label ?? '');
+  if (!match) return label ?? '';
+  return NOTES[match[1]]?.[Number(match[2])]?.[language] ?? '';
+}

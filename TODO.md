@@ -23,6 +23,7 @@
 - [x] A minimal computer: counter, program memory, adder and accumulator (two instructions)
 - [ ] A bigger CPU: jumps, more registers, a program that can be edited on screen
 - [x] Seven-segment display and constants (high and low)
+- [x] Notes in every example that explain how it works (`src/engine/notes.ts`)
 - [ ] Buses
 - [x] Challenges: build each piece starting from NAND (View → Challenges)
 - [x] Touch: hold for the right-click menu, pinch to zoom, one finger on the background pans
