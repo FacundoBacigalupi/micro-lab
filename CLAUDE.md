@@ -29,6 +29,7 @@ npm run dev       # dev server
 npm test          # engine, examples and router
 npm run build     # type check and static build
 npm run sketches  # recompile sketches/*.ino for the examples (needs arduino-cli)
+npm run check:editor  # drives the editor in headless Edge (needs npm run dev running)
 ```
 
 ## When changing something

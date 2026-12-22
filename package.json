@@ -11,7 +11,8 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "sketches": "node scripts/build-sketches.mjs"
+    "sketches": "node scripts/build-sketches.mjs",
+    "check:editor": "node scripts/check-editor.mjs"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

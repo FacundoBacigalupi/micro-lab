@@ -31,3 +31,7 @@ See «Adding a microcontroller» in [architecture](architecture.md). `src/engine
 ## Adding an example
 
 In `examples.ts`, list each part with what feeds its inputs; the layout is automatic. Use `place` to position the parts by hand, add the chip to `EXAMPLES`, its name in both languages to `i18n.ts` and a test. Every example also explains itself: add its lines, in both languages, to `NOTES` in `src/engine/notes.ts` (one line per note, about 100 characters at most); they are placed above the circuit and a test fails if an example has none. Beside the parts, `CALLOUTS` and `GROUPS` in `src/engine/annotations.ts` hold the short notes that point at a part (`id`) or a pin (`id:PIN`, by the name the part draws) and the frames around groups of parts; they carry no position, since `annotate` in `src/ui/annotate.ts` spreads the example out and puts each note on the closest free spot, and `tests/annotations.test.ts` checks that nothing overlaps and every target exists.
+
+## Checking the editor in a browser
+
+`npm run check:editor` (with `npm run dev` running) opens the page in headless Edge, places a gate and a note, points the note at a pin, frames the selection, resizes the frame with its grip and removes the arrow, printing PASS or FAIL for each step. Set `EDGE` to the browser's path if it is not in the usual place. It covers only those steps.
