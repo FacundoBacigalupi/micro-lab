@@ -124,7 +124,8 @@ Everyone hosts it on their own machine, so it has to be easy to install and open
 - [x] Send text to the serial port
 - [x] Syntax highlighting (comments, strings, numbers, keywords, types, Arduino constants and functions)
 - [x] Compile sketches with a local `arduino-cli`
-- [ ] A hosted compiler, to publish the site
+- [x] Decided: the published page is only a preview (examples and loading a compiled file); to compile you download the repository and run it (`npm start`). The message says so
+- [ ] (Dropped) A hosted compiler, to publish the site
 - [ ] Code editor, serial monitor and more simulated components
 
 ## Editor comfort
