@@ -87,34 +87,62 @@ export function route(boxes: Box[], requests: Request[]): Point[][] {
 
   const best = new Float64Array(cells * 4);
   const parent = new Int32Array(cells * 4);
-  const heap: [number, number, number][] = []; // [estimate, cost, state]
+  // A binary heap in typed arrays (priority, cost so far, state): searching makes millions of entries, and objects would cost far more.
+  let heapSize = 0;
+  let hPriority = new Float64Array(4096);
+  let hCost = new Float64Array(4096);
+  let hState = new Int32Array(4096);
 
-  const push = (item: [number, number, number]) => {
-    let i = heap.push(item) - 1;
+  const push = (priority: number, cost: number, state: number) => {
+    if (heapSize === hPriority.length) {
+      const grow = <T extends Float64Array | Int32Array>(array: T): T => {
+        const bigger = new (array.constructor as new (n: number) => T)(array.length * 2);
+        bigger.set(array);
+        return bigger;
+      };
+      hPriority = grow(hPriority);
+      hCost = grow(hCost);
+      hState = grow(hState);
+    }
+    let i = heapSize++;
     while (i > 0) {
       const up = (i - 1) >> 1;
-      if (heap[up][0] <= item[0]) break;
-      heap[i] = heap[up];
+      if (hPriority[up] <= priority) break;
+      hPriority[i] = hPriority[up];
+      hCost[i] = hCost[up];
+      hState[i] = hState[up];
       i = up;
     }
-    heap[i] = item;
+    hPriority[i] = priority;
+    hCost[i] = cost;
+    hState[i] = state;
   };
+  /** Takes the entry with the lowest priority; its cost and state are left in `topCost` and `topState`. */
+  let topCost = 0;
+  let topState = 0;
   const pop = () => {
-    const first = heap[0];
-    const last = heap.pop()!;
-    if (heap.length) {
+    topCost = hCost[0];
+    topState = hState[0];
+    heapSize--;
+    if (heapSize) {
+      const priority = hPriority[heapSize];
+      const cost = hCost[heapSize];
+      const state = hState[heapSize];
       let i = 0;
       for (;;) {
         let down = i * 2 + 1;
-        if (down >= heap.length) break;
-        if (down + 1 < heap.length && heap[down + 1][0] < heap[down][0]) down++;
-        if (heap[down][0] >= last[0]) break;
-        heap[i] = heap[down];
+        if (down >= heapSize) break;
+        if (down + 1 < heapSize && hPriority[down + 1] < hPriority[down]) down++;
+        if (hPriority[down] >= priority) break;
+        hPriority[i] = hPriority[down];
+        hCost[i] = hCost[down];
+        hState[i] = hState[down];
         i = down;
       }
-      heap[i] = last;
+      hPriority[i] = priority;
+      hCost[i] = cost;
+      hState[i] = state;
     }
-    return first;
   };
 
   for (const index of order) {
@@ -128,14 +156,16 @@ export function route(boxes: Box[], requests: Request[]): Point[][] {
     const estimate = (cell: number) => Math.abs((cell % cols) - gx) + Math.abs(Math.floor(cell / cols) - gy);
 
     best.fill(Infinity);
-    heap.length = 0;
+    heapSize = 0;
     best[start * 4 + heading] = 0;
     parent[start * 4 + heading] = -1;
-    push([estimate(start), 0, start * 4 + heading]);
+    push(estimate(start), 0, start * 4 + heading);
     let end = -1;
 
-    while (heap.length) {
-      const [, cost, state] = pop();
+    while (heapSize) {
+      pop();
+      const cost = topCost;
+      const state = topState;
       if (cost > best[state]) continue;
       const cell = state >> 2;
       const dir = state & 3;
@@ -166,7 +196,7 @@ export function route(boxes: Box[], requests: Request[]): Point[][] {
         if (total < best[key]) {
           best[key] = total;
           parent[key] = state;
-          push([total + estimate(to), total, key]);
+          push(total + estimate(to), total, key);
         }
       }
     }
