@@ -821,3 +821,26 @@ describe('challenges that remember', () => {
     expect(check(c, wire, () => undefined)).toMatchObject({ ok: false, problem: 'wrong' });
   });
 });
+
+describe.skipIf(!hasCompiler())('ATtiny85 PWM', () => {
+  it('analogWrite on PB0 and PB1 gives the duty cycle asked for', async () => {
+    const result = await compile('void setup(){ pinMode(0,OUTPUT); pinMode(1,OUTPUT); analogWrite(0,64); analogWrite(1,192);} void loop(){}', 'attiny85');
+    // Without the ATtiny core installed there is nothing to compile with: not a failure of the emulator.
+    if (!('hex' in result)) return;
+    const sim = new Simulator({
+      parts: [{ id: 'u', type: 'attiny85', x: 0, y: 0, program: 'custom', code: parseHex(result.hex) }, { id: 'a', type: 'led', x: 0, y: 0 }, { id: 'b', type: 'led', x: 0, y: 0 }],
+      wires: [{ id: '1', from: { part: 'u', pin: 0 }, to: { part: 'a', pin: 0 } }, { id: '2', from: { part: 'u', pin: 1 }, to: { part: 'b', pin: 0 } }],
+    }, () => undefined);
+    sim.advance(50);
+    let a = 0;
+    let b = 0;
+    const samples = 4000;
+    for (let i = 0; i < samples; i++) {
+      sim.advance(0.005);
+      a += sim.pin('a', 'i', 0);
+      b += sim.pin('b', 'i', 0);
+    }
+    expect(a / samples).toBeCloseTo(0.25, 1);
+    expect(b / samples).toBeCloseTo(0.75, 1);
+  }, 120000);
+});

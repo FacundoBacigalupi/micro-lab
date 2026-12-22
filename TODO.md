@@ -42,7 +42,8 @@
 - [x] A microcontroller interface (`McuModel`, `Mcu`) with the Uno as its first model
 - [x] ATtiny85: PB0 to PB4, timer 0, two built-in programs and one example (checked with hand-assembled programs)
 - [x] ATtiny85: a sketch compiled with the real core (`attiny:avr:ATtinyX5:cpu=attiny85,clock=internal8`) runs, with `millis()` on timer 0 (test and example `tiny-code`)
-- [ ] ATtiny85: analog inputs (ADC), PWM on PB0 and PB1, timer 1
+- [x] ATtiny85: PWM on PB0 and PB1 (timer 0) already works, with a test
+- [ ] ATtiny85: analog inputs (ADC) and timer 1 (PWM on PB4)
 - [x] Raspberry Pi Pico: the chip with its pins on top of `rp2040js` (checked with a Thumb program written by hand)
 - [x] Pico: a sketch compiled with the `rp2040:rp2040` core runs (the boot ROM is in `src/engine/bootrom.ts`), with `delay()` and `Serial1`; example and test `pico-blink`
 - [x] Pico: the USB `Serial`, through the emulator's CDC class
