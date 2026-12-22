@@ -860,3 +860,17 @@ describe.skipIf(!hasCompiler())('ATtiny85 analog input', () => {
     expect(sim.pin('a', 'i', 0)).toBe(0);
   }, 120000);
 });
+
+describe('minimal computer', () => {
+  const find = (id: string) => EXAMPLES.find((e) => e.id === id);
+  it('runs its program: load 1, then add 3 each step, wrapping at 16', () => {
+    const sim = new Simulator(find('ex-cpu')!.circuit, find);
+    const seen: number[] = [];
+    for (let cycle = 0; cycle < 10; cycle++) {
+      sim.tick();
+      sim.tick();
+      seen.push([0, 1, 2, 3].reduce((value, pin) => value * 2 + sim.pin('hex', 'i', pin), 0));
+    }
+    expect(seen).toEqual([1, 4, 7, 10, 13, 0, 3, 6, 1, 4]);
+  });
+});

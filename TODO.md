@@ -20,7 +20,8 @@
 - [x] Tidier layout for the 1-bit ALU
 - [x] Examples: 2-to-4 decoder and 4-bit shift register
 - [x] Example: 4-bit memory (decoder, latches and multiplexer)
-- [ ] A small CPU
+- [x] A minimal computer: counter, program memory, adder and accumulator (two instructions)
+- [ ] A bigger CPU: jumps, more registers, a program that can be edited on screen
 - [x] Seven-segment display and constants (high and low)
 - [ ] Buses
 - [x] Challenges: build each piece starting from NAND (View → Challenges)

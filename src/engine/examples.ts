@@ -194,6 +194,58 @@ const waves = chip('ex-waves', 'Ondas del contador', [
   ['Q2', 'probe', 'f2'],
 ]);
 
+/**
+ * A read-only memory of eight words of five bits (an operation bit and four of data), made of gates:
+ * the address is decoded into eight lines and each output is the OR of the lines whose word has that bit.
+ */
+function rom(id: string, name: string, words: number[]): ChipDef {
+  const parts: [string, BuiltinType | `chip:${string}`, ...Ref[]][] = [
+    ['A0', 'switch'],
+    ['A1', 'switch'],
+    ['A2', 'switch'],
+    ['n0', 'not', 'A0'],
+    ['n1', 'not', 'A1'],
+    ['n2', 'not', 'A2'],
+  ];
+  for (let a = 0; a < 8; a++) {
+    const bit = (i: number) => (((a >> i) & 1) === 1 ? `A${i}` : `n${i}`);
+    parts.push([`l${a}`, 'and', bit(0), bit(1)], [`w${a}`, 'and', `l${a}`, bit(2)]);
+  }
+  // Bit 4 of a word is the operation; bits 0 to 3 are the data.
+  const outputs: [string, number][] = [['op', 4], ['D0', 0], ['D1', 1], ['D2', 2], ['D3', 3]];
+  for (const [name, bit] of outputs) {
+    const lines = [...Array(8).keys()].filter((a) => ((words[a] ?? 0) >> bit) & 1).map((a) => `w${a}`);
+    if (!lines.length) parts.push([`${name}-low`, 'low']);
+    lines.slice(1).forEach((line, i) => parts.push([`${name}-or${i}`, 'or', i ? `${name}-or${i - 1}` : lines[0], line]));
+    parts.push([name, 'led', !lines.length ? `${name}-low` : lines.length === 1 ? lines[0] : `${name}-or${lines.length - 2}`]);
+  }
+  return chip(id, name, parts);
+}
+
+// Words are (operation << 4) | data: operation 0 loads the data into the accumulator and 1 adds it.
+const programMemory = rom('ex-rom-8', 'Memoria de programa', [0x01, 0x13, 0x13, 0x13, 0x13, 0x13, 0x13, 0x13]);
+
+// A computer of the smallest kind: a counter points at a word of the program, the word says whether to
+// load or add, and the accumulator keeps the result. The counter moves when the clock falls and the
+// accumulator takes its value when it rises, so the word is steady when it is used.
+const cpu = chip('ex-cpu', 'Computador mínimo', [
+  ['CLK', 'clock'],
+  ['nclk', 'not', 'CLK'],
+  ['p0', 'chip:ex-d-flip-flop', ['p0', 1], 'nclk'],
+  ['p1', 'chip:ex-d-flip-flop', ['p1', 1], ['p0', 1]],
+  ['p2', 'chip:ex-d-flip-flop', ['p2', 1], ['p1', 1]],
+  ['rom', 'chip:ex-rom-8', 'p0', 'p1', 'p2'],
+  ['a0', 'and', ['acc', 0], ['rom', 0]],
+  ['a1', 'and', ['acc', 1], ['rom', 0]],
+  ['a2', 'and', ['acc', 2], ['rom', 0]],
+  ['a3', 'and', ['acc', 3], ['rom', 0]],
+  ['zero', 'low'],
+  ['add', 'chip:ex-adder-4', 'a0', 'a1', 'a2', 'a3', ['rom', 1], ['rom', 2], ['rom', 3], ['rom', 4], 'zero'],
+  ['acc', 'chip:ex-register-4', ['add', 0], ['add', 1], ['add', 2], ['add', 3], 'CLK'],
+  ['hex', 'hex', ['acc', 3], ['acc', 2], ['acc', 1], ['acc', 0]],
+  ['ADD', 'led', ['rom', 0]],
+]);
+
 /** An example with an Arduino running one of the built-in programs. */
 function board(program: string, def: ChipDef): ChipDef {
   def.circuit.parts.find((p) => p.type === 'arduino' || p.type === 'attiny85')!.program = program;
@@ -492,6 +544,8 @@ export const EXAMPLES: ChipDef[] = [
   shift4,
   counter4,
   waves,
+  programMemory,
+  cpu,
   blink,
   tinyAlternate,
   tinyCode,

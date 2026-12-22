@@ -88,6 +88,10 @@ The «Inputs and outputs» list also has «High (1)» and «Low (0)» constants 
 
 Place «Probe» parts and connect them: the analyzer appears below the board with one channel per probe, ordered from top to bottom and named after it. The span can be 4, 10 or 30 seconds, and «Clear» empties it. Click the waves to put the cursors A and B (they stick to a nearby edge); the readout above the chart gives the time between them and its frequency. Pausing stops simulated time, so nothing new is drawn until «Run» or «Step».
 
+## A minimal computer
+
+The «Minimal computer» example (under *A computer*, with the gates extension) is a small machine made only of the parts of this page. A three-bit counter points at one of eight words of the «Program memory»; each word has an operation bit and four bits of data, and says either «load this number into the accumulator» or «add this number to it». The accumulator is a 4-bit register and the hex display shows it, so it counts 1, 4, 7, 10, 13, 0, 3, 6 and starts again. The counter moves when the clock falls and the accumulator takes its value when it rises, so the word is steady when it is used. To write another program, open the memory chip and change which lines feed each output: the words are the ones listed in `rom()` in `src/engine/examples.ts`.
+
 ## Chips
 
 «Save» adds the board to «My circuits». Its switches and buttons become the inputs and its lights the outputs, ordered from top to bottom and named after them.
