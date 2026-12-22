@@ -396,6 +396,15 @@ const screen = sketch(
   ]),
 );
 
+const melody = sketch(
+  'buzzer',
+  chip('ex-buzzer', 'Arduino: melodía', [
+    ['u', 'arduino'],
+    ['b', 'buzzer', ['u', 0]],
+    ['pin8', 'probe', ['u', 0]],
+  ]),
+);
+
 const mux4 = chip('ex-mux-4', 'Multiplexor 4 a 1', [
   ['I0', 'switch'],
   ['I1', 'switch'],
@@ -567,6 +576,7 @@ export const EXAMPLES: ChipDef[] = [
   fade,
   arm,
   screen,
+  melody,
 ];
 
 applyNotes(EXAMPLES);

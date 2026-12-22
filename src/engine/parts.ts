@@ -70,6 +70,7 @@ export function pinsOf(part: Part, resolve: ChipResolver): Pins {
     case 'probe':
       return { inputs: [''], outputs: [] };
     case 'servo':
+    case 'buzzer':
       return { inputs: ['SIG'], outputs: [] };
     case 'note':
       return { inputs: [], outputs: [] };

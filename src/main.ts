@@ -17,6 +17,7 @@ import { closeMenu, showMenu, type MenuItem } from './ui/menu';
 import { ask, notify, promptText } from './ui/notify';
 import { busWires } from './engine/bus';
 import { noteText } from './engine/notes';
+import * as sound from './ui/sound';
 import { openChallenges } from './ui/challenges';
 import { active as activeExtensions, exampleOffered, extName, groupTitle, openExtensions, partOffered } from './ui/extensions';
 import { openQuick, type Entry } from './ui/quick';
@@ -672,6 +673,7 @@ function extraOf(part: Part): Extra {
   const path = pathOf(part.id);
   if (part.type === 'matrix') return { pixels: sim.pixels(path) };
   if (part.type === 'servo') return { angle: sim.angle(path) };
+  if (part.type === 'buzzer') return { pitch: running ? (sim.pitches().get(path) ?? 0) : 0 };
   if (part.type === 'lcd') return { lines: sim.lines(path) };
   const trace = glow.trace(part.id);
   // Only the lights of the board itself are recorded; a switch shows at once.
@@ -1940,6 +1942,7 @@ function topMenu(name: string): MenuItem[] {
       { label: t('fit'), run: () => { fit(); render(); } },
       'separator',
       { label: mark(!serialHidden, t('showSerial')), run: () => setSerialHidden(!serialHidden) },
+      { label: mark(sound.soundOn(), t('soundMenu')), run: () => sound.setSound(!sound.soundOn()) },
     ];
   }
   if (name === 'sim') {
@@ -2106,8 +2109,18 @@ function frame(now: number): void {
       renderStatus();
     }
   }
+  // Buzzers sound at their pitch (and go quiet when paused); the part is drawn again when one starts or stops.
+  const pitches = running ? sim.pitches() : new Map<string, number>();
+  sound.update(pitches);
+  const sounding = [...pitches.values()].map((hertz) => Math.round(hertz)).join();
+  if (sounding !== lastSounding) {
+    lastSounding = sounding;
+    if (!drag) render();
+  }
   requestAnimationFrame(frame);
 }
+
+let lastSounding = '';
 
 /** Sets a text only when it changed, so that the page is not touched every frame for nothing. */
 function setText(selector: string, text: string): void {

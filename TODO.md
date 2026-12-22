@@ -9,7 +9,8 @@
 
 - [x] 8×8 LED matrix (MAX7219) and potentiometer
 - [x] 16×2 LCD screen and servo
-- [ ] OLED screen, buzzer
+- [x] Buzzer, with sound, and a melody example
+- [ ] OLED screen: needs I²C, which the emulators have for the pins of the chip but nothing talks to
 
 ## Gates
 

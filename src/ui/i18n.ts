@@ -26,6 +26,7 @@ const es = {
   pot: 'Potenciómetro',
   matrix: 'Matriz LED 8×8',
   servo: 'Servo',
+  buzzer: 'Zumbador',
   lcd: 'Pantalla LCD 16×2',
   analyzer: 'Analizador de ondas',
   clear: 'Limpiar',
@@ -192,6 +193,7 @@ const es = {
   'seg7': 'Display 7 segmentos',
   minimize: 'Minimizar',
   showSerial: 'Monitor serie',
+  soundMenu: 'Sonido de los zumbadores',
   propagation: 'Propagación de la señal',
   instant: 'Instantánea',
   delayed: '{ms} ms por compuerta',
@@ -295,6 +297,7 @@ const es = {
   picoIdle: 'En reposo (sin código)',
   picoExamples: 'Raspberry Pi Pico',
   'ex-pico-blink': 'Raspberry Pi Pico: parpadeo',
+  'ex-buzzer': 'Arduino: melodía',
 };
 
 export type Key = keyof typeof es;
@@ -325,6 +328,7 @@ const en: Record<Key, string> = {
   pot: 'Potentiometer',
   matrix: '8×8 LED matrix',
   servo: 'Servo',
+  buzzer: 'Buzzer',
   lcd: '16×2 LCD screen',
   analyzer: 'Wave analyzer',
   clear: 'Clear',
@@ -491,6 +495,7 @@ const en: Record<Key, string> = {
   'seg7': '7-segment display',
   minimize: 'Minimize',
   showSerial: 'Serial monitor',
+  soundMenu: 'Buzzer sound',
   propagation: 'Signal propagation',
   instant: 'Instant',
   delayed: '{ms} ms per gate',
@@ -594,6 +599,7 @@ const en: Record<Key, string> = {
   picoIdle: 'Idle (no code)',
   picoExamples: 'Raspberry Pi Pico',
   'ex-pico-blink': 'Raspberry Pi Pico: blink',
+  'ex-buzzer': 'Arduino: melody',
 };
 
 export type Language = 'es' | 'en';

@@ -12,7 +12,7 @@ export interface Point {
   y: number;
 }
 
-export const BUILTINS: BuiltinType[] = ['switch', 'button', 'clock', 'led', 'hex', 'probe', 'arduino', 'attiny85', 'pico', 'pot', 'matrix', 'servo', 'lcd', 'note', 'high', 'low', 'seg7', 'not', 'and', 'or', 'nand', 'nor', 'xor', 'xnor'];
+export const BUILTINS: BuiltinType[] = ['switch', 'button', 'clock', 'led', 'hex', 'probe', 'arduino', 'attiny85', 'pico', 'pot', 'matrix', 'servo', 'buzzer', 'lcd', 'note', 'high', 'low', 'seg7', 'not', 'and', 'or', 'nand', 'nor', 'xor', 'xnor'];
 
 /** Gates are called the same in every language. */
 export function partName(type: BuiltinType): string {
@@ -43,6 +43,7 @@ export function size(part: Part): { w: number; h: number } {
   if (part.type === 'seg7') return { w: 80, h: 150 };
   if (part.type === 'matrix') return { w: 200, h: 160 };
   if (part.type === 'servo') return { w: 100, h: 100 };
+  if (part.type === 'buzzer') return { w: 100, h: 80 };
   if (part.type === 'lcd') return { w: 300, h: 160 };
   if (part.type === 'note') return { w: Math.max(80, Math.ceil((noteText(part.label, language).length * 7.5 + 24) / GRID) * GRID), h: 40 };
   if (isGate(part.type)) return { w: 60, h: 40 };
@@ -66,7 +67,7 @@ export function pinPosition(part: Part, side: 'i' | 'o', index: number): Point {
   }
   if (isBox(part)) return { x, y: 40 + index * GRID };
   if (part.type === 'hex' || part.type === 'seg7') return { x, y: 20 + index * GRID };
-  if (part.type === 'matrix' || part.type === 'servo' || part.type === 'lcd') return { x, y: 40 + index * GRID };
+  if (part.type === 'matrix' || part.type === 'servo' || part.type === 'buzzer' || part.type === 'lcd') return { x, y: 40 + index * GRID };
   return { x, y: count === 2 ? 10 + index * 20 : h / 2 };
 }
 
@@ -101,6 +102,8 @@ export interface Extra {
   pixels?: number[];
   lines?: string[];
   angle?: number;
+  /** Frequency a buzzer sounds at, in Hz. */
+  pitch?: number;
   /** 0 to 1, for a light driven with PWM. */
   brightness?: number;
 }
@@ -180,6 +183,13 @@ export function drawPart(part: Part, level: (side: 'i' | 'o', index: number) => 
     // 0 degrees points left, 180 right.
     svg += `<circle class="unlit" cx="56" cy="56" r="14"/><path class="horn" d="M56 56 V18" transform="rotate(${angle - 90} 56 56)"/>`;
     svg += `<text class="pin-name" x="9" y="44">SIG</text><text class="value" x="56" y="90">${angle}°</text>`;
+  } else if (part.type === 'buzzer') {
+    const hertz = extra.pitch ?? 0;
+    svg += `<rect class="body" width="${w}" height="${h}" rx="6"/>`;
+    svg += `<text class="pin-name" x="9" y="44">+</text>`;
+    // A speaker; the arcs show when it sounds.
+    svg += `<path class="${hertz ? 'seg-on' : 'unlit'}" d="M42 30 h8 l12 -10 v40 l-12 -10 h-8 z"/>`;
+    if (hertz) svg += `<path class="horn" d="M70 34 q6 6 0 12 M76 28 q10 12 0 24" fill="none"/><text class="value" x="50" y="${h - 6}">${Math.round(hertz)} Hz</text>`;
   } else if (part.type === 'lcd') {
     svg += `<rect class="body" width="${w}" height="${h}" rx="6"/><rect class="screen" x="42" y="48" width="250" height="66" rx="4"/>`;
     pins.inputs.forEach((name, i) => (svg += `<text class="pin-name" x="9" y="${44 + i * GRID}">${name}</text>`));

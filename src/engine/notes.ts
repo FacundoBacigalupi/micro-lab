@@ -137,6 +137,12 @@ export const NOTES: Record<string, Text[]> = {
     { es: 'Un servo en el pin 9 y una perilla en A0: el programa convierte 0 a 1023 en un ángulo de 0 a 180 grados.', en: 'A servo on pin 9 and a knob on A0: the program turns 0 to 1023 into an angle from 0 to 180 degrees.' },
     { es: 'Girá la perilla (potenciómetro) y mirá el brazo del servo seguirla.', en: 'Turn the knob (potentiometer) and watch the servo arm follow it.' },
   ],
+  'ex-buzzer': [
+    { es: 'Un zumbador en el pin 8 y un programa que toca una escala con tone(): do, re, mi, fa, sol y de vuelta.', en: 'A buzzer on pin 8 and a sketch that plays a scale with tone(): C, D, E, F, G and back down.' },
+    { es: 'tone() hace pulsos con la frecuencia de cada nota (los genera el timer 2) y el zumbador suena a ese tono.', en: 'tone() makes pulses at the frequency of each note (timer 2 makes them) and the buzzer sounds at that pitch.' },
+    { es: 'Se oye en la página mientras corre (clic en cualquier lado la primera vez); en Ver podés apagar el sonido.', en: 'You hear it in the page while it runs (click anywhere the first time); in View you can turn the sound off.' },
+    { es: 'La sonda de abajo muestra los pulsos: cuanto más agudo el tono, más juntos están.', en: 'The probe below shows the pulses: the higher the pitch, the closer together they are.' },
+  ],
   'ex-lcd': [
     { es: 'Una pantalla de 16×2 caracteres manejada con la librería LiquidCrystal: usa los pines 8 a 13 (RS, E y D4 a D7).', en: 'A 16×2 character screen driven with the LiquidCrystal library: it uses pins 8 to 13 (RS, E and D4 to D7).' },
     { es: 'Escribe un mensaje arriba y los segundos desde que arrancó la placa abajo.', en: 'It writes a message on top and the seconds since the board started below.' },

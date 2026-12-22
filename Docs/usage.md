@@ -73,6 +73,10 @@ Compiling needs the core of the Pico for `arduino-cli`, which is a large downloa
 
 An 8×8 matrix with a MAX7219: wire DIN, CS and CLK to any three pins and send it bytes with `shiftOut`, as in the «Arduino: matrix» example. Registers 1 to 8 are the rows and 12 turns it off and on; brightness is ignored.
 
+## Buzzer
+
+The «Buzzer» (under the Arduino extension) sounds at the pitch of the pulses that reach its pin, which is what `tone()` makes: the part shows the frequency while it sounds and the page plays it, so a melody can be heard. Browsers only allow sound after you have clicked or pressed a key once in the page; pausing silences it, and **View → Buzzer sound** turns it off. It reads only pulses between 20 Hz and 20 kHz, so a slow blink on its pin makes no sound. The «Arduino: melody» example plays a scale.
+
 ## Screen, servo and brightness
 
 The 16×2 screen is an HD44780 wired with four data lines, for the `LiquidCrystal` library (no custom characters or scrolling). The servo follows the pulses of the `Servo` library. Lights on the board show `analogWrite` as brightness. To compile sketches that use those libraries: `arduino-cli lib install Servo LiquidCrystal`.

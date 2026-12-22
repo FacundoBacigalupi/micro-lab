@@ -998,3 +998,36 @@ describe.skipIf(!hasCompiler())('Raspberry Pi Pico PWM', () => {
     expect(b / samples).toBeCloseTo(0.75, 1);
   }, 120000);
 });
+
+describe('buzzer', () => {
+  const circuit: Circuit = {
+    parts: [{ id: 'c', type: 'clock', x: 0, y: 0 }, { id: 'z', type: 'buzzer', x: 0, y: 0 }],
+    wires: [{ id: 'w', from: { part: 'c', pin: 0 }, to: { part: 'z', pin: 0 } }],
+  };
+  it('reads the pitch from the pulses and goes silent without them', () => {
+    const sim = new Simulator(structuredClone(circuit), () => undefined);
+    // The clock flips each half millisecond: a square wave of 1000 Hz.
+    sim.setFrequency(1000);
+    expect(sim.pitches().get('z')).toBe(0);
+    sim.advance(20);
+    expect(sim.pitches().get('z')).toBeCloseTo(1000, 0);
+    sim.setFrequency(0.001);
+    sim.advance(200);
+    expect(sim.pitches().get('z')).toBe(0);
+  });
+  it('plays the melody of the example, each note close to its pitch (tone() rounds the timer)', () => {
+    const example = EXAMPLES.find((e) => e.id === 'ex-buzzer')!;
+    const sim = new Simulator(example.circuit, () => undefined);
+    const heard: number[] = [];
+    let last = 0;
+    for (let ms = 0; ms < 3000; ms += 5) {
+      sim.advance(5);
+      const hertz = sim.pitches().get('b') ?? 0;
+      if (hertz && !last) heard.push(hertz);
+      last = hertz;
+    }
+    const wanted = [262, 294, 330, 349, 392, 349, 330, 294, 262];
+    expect(heard.slice(0, 9).map(Math.round)).toHaveLength(9);
+    heard.slice(0, 9).forEach((hertz, i) => expect(Math.abs(hertz / wanted[i] - 1)).toBeLessThan(0.02));
+  }, 60000);
+});

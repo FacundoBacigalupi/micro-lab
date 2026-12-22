@@ -48,8 +48,8 @@ const BUILT_IN: Extension[] = [
     id: 'arduino-uno',
     name: 'extArduino',
     description: 'extArduinoText',
-    parts: ['arduino', 'pot', 'servo'],
-    examples: [{ id: 'arduino', title: 'arduinoExamples', ids: ['blink', 'binary', 'echo', 'knob', 'serial', 'fade', 'servo', 'matrix', 'lcd'] }],
+    parts: ['arduino', 'pot', 'servo', 'buzzer'],
+    examples: [{ id: 'arduino', title: 'arduinoExamples', ids: ['blink', 'binary', 'echo', 'knob', 'serial', 'fade', 'servo', 'matrix', 'lcd', 'buzzer'] }],
   },
   { id: 'analyzer', name: 'extAnalyzer', description: 'extAnalyzerText', parts: ['probe'], examples: [] },
   {

@@ -1,5 +1,6 @@
 import type { Mcu, McuModel } from './mcu';
 import { modelOf } from './models';
+import { Buzzer } from './buzzer';
 import { Lcd } from './lcd';
 import { Matrix } from './matrix';
 import { Servo } from './servo';
@@ -34,9 +35,9 @@ interface Source {
 }
 
 /** Something that only listens: it is told the levels of its pins when they may have changed. */
-type Device = Matrix | Servo | Lcd;
+type Device = Matrix | Servo | Lcd | Buzzer;
 
-const DEVICES = { matrix: Matrix, servo: Servo, lcd: Lcd };
+const DEVICES = { matrix: Matrix, servo: Servo, lcd: Lcd, buzzer: Buzzer };
 
 interface Board {
   key: string;
@@ -185,7 +186,7 @@ export class Simulator {
         });
         for (const inner of ports.inputs) pending.push({ key: `${path}/${inner.id}:o0`, path });
         this.build(chip.circuit, resolve, `${path}/`, pending, new Set(stack).add(id));
-      } else if (part.type === 'matrix' || part.type === 'servo' || part.type === 'lcd') {
+      } else if (part.type === 'matrix' || part.type === 'servo' || part.type === 'lcd' || part.type === 'buzzer') {
         this.pendingDevices.push({ path, type: part.type, pins: pins.inputs.length });
       } else if (modelOf(part.type)) {
         this.pendingBoards.push({ path, part });
@@ -416,6 +417,13 @@ export class Simulator {
   pixels(path: string): number[] {
     const device = this.devices.get(path)?.device;
     return device instanceof Matrix ? device.pixels() : [];
+  }
+
+  /** Pitch in Hz of every buzzer by path; 0 when it is silent. */
+  pitches(): Map<string, number> {
+    const found = new Map<string, number>();
+    for (const [path, { device }] of this.devices) if (device instanceof Buzzer) found.set(path, device.pitch(this.time));
+    return found;
   }
 
   /** Angle of the servo at a path. */
