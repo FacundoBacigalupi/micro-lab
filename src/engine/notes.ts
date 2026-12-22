@@ -185,6 +185,16 @@ export const NOTES: Record<string, Text[]> = {
     { es: 'Dibuja un marco, una onda y un punto que rebota. Para mover el punto apaga el viejo y enciende el nuevo.', en: 'It draws a frame, a wave and a dot that bounces. To move the dot it turns the old one off and the new one on.' },
     { es: 'En el analizador se ven los bytes viajando por SDA y SCL: son muchos mensajes cortos, uno por punto.', en: 'The analyzer shows the bytes travelling on SDA and SCL: many short messages, one for each dot.' },
   ],
+  'ex-oled-64x48': [
+    { es: 'La pantalla OLED más chica: 64×48 puntos (el módulo de 0,66"). Se elige en la barra con «Pantalla».', en: 'The smallest OLED screen: 64×48 dots (the 0.66" module). It is chosen in the bar with "Screen".' },
+    { es: 'Su controlador tiene 128 columnas de memoria pero la pantalla muestra solo las 64 del medio: las columnas 32 a 95. Por eso el programa suma 32 (OFFSET) a cada columna antes de mandarla.', en: 'Its controller has 128 columns of memory but the screen shows only the middle 64: columns 32 to 95. That is why the sketch adds 32 (OFFSET) to every column before sending it.' },
+    { es: 'Tiene 6 páginas de 8 filas. El programa dibuja un marco, una onda y un punto que rebota; si se le quita el OFFSET, el dibujo desaparece de la vista.', en: 'It has 6 pages of 8 rows. The sketch draws a frame, a wave and a bouncing dot; without the OFFSET the drawing would fall out of sight.' },
+  ],
+  'ex-oled-sh1106': [
+    { es: 'Una pantalla con el controlador SH1106 (se elige en la barra con «Pantalla»): parece una SSD1306 pero guarda 132 columnas y muestra desde la tercera.', en: 'A screen with the SH1106 controller (chosen in the bar with "Screen"): it looks like an SSD1306 but keeps 132 columns and shows from the third one.' },
+    { es: 'El programa suma 2 (OFFSET) a cada columna. Con un programa de SSD1306 sin ese ajuste, la imagen se vería corrida dos puntos, como en los módulos reales.', en: 'The sketch adds 2 (OFFSET) to every column. With an SSD1306 sketch without that adjustment, the picture would look shifted by two dots, as on real modules.' },
+    { es: 'Solo entiende el modo de página (no tiene el comando 0x20) y no tiene los comandos de desplazamiento automático.', en: 'It only understands the page mode (it has no command 0x20) and has no automatic scrolling commands.' },
+  ],
   'ex-oled-small': [
     { es: 'La pantalla OLED chica: 128×32 puntos, la mitad de alto que la común. Se elige en la barra con «Pantalla».', en: 'The small OLED screen: 128×32 dots, half the height of the usual one. It is chosen in the bar with "Screen".' },
     { es: 'Tiene 4 páginas de 8 filas en vez de 8, así que su memoria es la mitad: el buffer del programa es de 128×4 bytes y las filas van de 0 a 31.', en: 'It has 4 pages of 8 rows instead of 8, so its memory is half: the sketch buffer is 128×4 bytes and the rows go from 0 to 31.' },

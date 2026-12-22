@@ -281,6 +281,16 @@ export const CALLOUTS: Record<string, Callout[]> = {
     c('u:A5', 'A5 es SCL: el reloj de I²C.', 'A5 is SCL: the I²C clock.', 'right'),
     c('d', 'Cada punto de la imagen es un bit de la memoria de la pantalla. Mirá el punto que rebota abajo.', 'Every dot of the picture is a bit of the screen memory. Watch the dot that bounces below.', 'top'),
   ],
+  'ex-oled-64x48': [
+    c('u:A4', 'A4 es SDA: por aquí viajan la dirección 0x3C, la columna (con el OFFSET de 32) y el byte con el punto.', 'A4 is SDA: the address 0x3C, the column (with the OFFSET of 32) and the byte with the dot travel here.', 'right'),
+    c('u:A5', 'A5 es SCL: el reloj de I²C.', 'A5 is SCL: the I²C clock.', 'right'),
+    c('d', 'La pantalla de 64×48: muestra las 64 columnas del medio de la memoria.', 'The 64×48 screen: it shows the middle 64 columns of the memory.', 'top'),
+  ],
+  'ex-oled-sh1106': [
+    c('u:A4', 'A4 es SDA: por aquí viajan la dirección 0x3C, la columna (con el OFFSET de 2) y el byte con el punto.', 'A4 is SDA: the address 0x3C, the column (with the OFFSET of 2) and the byte with the dot travel here.', 'right'),
+    c('u:A5', 'A5 es SCL: el reloj de I²C.', 'A5 is SCL: the I²C clock.', 'right'),
+    c('d', 'La pantalla SH1106: 132 columnas de memoria, se ven desde la tercera.', 'The SH1106 screen: 132 columns of memory, seen from the third one.', 'top'),
+  ],
   'ex-oled-small': [
     c('u:A4', 'A4 es SDA: por aquí viajan la dirección 0x3C, la posición y el byte con el punto.', 'A4 is SDA: the address 0x3C, the position and the byte with the dot travel here.', 'right'),
     c('u:A5', 'A5 es SCL: el reloj de I²C.', 'A5 is SCL: the I²C clock.', 'right'),

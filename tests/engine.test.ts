@@ -1517,6 +1517,18 @@ describe('OLED screen', () => {
     expect(second).not.toEqual(first);
     expect(Math.abs(lit(second) - lit(first))).toBeLessThanOrEqual(1);
   }, 120000);
+  it('draws on the 64×48 and the SH1106 screens with the offsets of their columns', () => {
+    for (const [id, length, columns] of [['ex-oled-64x48', 48 * 16, 64], ['ex-oled-sh1106', 64 * 16, 128]] as const) {
+      const sim = new Simulator(EXAMPLES.find((e) => e.id === id)!.circuit, () => undefined);
+      sim.advance(2500);
+      const bits = [...sim.screen('d')!.bits];
+      const pixel = (x: number, y: number) => (bits[y * 16 + (x >> 3)] >> (7 - (x & 7))) & 1;
+      expect(bits.length).toBe(length);
+      // The frame is whole: its four corners are on the screen, so the offset of the columns is the right one.
+      const last = length / 16 - 1;
+      expect([pixel(0, 0), pixel(columns - 1, 0), pixel(0, last), pixel(columns - 1, last)]).toEqual([1, 1, 1, 1]);
+    }
+  }, 120000);
   it('is reached by the program of the Arduino through TWI', () => {
     const example = EXAMPLES.find((e) => e.id === 'ex-oled')!;
     const sim = new Simulator(example.circuit, () => undefined);
