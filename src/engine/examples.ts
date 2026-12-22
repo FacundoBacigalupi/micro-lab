@@ -414,6 +414,24 @@ const screenOled = sketch(
   ]),
 );
 
+const memoryEeprom = sketch(
+  'eeprom',
+  chip('ex-eeprom', 'Arduino: memoria EEPROM por SPI', [
+    ['u', 'arduino'],
+    // CS on D10, SCK on D13 and SI (MOSI) on D11: outputs 2, 5 and 3 of the board.
+    ['m', 'eeprom', ['u', 2], ['u', 5], ['u', 3]],
+  ]),
+);
+
+const picoEeprom = sketch(
+  'pico-eeprom',
+  chip('ex-pico-eeprom', 'Raspberry Pi Pico: memoria EEPROM por SPI', [
+    ['u', 'pico'],
+    // CS on GP17, SCK on GP18 and SI (MOSI) on GP19.
+    ['m', 'eeprom', ['u', 17], ['u', 18], ['u', 19]],
+  ]),
+);
+
 const picoOled = sketch(
   'pico-oled',
   chip('ex-pico-oled', 'Raspberry Pi Pico: pantalla OLED', [
@@ -595,6 +613,8 @@ export const EXAMPLES: ChipDef[] = [
   screen,
   melody,
   screenOled,
+  memoryEeprom,
+  picoEeprom,
   picoOled,
 ];
 

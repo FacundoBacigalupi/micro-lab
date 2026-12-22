@@ -3,6 +3,7 @@ import { modelOf } from './models';
 import { Buzzer } from './buzzer';
 import { Lcd } from './lcd';
 import { Matrix } from './matrix';
+import { Eeprom25 } from './eeprom';
 import { Oled } from './oled';
 import { Servo } from './servo';
 import { chipId, chipPorts, GATES, isGate, pinsOf } from './parts';
@@ -36,9 +37,9 @@ interface Source {
 }
 
 /** Something that only listens: it is told the levels of its pins when they may have changed. */
-type Device = Matrix | Servo | Lcd | Buzzer | Oled;
+type Device = Matrix | Servo | Lcd | Buzzer | Oled | Eeprom25;
 
-const DEVICES = { matrix: Matrix, servo: Servo, lcd: Lcd, buzzer: Buzzer, oled: Oled };
+const DEVICES = { matrix: Matrix, servo: Servo, lcd: Lcd, buzzer: Buzzer, oled: Oled, eeprom: Eeprom25 };
 
 interface Board {
   key: string;
@@ -162,6 +163,7 @@ export class Simulator {
   /** Puts each screen that is wired to the SDA and SCL pins of a chip on that chip's I²C bus. */
   private attachBuses(): void {
     const screens = [...this.devices.values()].filter((entry) => entry.device instanceof Oled);
+    const memories = [...this.devices.values()].filter((entry) => entry.device instanceof Eeprom25);
     for (const board of this.boards) {
       board.model.i2c?.forEach((bus, index) => {
         const signal = ({ pin, analog }: PinSpec): number | undefined => (analog ? board.analogOut[board.model.analog.indexOf(pin)] : board.outputs[board.model.outputs.indexOf(pin)]);
@@ -169,6 +171,11 @@ export class Simulator {
         const scl = signal(bus.scl);
         const wired = screens.filter(({ inputs }) => inputs[0] === sda && inputs[1] === scl).map(({ device }) => device as Oled);
         board.arduino.attachI2c?.(index, wired);
+      });
+      board.model.spi?.forEach(({ sck, mosi }, index) => {
+        const signal = ({ pin, analog }: PinSpec): number | undefined => (analog ? board.analogOut[board.model.analog.indexOf(pin)] : board.outputs[board.model.outputs.indexOf(pin)]);
+        const wired = memories.filter(({ inputs }) => inputs[1] === signal(sck) && inputs[2] === signal(mosi)).map(({ device }) => device as Eeprom25);
+        board.arduino.attachSpi?.(index, wired);
       });
     }
   }
@@ -202,7 +209,7 @@ export class Simulator {
         });
         for (const inner of ports.inputs) pending.push({ key: `${path}/${inner.id}:o0`, path });
         this.build(chip.circuit, resolve, `${path}/`, pending, new Set(stack).add(id));
-      } else if (part.type === 'matrix' || part.type === 'servo' || part.type === 'lcd' || part.type === 'buzzer' || part.type === 'oled') {
+      } else if (part.type === 'matrix' || part.type === 'servo' || part.type === 'lcd' || part.type === 'buzzer' || part.type === 'oled' || part.type === 'eeprom') {
         this.pendingDevices.push({ path, type: part.type, pins: pins.inputs.length });
       } else if (modelOf(part.type)) {
         this.pendingBoards.push({ path, part });
@@ -441,10 +448,16 @@ export class Simulator {
     return device instanceof Oled ? { bits: device.bitmap(), version: device.version } : undefined;
   }
 
+  /** The bytes stored in the EEPROM at a path. */
+  eeprom(path: string): Uint8Array | undefined {
+    const device = this.devices.get(path)?.device;
+    return device instanceof Eeprom25 ? device.memory : undefined;
+  }
+
   /** How much has been written to all the OLED screens, to know when to draw them again. */
   screenVersion(): number {
     let total = 0;
-    for (const { device } of this.devices.values()) if (device instanceof Oled) total += device.version;
+    for (const { device } of this.devices.values()) if (device instanceof Oled || device instanceof Eeprom25) total += device.version;
     return total;
   }
 

@@ -2,6 +2,7 @@ import { GPIOPinState, RP2040, USBCDC } from 'rp2040js';
 import { bootromB1 } from './bootrom';
 import { I2cBus, type I2cDevice } from './i2c';
 import type { Mcu, McuModel } from './mcu';
+import { SpiBus, type SpiDevice } from './spi';
 
 /** The clock the chip creates for itself: a counter of simulated nanoseconds with alarms. */
 interface SimClock {
@@ -53,6 +54,16 @@ export class Pico implements Mcu {
     // The page plays the computer on the other end of the USB cable.
     this.usb = new USBCDC(this.chip.usbCtrl);
     this.usb.onSerialData = (bytes) => write(new TextDecoder().decode(bytes));
+    // Both SPI controllers shift each word out to the device that is selected; frames wider than 8 bits go as two bytes.
+    this.chip.spi.forEach((controller, index) => {
+      const bus = this.spiBuses[index];
+      controller.onTransmit = (value) => {
+        const bytes = controller.dataBits > 8 ? 2 : 1;
+        let back = 0;
+        for (let i = bytes - 1; i >= 0; i--) back = (back << 8) | bus.transfer((value >> (8 * i)) & 0xff);
+        controller.completeTransmit(back);
+      };
+    });
     // Both I²C controllers hand what the program says to the devices on their bus.
     this.chip.i2c.forEach((controller, index) => {
       const bus = this.buses[index];
@@ -68,6 +79,11 @@ export class Pico implements Mcu {
   }
 
   private readonly buses = [new I2cBus(), new I2cBus()];
+  private readonly spiBuses = [new SpiBus(), new SpiBus()];
+
+  attachSpi(bus: number, devices: SpiDevice[]): void {
+    this.spiBuses[bus]?.set(devices);
+  }
 
   attachI2c(bus: number, devices: I2cDevice[]): void {
     this.buses[bus]?.set(devices);
@@ -158,6 +174,11 @@ export const PICO: McuModel = {
   i2c: [
     { sda: { pin: 4, analog: false }, scl: { pin: 5, analog: false } },
     { sda: { pin: 6, analog: false }, scl: { pin: 7, analog: false } },
+  ],
+  // SPI is the first controller on GP19 (MOSI), GP16 (MISO) and GP18 (SCK); SPI1 is on GP15, GP12 and GP14.
+  spi: [
+    { mosi: { pin: 19, analog: false }, miso: { pin: 16, analog: false }, sck: { pin: 18, analog: false } },
+    { mosi: { pin: 15, analog: false }, miso: { pin: 12, analog: false }, sck: { pin: 14, analog: false } },
   ],
   rows: 16,
   // GP0 to GP15 down the left side, the rest on the right, with the analog ones last.

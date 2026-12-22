@@ -28,6 +28,7 @@ const es = {
   servo: 'Servo',
   buzzer: 'Zumbador',
   oled: 'Pantalla OLED 128×64',
+  eeprom: 'Memoria EEPROM SPI 25LC256',
   lcd: 'Pantalla LCD 16×2',
   analyzer: 'Analizador de ondas',
   clear: 'Limpiar',
@@ -301,6 +302,8 @@ const es = {
   'ex-buzzer': 'Arduino: melodía',
   'ex-oled': 'Arduino: pantalla OLED',
   'ex-pico-oled': 'Raspberry Pi Pico: pantalla OLED',
+  'ex-eeprom': 'Arduino: memoria EEPROM por SPI',
+  'ex-pico-eeprom': 'Raspberry Pi Pico: memoria EEPROM por SPI',
 };
 
 export type Key = keyof typeof es;
@@ -333,6 +336,7 @@ const en: Record<Key, string> = {
   servo: 'Servo',
   buzzer: 'Buzzer',
   oled: 'OLED screen 128×64',
+  eeprom: 'SPI EEPROM memory 25LC256',
   lcd: '16×2 LCD screen',
   analyzer: 'Wave analyzer',
   clear: 'Clear',
@@ -606,6 +610,8 @@ const en: Record<Key, string> = {
   'ex-buzzer': 'Arduino: melody',
   'ex-oled': 'Arduino: OLED screen',
   'ex-pico-oled': 'Raspberry Pi Pico: OLED screen',
+  'ex-eeprom': 'Arduino: SPI EEPROM memory',
+  'ex-pico-eeprom': 'Raspberry Pi Pico: SPI EEPROM memory',
 };
 
 export type Language = 'es' | 'en';

@@ -9,6 +9,7 @@ import { CHALLENGES, TUTORIAL, check } from '../src/engine/challenges';
 import { EXAMPLES } from '../src/engine/examples';
 import { NOTES, noteText } from '../src/engine/notes';
 import { pinsOf } from '../src/engine/parts';
+import { Eeprom25 } from '../src/engine/eeprom';
 import { Oled } from '../src/engine/oled';
 import { parseHex } from '../src/engine/programs';
 import { Simulator } from '../src/engine/simulator';
@@ -1096,5 +1097,63 @@ describe('OLED screen', () => {
     sim.advance(1500);
     const lit = [...sim.screen('d')!.bits].reduce((sum, byte) => sum + byte.toString(2).replace(/0/g, '').length, 0);
     expect(lit).toBeGreaterThan(200);
+  }, 60000);
+});
+
+describe('SPI EEPROM 25LC256', () => {
+  /** One transaction with chip-select low, as a program would do it; returns what came back on MISO. */
+  const talk = (rom: Eeprom25, bytes: number[]) => {
+    rom.step([0]);
+    const back = bytes.map((b) => rom.transfer(b));
+    rom.step([1]);
+    return back;
+  };
+
+  it('answers only while its chip-select is low', () => {
+    const rom = new Eeprom25();
+    expect(rom.selected()).toBe(false);
+    rom.step([0]);
+    expect(rom.selected()).toBe(true);
+  });
+  it('ignores a write until it is enabled, then stores the bytes and disables itself again', () => {
+    const rom = new Eeprom25();
+    talk(rom, [0x02, 0x00, 0x10, 0xaa]);
+    expect(rom.memory[0x10]).toBe(0xff);
+    talk(rom, [0x06]);
+    expect(talk(rom, [0x05, 0])[1] & 2).toBe(2);
+    talk(rom, [0x02, 0x00, 0x10, 0xaa, 0xbb]);
+    expect([rom.memory[0x10], rom.memory[0x11]]).toEqual([0xaa, 0xbb]);
+    expect(talk(rom, [0x05, 0])[1] & 2).toBe(0);
+    talk(rom, [0x02, 0x00, 0x10, 0x00]);
+    expect(rom.memory[0x10]).toBe(0xaa);
+  });
+  it('reads from an address on, one byte per transfer', () => {
+    const rom = new Eeprom25();
+    talk(rom, [0x06]);
+    talk(rom, [0x02, 0x01, 0x00, 1, 2, 3]);
+    expect(talk(rom, [0x03, 0x01, 0x00, 0, 0, 0]).slice(3)).toEqual([1, 2, 3]);
+  });
+  it('wraps a write inside its 64-byte page', () => {
+    const rom = new Eeprom25();
+    talk(rom, [0x06]);
+    talk(rom, [0x02, 0x00, 0x3f, 7, 8]);
+    expect(rom.memory[0x3f]).toBe(7);
+    expect(rom.memory[0x00]).toBe(8);
+    expect(rom.memory[0x40]).toBe(0xff);
+  });
+  it('is reached by the hardware SPI of the Arduino and keeps what the program stores', () => {
+    const example = EXAMPLES.find((e) => e.id === 'ex-eeprom')!;
+    const sim = new Simulator(example.circuit, () => undefined);
+    sim.advance(300);
+    const text = new TextDecoder().decode(sim.eeprom('m')!.slice(0, 9));
+    expect(text).toBe('MICRO LAB');
+    expect(sim.serial('u')).toContain('read back: MICRO LAB');
+  }, 60000);
+  it('is reached by the SPI of the Pico', () => {
+    const example = EXAMPLES.find((e) => e.id === 'ex-pico-eeprom')!;
+    const sim = new Simulator(example.circuit, () => undefined);
+    sim.advance(3000);
+    expect(new TextDecoder().decode(sim.eeprom('m')!.slice(0, 9))).toBe('MICRO LAB');
+    expect(sim.serial('u')).toContain('read back: MICRO LAB');
   }, 60000);
 });

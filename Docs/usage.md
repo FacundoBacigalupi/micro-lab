@@ -67,7 +67,7 @@ Compiling code for it needs another core for `arduino-cli`. When it is missing t
 
 Turn on the «Raspberry Pi Pico» extension and place the chip. It shows GP0 to GP22, GP25 (the light on the board, as GP25 (LED)) and the analog inputs GP26 to GP28, and it runs at 125 MHz. Compile code for it in the page, as with the Uno, or load a `.bin` flash image (the «open folder» button accepts `.hex` and `.bin`). The monitor shows what the program writes to `Serial` (the USB port, which the page answers as a computer would: lines printed before it finishes connecting are lost, as on a real board) and to `Serial1` (UART0, on GP0 and GP1), and what you type goes to both.
 
-Compiling needs the core of the Pico for `arduino-cli`, which is a large download: `npm run core -- pico` shows what it fetches and asks first. A `delay()` puts the chip to sleep and the emulator skips over it, so such programs run at full speed; a loop that never sleeps is slower than real time (about six seconds of waiting for each simulated one, so an empty `loop()` is the worst case). `analogWrite()` works (the pin is switched by the PWM block of the chip, 1 kHz by default). Still missing: I²C and SPI, which need parts to talk to (see the [TODO](../TODO.md)).
+Compiling needs the core of the Pico for `arduino-cli`, which is a large download: `npm run core -- pico` shows what it fetches and asks first. A `delay()` puts the chip to sleep and the emulator skips over it, so such programs run at full speed; a loop that never sleeps is slower than real time (about six seconds of waiting for each simulated one, so an empty `loop()` is the worst case). `analogWrite()` works (the pin is switched by the PWM block of the chip, 1 kHz by default). I²C and SPI work through the OLED screen and the EEPROM.
 
 ## LED matrix
 
@@ -80,6 +80,10 @@ The «Buzzer» (under the Arduino extension) sounds at the pitch of the pulses t
 ## OLED screen and I²C
 
 The «OLED screen 128×64» (under Displays) is an SSD1306 on I²C, address 0x3C, with two pins, SDA and SCL. Wire them to the bus of a chip: A4 (SDA) and A5 (SCL) on the Arduino Uno, or GP4 and GP5 (`Wire`) or GP6 and GP7 (`Wire1`) on the Pico. The page does not draw those wires as signals: when the program talks on the bus, the bytes go to the screen that is wired there, so several screens on different buses work, and a screen wired anywhere else shows nothing. It understands what the usual libraries send (display on and off, addressing modes, page and column, inverse, flips) and the picture written into its memory; it only listens, so reading from it finds nobody. The «OLED screen» examples draw text with `Wire` alone, so no library is needed to compile them.
+
+## SPI EEPROM
+
+The «SPI EEPROM memory 25LC256» (with the Arduino Uno parts) is a 32 kB memory on SPI with three pins: CS, SCK and SI. Wire SCK to D13 and SI to D11 (the hardware SPI of the Uno, used by `SPI.h`) and CS to any pin the sketch drives low to talk to it. What the memory answers (SO, D12) goes back to the chip by itself, so that pin is not drawn, and the wires are not drawn as signals either: the bytes of each transfer go to the memory whose CS is low, so several memories with their own CS pins share the bus. It understands READ, WRITE (inside a 64-byte page, which wraps), WREN, WRDI and the status register; a write is instant, so it is never busy. The part shows its first 8 bytes (`FF` is empty, in grey). Everything is lost when the circuit is built again. On the Pico use the pins `SPI` has by default, SCK on GP18 and SI on GP19 (or GP14 and GP15 for `SPI1`), with CS on any pin. The ATtiny85 has no SPI yet: it has the USI instead.
 
 ## Screen, servo and brightness
 

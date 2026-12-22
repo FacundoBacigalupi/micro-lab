@@ -11,7 +11,9 @@
 - [x] 16×2 LCD screen and servo
 - [x] Buzzer, with sound, and a melody example
 - [x] OLED screen (SSD1306, 128×64) on the I²C bus of the Uno and of the Pico
-- [ ] More I²C and SPI devices (a sensor, an SPI screen, an EEPROM), reading from a device, and I²C on the ATtiny85 (it has USI, not TWI)
+- [x] SPI on the Uno (hardware `SPI.h`) and an EEPROM 25LC256 on it
+- [ ] Draw the SPI and I²C signals (SCK, MOSI, CS, SDA, SCL) so that the analyzer can see them; today only whole bytes are delivered
+- [ ] More I²C and SPI devices (a sensor, an SPI screen), I²C reading from a device, and I²C on the ATtiny85 (it has USI, not TWI)
 - [ ] OLED: the scroll commands, the contrast and a screen of other sizes
 
 ## Gates
@@ -59,7 +61,7 @@
 - [x] Pico: PWM through the emulator's PWM block, with a test
 - [ ] Pico: the cost of busy loops (about 22 million instructions a second in JavaScript, against 125 million on the chip)
 - [x] Pico: I²C, through the OLED screen
-- [ ] Pico: SPI
+- [x] Pico: SPI, through the EEPROM
 - [ ] Load the Pico emulator and the compiled examples only when they are used (the page went from 177 kB to 621 kB, 263 kB compressed, and Vite warns about the size; each compiled Pico example is about 95 kB)
 - [ ] ESP32: no emulator in JavaScript that I know of
 - [x] Extensions made of circuits, loaded from a file or exported from your own (`Docs/extensions.md`)

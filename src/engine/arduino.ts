@@ -2,6 +2,7 @@ import {
   adcConfig,
   AVRADC,
   AVRIOPort,
+  AVRSPI,
   AVRTimer,
   AVRTWI,
   AVRUSART,
@@ -11,6 +12,7 @@ import {
   portBConfig,
   portCConfig,
   portDConfig,
+  spiConfig,
   timer0Config,
   timer1Config,
   timer2Config,
@@ -19,6 +21,7 @@ import {
 } from 'avr8js';
 import { I2cBus, type I2cDevice } from './i2c';
 import type { Mcu, McuModel } from './mcu';
+import { SpiBus, type SpiDevice } from './spi';
 import { PROGRAMS } from './programs';
 
 const CYCLES_PER_MS = 16_000;
@@ -42,6 +45,8 @@ export const UNO: McuModel = {
   analog: ARDUINO_ANALOG,
   // Wire uses A4 (SDA) and A5 (SCL).
   i2c: [{ sda: { pin: 4, analog: true }, scl: { pin: 5, analog: true } }],
+  // The hardware SPI: MOSI on D11, MISO on D12 and SCK on D13.
+  spi: [{ mosi: { pin: 11, analog: false }, miso: { pin: 12, analog: false }, sck: { pin: 13, analog: false } }],
   rows: 12,
   place: (pin, analog) => (analog ? { right: false, row: 6 + pin } : { right: pin >= 8, row: (pin - 2) % 6 }),
   pinName: (pin, analog) => `${analog ? 'A' : 'D'}${pin}`,
@@ -107,6 +112,8 @@ export class Arduino implements Mcu {
       writeByte: (value) => twi.completeWrite(this.i2c.write(value)),
       readByte: () => twi.completeRead(0xff),
     };
+    const spi = new AVRSPI(this.cpu, spiConfig, CYCLES_PER_MS * 1000);
+    spi.onByte = (value) => spi.completeTransfer(this.spi.transfer(value));
     this.usart = new AVRUSART(this.cpu, usart0Config, CYCLES_PER_MS * 1000);
     this.usart.onByteTransmit = (byte) => {
       this.serial = (this.serial + String.fromCharCode(byte)).slice(-4000);
@@ -136,6 +143,11 @@ export class Arduino implements Mcu {
   }
 
   private readonly i2c = new I2cBus();
+  private readonly spi = new SpiBus();
+
+  attachSpi(_bus: number, devices: SpiDevice[]): void {
+    this.spi.set(devices);
+  }
 
   attachI2c(_bus: number, devices: I2cDevice[]): void {
     this.i2c.set(devices);

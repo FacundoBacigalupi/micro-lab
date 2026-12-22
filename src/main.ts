@@ -675,6 +675,7 @@ function extraOf(part: Part): Extra {
   if (part.type === 'servo') return { angle: sim.angle(path) };
   if (part.type === 'buzzer') return { pitch: running ? (sim.pitches().get(path) ?? 0) : 0 };
   if (part.type === 'lcd') return { lines: sim.lines(path) };
+  if (part.type === 'eeprom') return { bytes: [...(sim.eeprom(path)?.slice(0, 8) ?? [])] };
   if (part.type === 'oled') return { bits: sim.screen(path)?.bits };
   const trace = glow.trace(part.id);
   // Only the lights of the board itself are recorded; a switch shows at once.

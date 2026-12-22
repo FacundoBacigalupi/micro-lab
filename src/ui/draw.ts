@@ -12,7 +12,7 @@ export interface Point {
   y: number;
 }
 
-export const BUILTINS: BuiltinType[] = ['switch', 'button', 'clock', 'led', 'hex', 'probe', 'arduino', 'attiny85', 'pico', 'pot', 'matrix', 'servo', 'buzzer', 'oled', 'lcd', 'note', 'high', 'low', 'seg7', 'not', 'and', 'or', 'nand', 'nor', 'xor', 'xnor'];
+export const BUILTINS: BuiltinType[] = ['switch', 'button', 'clock', 'led', 'hex', 'probe', 'arduino', 'attiny85', 'pico', 'pot', 'matrix', 'servo', 'buzzer', 'oled', 'eeprom', 'lcd', 'note', 'high', 'low', 'seg7', 'not', 'and', 'or', 'nand', 'nor', 'xor', 'xnor'];
 
 /** Gates are called the same in every language. */
 export function partName(type: BuiltinType): string {
@@ -45,6 +45,7 @@ export function size(part: Part): { w: number; h: number } {
   if (part.type === 'servo') return { w: 100, h: 100 };
   if (part.type === 'buzzer') return { w: 100, h: 80 };
   if (part.type === 'oled') return { w: 300, h: 170 };
+  if (part.type === 'eeprom') return { w: 200, h: 120 };
   if (part.type === 'lcd') return { w: 300, h: 160 };
   if (part.type === 'note') return { w: Math.max(80, Math.ceil((noteText(part.label, language).length * 7.5 + 24) / GRID) * GRID), h: 40 };
   if (isGate(part.type)) return { w: 60, h: 40 };
@@ -68,7 +69,7 @@ export function pinPosition(part: Part, side: 'i' | 'o', index: number): Point {
   }
   if (isBox(part)) return { x, y: 40 + index * GRID };
   if (part.type === 'hex' || part.type === 'seg7') return { x, y: 20 + index * GRID };
-  if (part.type === 'matrix' || part.type === 'servo' || part.type === 'buzzer' || part.type === 'oled' || part.type === 'lcd') return { x, y: 40 + index * GRID };
+  if (part.type === 'matrix' || part.type === 'servo' || part.type === 'buzzer' || part.type === 'oled' || part.type === 'eeprom' || part.type === 'lcd') return { x, y: 40 + index * GRID };
   return { x, y: count === 2 ? 10 + index * 20 : h / 2 };
 }
 
@@ -105,6 +106,8 @@ export interface Extra {
   angle?: number;
   /** What an OLED screen shows: 64 rows of 16 bytes. */
   bits?: Uint8Array;
+  /** The first bytes stored in an EEPROM. */
+  bytes?: number[];
   /** Frequency a buzzer sounds at, in Hz. */
   pitch?: number;
   /** 0 to 1, for a light driven with PWM. */
@@ -205,6 +208,14 @@ export function drawPart(part: Part, level: (side: 'i' | 'o', index: number) => 
       }
     }
     if (lit) svg += `<path class="oled-on" d="${lit}"/>`;
+  } else if (part.type === 'eeprom') {
+    svg += `<rect class="body" width="${w}" height="${h}" rx="6"/>`;
+    pins.inputs.forEach((name, i) => (svg += `<text class="pin-name" x="9" y="${44 + i * GRID}">${name}</text>`));
+    svg += `<text class="value" x="110" y="52">25LC256</text>`;
+    // The first 8 bytes, two rows of four.
+    (extra.bytes ?? []).forEach((byte, i) => {
+      svg += `<text class="${byte === 0xff ? 'unlit' : 'lit-text'}" x="${60 + (i % 4) * 36}" y="${84 + Math.floor(i / 4) * 22}">${byte.toString(16).padStart(2, '0').toUpperCase()}</text>`;
+    });
   } else if (part.type === 'buzzer') {
     const hertz = extra.pitch ?? 0;
     svg += `<rect class="body" width="${w}" height="${h}" rx="6"/>`;

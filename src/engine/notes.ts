@@ -149,6 +149,16 @@ export const NOTES: Record<string, Text[]> = {
     { es: 'I²C usa solo dos cables para muchos dispositivos: cada uno responde a una dirección (esta pantalla, la 0x3C).', en: 'I²C uses just two wires for many devices: each answers to an address (this screen, 0x3C).' },
     { es: 'Dibuja letras con una fuente chica que está en el propio programa, y el reloj de abajo se actualiza cada cuarto de segundo.', en: 'It draws letters with a small font kept in the sketch itself, and the clock below updates every quarter second.' },
   ],
+  'ex-eeprom': [
+    { es: 'Una memoria EEPROM de 32 kB (25LC256) en el bus SPI del Arduino: CS en el pin 10, SCK en el 13 y SI (MOSI) en el 11. Lo que contesta (SO, pin 12) vuelve solo al chip.', en: 'A 32 kB EEPROM (25LC256) on the SPI bus of the Arduino: CS on pin 10, SCK on 13 and SI (MOSI) on 11. What it answers (SO, pin 12) goes back to the chip by itself.' },
+    { es: 'SPI usa un cable de selección (CS) por dispositivo: solo contesta el que lo tiene en bajo. Cada byte que sale por MOSI trae otro de vuelta por MISO.', en: 'SPI uses one select wire (CS) per device: only the one with it low answers. Every byte shifted out on MOSI brings another one back on MISO.' },
+    { es: 'Para escribir hay que mandar antes WREN (0x06); después WRITE (0x02) con la dirección de 16 bits y los datos. Para leer, READ (0x03) y la dirección.', en: 'To write you first send WREN (0x06); then WRITE (0x02) with the 16-bit address and the data. To read, READ (0x03) and the address.' },
+    { es: 'El programa guarda «MICRO LAB» y lo lee de vuelta por el monitor serie; la pieza muestra sus primeros 8 bytes.', en: 'The sketch stores "MICRO LAB" and reads it back to the serial monitor; the part shows its first 8 bytes.' },
+  ],
+  'ex-pico-eeprom': [
+    { es: 'La misma memoria EEPROM en una Raspberry Pi Pico: SCK en GP18, SI (MOSI) en GP19 y CS en GP17. Son los pines por defecto de SPI en la Pico.', en: 'The same EEPROM on a Raspberry Pi Pico: SCK on GP18, SI (MOSI) on GP19 and CS on GP17. These are the default SPI pins on the Pico.' },
+    { es: 'El programa casi no cambia respecto del Arduino: solo el pin de CS.', en: 'The sketch hardly changes from the Arduino one: only the CS pin.' },
+  ],
   'ex-pico-oled': [
     { es: 'La misma pantalla OLED en una Raspberry Pi Pico: SDA en GP4 y SCL en GP5, que es lo que usa Wire por defecto en la Pico.', en: 'The same OLED screen on a Raspberry Pi Pico: SDA on GP4 and SCL on GP5, which is what Wire uses by default on the Pico.' },
     { es: 'El programa es el mismo que el del Arduino: cambia el chip, no el código que habla con la pantalla.', en: 'The sketch is the same as the Arduino one: the chip changes, not the code that talks to the screen.' },

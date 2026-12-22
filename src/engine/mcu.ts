@@ -4,6 +4,7 @@
  */
 
 import type { I2cDevice } from './i2c';
+import type { SpiDevice } from './spi';
 
 /** A pin of a model, as the pin list of the model names it. */
 export interface PinSpec {
@@ -29,6 +30,8 @@ export interface Mcu {
   analogOutput(pin: number): number | null;
   /** Puts these devices on I²C bus number `bus` of the chip (see `McuModel.i2c`), in place of the ones before. */
   attachI2c?(bus: number, devices: I2cDevice[]): void;
+  /** Puts these devices on SPI bus number `bus` of the chip (see `McuModel.spi`), in place of the ones before. */
+  attachSpi?(bus: number, devices: SpiDevice[]): void;
 }
 
 export interface McuModel {
@@ -50,6 +53,8 @@ export interface McuModel {
   pinName(pin: number, analog: boolean): string;
   /** The I²C buses of the chip and the pins each one uses, if the emulator has them. */
   i2c?: { sda: PinSpec; scl: PinSpec }[];
+  /** The SPI controllers of the chip and the pins each one uses, if the emulator has them. */
+  spi?: { mosi: PinSpec; miso: PinSpec; sck: PinSpec }[];
   /** Board identifier that `arduino-cli` compiles for. */
   fqbn: string;
   /** What the compiler gives back: an Intel `.hex` (AVR) or a flash image `.bin` (RP2040). */
