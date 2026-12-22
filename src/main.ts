@@ -1010,6 +1010,7 @@ function setProgram(part: Part, program: string, code?: number[]): void {
   remember();
   part.program = program;
   part.code = code;
+  part.codeRef = undefined;
   changed();
 }
 

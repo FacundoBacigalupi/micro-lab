@@ -70,5 +70,6 @@ export interface McuModel {
   defaultProgram: string;
   /** The sketch the editor starts with. */
   defaultSketch: string;
-  create(program: number[], start: number): Mcu;
+  /** `ref` names a program the model loads by itself when `program` is empty. */
+  create(program: number[], start: number, ref?: string): Mcu;
 }

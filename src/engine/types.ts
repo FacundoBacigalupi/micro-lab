@@ -23,6 +23,8 @@ export interface Part {
   on?: boolean;
   /** A note that points: the part it points at, or `part:PIN` for one of its pins (by the name the part draws). */
   target?: string;
+  /** A compiled example the page loads when it is used (a key of `sketches-pico.json`), for a part whose `code` is empty. */
+  codeRef?: string;
   /** The frequency of a clock, in Hz; without it the clock follows the general one. */
   freq?: number;
   /** Size of a frame. */

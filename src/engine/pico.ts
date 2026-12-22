@@ -1,204 +1,107 @@
-import { GPIOPinState, RP2040, USBCDC } from 'rp2040js';
-import { bootromB1 } from './bootrom';
-import { I2cBus, i2cBits, i2cWaveform, type I2cDevice, type I2cStep } from './i2c';
+import type { I2cDevice } from './i2c';
 import type { Mcu, McuModel } from './mcu';
-import { SpiBus, waveform, type SpiDevice } from './spi';
-
-/** The clock the chip creates for itself: a counter of simulated nanoseconds with alarms. */
-interface SimClock {
-  readonly nanos: number;
-  readonly nanosToNextAlarm: number;
-  tick(deltaNanos: number): void;
-  createAlarm(callback: () => void): { schedule(deltaNanos: number): void };
-}
-
-/** The system clock of the chip: every instruction takes some number of cycles at 125 MHz. */
-const CYCLE_NANOS = 1e9 / 125_000_000;
-const FLASH_START = 0x10000000;
+import type { SpiDevice } from './spi';
 
 /** The pins of the circuit: GP0 to GP22 and GP25 (the light on the board), then the analog GP26 to GP28. */
-const DIGITAL = [...Array.from({ length: 23 }, (_, i) => i), 25];
+export const DIGITAL = [...Array.from({ length: 23 }, (_, i) => i), 25];
 const ANALOG = [26, 27, 28];
 
+type PicoChip = typeof import('./pico-chip');
+let loaded: PicoChip | undefined;
+let loading: Promise<PicoChip> | undefined;
+
+/** Loads the emulator of the chip (the largest part of the page), once; a page with no Pico never asks for it. */
+export function loadPico(): Promise<PicoChip> {
+  loading ??= import('./pico-chip').then((module) => (loaded = module));
+  return loading;
+}
+
+let images: Record<string, number[]> | undefined;
+
+/** Loads the compiled Pico examples, once, and gives the words of one of them. */
+export async function loadPicoSketch(ref?: string): Promise<number[]> {
+  if (!images) {
+    const raw = (await import('./sketches-pico.json')).default as Record<string, string>;
+    images = Object.fromEntries(Object.entries(raw).map(([name, bin]) => [name, wordsOf(Uint8Array.from(atob(bin), (c) => c.charCodeAt(0)))]));
+  }
+  return ref ? (images[ref] ?? []) : [];
+}
+
 /**
- * An emulated Raspberry Pi Pico (RP2040, ARM Cortex-M0+ at 125 MHz). The program is the flash image
- * as little-endian 32-bit words, which start at 0x10000000 with the second stage boot loader.
+ * The chip while its emulator is still being loaded: it sits idle and remembers what it is told, and
+ * starts the real one with all of that as soon as the emulator arrives.
  */
-export class Pico implements Mcu {
-  private readonly chip: RP2040;
-  private readonly clock: SimClock;
+class LazyPico implements Mcu {
+  private inner?: Mcu;
+  private now: number;
+  private serialText = '';
+  private readonly analog = new Map<number, number>();
+  private readonly i2c = new Map<number, I2cDevice[]>();
+  private readonly i2cWatch = new Map<number, boolean>();
+  private readonly spi = new Map<number, SpiDevice[]>();
+  private sent = '';
   onChange: (time: number) => void = () => {};
   onLines?: (time: number) => void;
-  /** What the program wrote to the USB serial port (`Serial`) and to UART0 (`Serial1`). */
-  serial = '';
-  private readonly usb: USBCDC;
 
   constructor(
     program: number[],
-    private readonly start: number,
+    start: number,
+    ref?: string,
   ) {
-    this.chip = new RP2040();
-    // The emulator reports every register it does not model, which is most of them and not useful here.
-    this.chip.logger = { debug() {}, info() {}, warn() {}, error() {} };
-    this.chip.loadBootrom(bootromB1);
-    this.clock = this.chip.clock as unknown as SimClock;
-    const flash = this.chip.flash;
-    program.forEach((word, i) => {
-      if (i * 4 + 3 < flash.length) new DataView(flash.buffer, flash.byteOffset).setUint32(i * 4, word >>> 0, true);
+    this.now = start;
+    void Promise.all([loadPico(), ref ? loadPicoSketch(ref) : program]).then(([module, words]) => {
+      const chip = module.createPico(words, start);
+      chip.onChange = (time) => this.onChange(time);
+      chip.onLines = (time) => (this.onLines ?? this.onChange)(time);
+      for (const [pin, level] of this.analog) chip.setAnalog(pin, level);
+      for (const [bus, devices] of this.i2c) chip.attachI2c?.(bus, devices);
+      for (const [bus, watched] of this.i2cWatch) chip.watchI2c?.(bus, watched);
+      for (const [bus, devices] of this.spi) chip.attachSpi?.(bus, devices);
+      if (this.sent) chip.send(this.sent);
+      this.inner = chip;
+      chip.run(this.now);
+      this.onChange(chip.time);
     });
-    // Starts at the second stage loader, as the boot ROM would leave it.
-    this.chip.core.PC = FLASH_START;
-    for (const pin of DIGITAL) this.chip.gpio[pin].addListener(() => this.onChange(this.time));
-    const write = (text: string) => {
-      this.serial = (this.serial + text).slice(-4000);
-    };
-    this.chip.uart[0].onByte = (byte) => write(String.fromCharCode(byte));
-    // The page plays the computer on the other end of the USB cable.
-    this.usb = new USBCDC(this.chip.usbCtrl);
-    this.usb.onSerialData = (bytes) => write(new TextDecoder().decode(bytes));
-    // Both SPI controllers shift each word out to the device that is selected; frames wider than 8 bits go as two bytes.
-    this.chip.spi.forEach((controller, index) => {
-      const bus = this.spiBuses[index];
-      controller.onTransmit = (value) => {
-        const bits = controller.dataBits;
-        const bytes = bits > 8 ? 2 : 1;
-        let back = 0;
-        for (let i = bytes - 1; i >= 0; i--) back = (back << 8) | bus.transfer((value >> (8 * i)) & 0xff);
-        // The word takes as long as the clock of the bus says; the lines move meanwhile, so the circuit can see them.
-        const total = (bits / Math.max(1, controller.clockFrequency)) * 1e9;
-        for (const edge of waveform(value, back, bits, controller.spiMode, false)) {
-          this.clock
-            .createAlarm(() => {
-              this.lines[index] = { sck: edge.sck, mosi: edge.mosi, miso: edge.miso, busy: true };
-              this.onChange(this.time);
-            })
-            .schedule(Math.max(1, edge.at * total));
-        }
-        this.clock
-          .createAlarm(() => {
-            this.lines[index].busy = false;
-            controller.completeTransmit(back);
-          })
-          .schedule(Math.max(2, total));
-      };
-    });
-    // Both I²C controllers hand what the program says to the devices on their bus.
-    this.chip.i2c.forEach((controller, index) => {
-      const bus = this.buses[index];
-      // Each step takes as long as the clock of the bus says (100 kHz); the lines move meanwhile, so the circuit can see them.
-      const step = (what: I2cStep, done: () => void) => {
-        const total = i2cBits(what) * 10000;
-        for (const edge of i2cWaveform(what)) {
-          this.clock
-            .createAlarm(() => {
-              const lines = this.i2cLines[index];
-              // A step repeats levels the lines already have: only a real change is worth waking the circuit.
-              if (edge.sda === lines.sda && edge.scl === lines.scl) return;
-              this.i2cLines[index] = { sda: edge.sda, scl: edge.scl };
-              if (this.i2cWatched[index]) (this.onLines ?? this.onChange)(this.time);
-            })
-            .schedule(Math.max(1, edge.at * total));
-        }
-        this.clock.createAlarm(done).schedule(total);
-      };
-      controller.onStart = () => step({ kind: 'start' }, () => controller.completeStart());
-      controller.onConnect = (address, mode) => {
-        const ack = bus.connect(address, mode === 0);
-        step({ kind: 'byte', value: (address << 1) | (mode === 0 ? 0 : 1), ack }, () => controller.completeConnect(ack));
-      };
-      controller.onWriteByte = (value) => {
-        const ack = bus.write(value);
-        step({ kind: 'byte', value, ack }, () => controller.completeWrite(ack));
-      };
-      controller.onReadByte = (ack) => {
-        const value = bus.read();
-        step({ kind: 'byte', value, ack }, () => controller.completeRead(value));
-      };
-      controller.onStop = () => {
-        bus.stop();
-        step({ kind: 'stop' }, () => controller.completeStop());
-      };
-    });
-  }
-
-  private readonly buses = [new I2cBus(), new I2cBus()];
-  /** The lines of each I²C bus as the last step left them. */
-  private readonly i2cLines = [0, 1].map(() => ({ sda: 1, scl: 1 }));
-  private readonly i2cWatched = [true, true];
-
-  watchI2c(bus: number, watched: boolean): void {
-    this.i2cWatched[bus] = watched;
-  }
-  private readonly spiBuses = [new SpiBus(), new SpiBus()];
-  /** The lines of each SPI bus as the last transfer left them. */
-  private readonly lines = [0, 1].map(() => ({ sck: 0, mosi: 0, miso: 0, busy: false }));
-
-  spiMiso(bus: number): number {
-    return this.lines[bus]?.miso ?? 0;
-  }
-
-  attachSpi(bus: number, devices: SpiDevice[]): void {
-    this.spiBuses[bus]?.set(devices);
-  }
-
-  attachI2c(bus: number, devices: I2cDevice[]): void {
-    this.buses[bus]?.set(devices);
   }
 
   get time(): number {
-    return this.start + this.clock.nanos / 1e6;
+    return this.inner?.time ?? this.now;
   }
-
+  get serial(): string {
+    return this.inner?.serial ?? this.serialText;
+  }
   run(until: number): void {
-    const end = (until - this.start) * 1e6;
-    const { core } = this.chip;
-    while (this.clock.nanos < end) {
-      if (core.waiting) {
-        // Asleep until the next timer or interrupt: jump straight to it, but not past the end of the slice.
-        this.clock.tick(Math.max(1, Math.min(this.clock.nanosToNextAlarm, end - this.clock.nanos)));
-      } else {
-        this.clock.tick(core.executeInstruction() * CYCLE_NANOS);
-      }
-    }
+    this.now = Math.max(this.now, until);
+    this.inner?.run(until);
   }
-
   send(text: string): void {
-    for (const byte of new TextEncoder().encode(text)) {
-      this.chip.uart[0].feedByte(byte);
-      this.usb.sendSerialByte(byte);
-    }
+    if (this.inner) this.inner.send(text);
+    else this.sent += text;
   }
-
   setAnalog(pin: number, level: number): void {
-    // The converter has 12 bits, and the inputs reach 3.3 V.
-    this.chip.adc.channelValues[pin - 26] = Math.round((level / 1023) * 4095);
+    this.analog.set(pin, level);
+    this.inner?.setAnalog(pin, level);
   }
-
-  analogOutput(pin: number): number | null {
-    const state = this.chip.gpio[pin].value;
-    return state === GPIOPinState.High ? 1 : state === GPIOPinState.Low ? 0 : null;
-  }
-
   drive(pin: number, external: number | null): number {
-    const gpio = this.chip.gpio[pin];
-    const state = gpio.value;
-    // A pin the SPI controller owns (function 1) follows the lines of the bus.
-    const bus = PICO.spi!.findIndex((s) => s.sck.pin === pin || s.mosi.pin === pin);
-    if (bus >= 0 && gpio.functionSelect === 1 && this.chip.spi[bus].enabled) {
-      const line = this.lines[bus];
-      if (PICO.spi![bus].mosi.pin === pin) return line.mosi;
-      return line.busy ? line.sck : (this.chip.spi[bus].spiMode >> 1) & 1;
-    }
-    // A pin the I²C controller owns (function 3) follows the lines of the bus.
-    const wire = PICO.i2c!.findIndex((b) => b.sda.pin === pin || b.scl.pin === pin);
-    if (wire >= 0 && gpio.functionSelect === 3 && (this.chip.i2c[wire].enable & 1) === 1) {
-      return PICO.i2c![wire].sda.pin === pin ? this.i2cLines[wire].sda : this.i2cLines[wire].scl;
-    }
-    // With nothing wired, a pull-up holds the pin high.
-    const input = external ?? (state === GPIOPinState.InputPullUp ? 1 : 0);
-    gpio.setInputValue(input === 1);
-    if (state === GPIOPinState.High) return 1;
-    return state === GPIOPinState.Low ? 0 : input;
+    return this.inner ? this.inner.drive(pin, external) : (external ?? 0);
+  }
+  analogOutput(pin: number): number | null {
+    return this.inner ? this.inner.analogOutput(pin) : null;
+  }
+  attachI2c(bus: number, devices: I2cDevice[]): void {
+    this.i2c.set(bus, devices);
+    this.inner?.attachI2c?.(bus, devices);
+  }
+  watchI2c(bus: number, watched: boolean): void {
+    this.i2cWatch.set(bus, watched);
+    this.inner?.watchI2c?.(bus, watched);
+  }
+  attachSpi(bus: number, devices: SpiDevice[]): void {
+    this.spi.set(bus, devices);
+    this.inner?.attachSpi?.(bus, devices);
+  }
+  spiMiso(bus: number): number {
+    return this.inner?.spiMiso?.(bus) ?? 0;
   }
 }
 
@@ -268,5 +171,10 @@ void loop() {
   delay(500);
 }
 `,
-  create: (program, start) => new Pico(program, start),
+  create: (program, start, ref) => {
+    if (!loaded) return new LazyPico(program, start, ref);
+    if (!ref) return loaded.createPico(program, start);
+    // Examples whose image is already here start at once; otherwise the chip waits for it.
+    return images ? loaded.createPico(images[ref] ?? [], start) : new LazyPico(program, start, ref);
+  },
 };

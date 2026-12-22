@@ -252,9 +252,10 @@ export class Simulator {
   /** Creates the emulator of a microcontroller part, or keeps the running one. */
   private boot(path: string, part: Part, previous?: Simulator): void {
     const model = modelOf(part.type)!;
+    const ref = part.program === 'custom' && !part.code?.length ? part.codeRef : undefined;
     const program = part.program === 'custom' ? (part.code ?? []) : (model.programs[part.program ?? model.defaultProgram] ?? model.programs[model.defaultProgram]);
-    const key = `${path} ${program.join()}`;
-    const arduino = previous?.boards.find((b) => b.key === key)?.arduino ?? model.create(program, this.time);
+    const key = `${path} ${ref ?? program.join()}`;
+    const arduino = previous?.boards.find((b) => b.key === key)?.arduino ?? model.create(program, this.time, ref);
     const board: Board = {
       key,
       path,

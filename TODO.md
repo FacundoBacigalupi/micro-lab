@@ -67,7 +67,7 @@
 - [ ] Pico: the cost of busy loops (about 22 million instructions a second in JavaScript, against 125 million on the chip)
 - [x] Pico: I²C, through the OLED screen
 - [x] Pico: SPI, through the EEPROM
-- [ ] Load the Pico emulator and the compiled examples only when they are used (the page went from 177 kB to 621 kB, 263 kB compressed, and Vite warns about the size; each compiled Pico example is about 95 kB)
+- [x] The Pico emulator (`pico-chip.ts`) and its compiled examples (`sketches-pico.json`) load only when a Pico is in the circuit: the main script went from 1038 kB to 386 kB (the emulator is a 163 kB chunk and the examples a 492 kB one). The chip sits idle until its emulator arrives
 - [ ] ESP32: no emulator in JavaScript that I know of
 - [x] Extensions made of circuits, loaded from a file or exported from your own (`Docs/extensions.md`)
 - [ ] Extensions that add parts, which needs code: decide how to run it safely, and ask before installing a toolchain

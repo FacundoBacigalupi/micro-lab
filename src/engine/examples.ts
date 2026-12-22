@@ -1,5 +1,4 @@
 import { applyNotes } from './notes';
-import { wordsOf } from './pico';
 import { parseHex } from './programs';
 import sketches from './sketches.json';
 import type { BuiltinType, ChipDef, Circuit, Part } from './types';
@@ -349,9 +348,9 @@ const echo = board(
 function sketch(name: keyof typeof sketches, def: ChipDef, wires: Circuit['wires'] = []): ChipDef {
   def.circuit.wires.push(...wires);
   const part = def.circuit.parts.find((p) => p.type === 'arduino' || p.type === 'attiny85' || p.type === 'pico')!;
-  const built = sketches[name] as { source: string; hex?: string; bin?: string };
-  const code = built.bin ? wordsOf(Uint8Array.from(atob(built.bin), (c) => c.charCodeAt(0))) : parseHex(built.hex!);
-  Object.assign(part, { program: 'custom', source: built.source, code });
+  const built = sketches[name] as { source: string; hex?: string };
+  // The image of a Pico sketch is big and loaded when the example runs; the AVR hex travels with the page.
+  Object.assign(part, { program: 'custom', source: built.source, ...(built.hex ? { code: parseHex(built.hex) } : { code: [], codeRef: name }) });
   return def;
 }
 

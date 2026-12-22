@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { compile, findCli } from '../server/compile';
 import { UNO } from '../src/engine/arduino';
-import { PICO_TEST_BLINK, wordsOf } from '../src/engine/pico';
+import { PICO_TEST_BLINK, loadPico, loadPicoSketch, wordsOf } from '../src/engine/pico';
 import { Analyzer, duty } from '../src/engine/analyzer';
 import { busWires } from '../src/engine/bus';
 import { CHALLENGES, TUTORIAL, check } from '../src/engine/challenges';
@@ -20,6 +20,12 @@ import { parseHex } from '../src/engine/programs';
 import { Simulator } from '../src/engine/simulator';
 import { route } from '../src/ui/router';
 import type { ChipDef, Circuit } from '../src/engine/types';
+
+// The Pico emulator loads on demand, so tests that run one wait for it first.
+beforeAll(async () => {
+  await loadPico();
+  await loadPicoSketch();
+});
 
 describe('propagation delay', () => {
   const chain: Circuit = {
