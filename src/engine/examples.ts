@@ -180,7 +180,10 @@ const counter4 = chip('ex-counter-4', 'Contador de 4 bits', [
   ['Q2', 'led', 'f2'],
   ['Q1', 'led', 'f1'],
   ['Q0', 'led', 'f0'],
-  ['hex', 'hex', 'f3', 'f2', 'f1', 'f0'],
+  // The bits settle one after another; a register copies them when the clock falls, so the display is steady.
+  ['nclk', 'not', 'CLK'],
+  ['shown', 'chip:ex-register-4', 'f0', 'f1', 'f2', 'f3', 'nclk'],
+  ['hex', 'hex', ['shown', 3], ['shown', 2], ['shown', 1], ['shown', 0]],
 ]);
 
 // The same counter, with probes to watch each bit halve the frequency.
@@ -243,7 +246,9 @@ const cpu = chip('ex-cpu', 'Computador mínimo', [
   ['zero', 'low'],
   ['add', 'chip:ex-adder-4', 'a0', 'a1', 'a2', 'a3', ['rom', 1], ['rom', 2], ['rom', 3], ['rom', 4], 'zero'],
   ['acc', 'chip:ex-register-4', ['add', 0], ['add', 1], ['add', 2], ['add', 3], 'CLK'],
-  ['hex', 'hex', ['acc', 3], ['acc', 2], ['acc', 1], ['acc', 0]],
+  // The display shows what a register copied when the clock fell, when everything has settled.
+  ['shown', 'chip:ex-register-4', ['acc', 0], ['acc', 1], ['acc', 2], ['acc', 3], 'nclk'],
+  ['hex', 'hex', ['shown', 3], ['shown', 2], ['shown', 1], ['shown', 0]],
   ['ADD', 'led', ['rom', 0]],
   ['PC0', 'led', 'p0'],
   ['PC1', 'led', 'p1'],
