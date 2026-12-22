@@ -47,7 +47,7 @@
 - [x] Checked in a browser: «Point at…», «Remove the arrow», «Frame the selection» and the frame grip
 - [x] Export and import checked in a browser (a chip with its folder survives; a wrong file is refused)
 - [x] Deleting a library chip checked in a browser (refused when another chip or a board uses it; the tab of a deleted chip stays as unsaved)
-- [ ] Vitest fails with "no tests" when started from a path with a lowercase drive letter (`c:\`): use `C:\`
+- [x] `npm test` runs Vitest from an upper-case drive letter (`scripts/test.mjs`); calling `vitest` directly from `c:\` still finds no tests
 
 ## Extensions
 
