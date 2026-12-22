@@ -155,6 +155,89 @@ log((await ids()).length === 1 && (await wires()) === 0, 'deleting the light rem
 await key('z', 'KeyZ', 2);
 log((await ids()).length === 2 && (await wires()) === 1, 'undo brings the light and the wire back');
 
+// The selection of a tab is kept while another tab is shown.
+const picked = await ev(`document.querySelectorAll('.part.selected').length`);
+await click(...(await centre(`[data-part="${ledId}"]`)).slice(0, 2));
+const mine = await ev(`[...document.querySelectorAll('.part.selected')].map(g=>g.dataset.part).join()`);
+await ev(`document.querySelector('#tabs [data-tab="new"]').click(); 1`); await wait(400);
+await ev(`document.querySelector('#tabs [data-tab="0"]').click(); 1`); await wait(400);
+log(mine !== '' && (await ev(`[...document.querySelectorAll('.part.selected')].map(g=>g.dataset.part).join()`)) === mine, 'the selection comes back when returning to a tab (' + picked + ' before)');
+
+// Copy, paste, duplicate and cut: on the switch, the light and their wire.
+await ev(`document.activeElement && document.activeElement.blur()`);
+await key('a', 'KeyA', 2);
+await key('c', 'KeyC', 2);
+await key('v', 'KeyV', 2);
+log((await ids()).length === 4 && (await wires()) === 2, 'copy and paste doubles the parts and the wire (' + (await ids()).length + ' parts, ' + (await wires()) + ' wires)');
+await key('z', 'KeyZ', 2);
+log((await ids()).length === 2 && (await wires()) === 1, 'undo removes the pasted copy');
+const menuItem = async (top, label) => {
+  await ev(`document.querySelector('[data-menu-top="${top}"]').click(); 1`); await wait(300);
+  const pos = await ev(`(()=>{const s=[...document.querySelectorAll('.menu-item span')].find(s=>s.textContent===${JSON.stringify(label)});if(!s)return null;const r=s.getBoundingClientRect();return [r.x+5,r.y+5]})()`);
+  if (pos) await click(pos[0], pos[1]);
+  else await key('Escape', 'Escape');
+  await wait(300);
+  return !!pos;
+};
+await key('a', 'KeyA', 2);
+log(await menuItem('edit', 'Duplicate'), 'the Edit menu offers Duplicate');
+log((await ids()).length === 4 && (await wires()) === 2, 'Duplicate adds a copy with its wire (' + (await ids()).length + ' parts, ' + (await wires()) + ' wires)');
+await key('z', 'KeyZ', 2);
+await key('a', 'KeyA', 2);
+await key('x', 'KeyX', 2);
+log((await ids()).length === 0, 'cut takes the parts off the board');
+await key('v', 'KeyV', 2);
+log((await ids()).length === 2 && (await wires()) === 1, 'paste after cut brings the parts and the wire back');
+
+// A chip from the selection: the board keeps one chip part wired as before, and the library gets the circuit.
+await key('a', 'KeyA', 2);
+// The pasted parts have new ids.
+const [cx, cy] = await centre('.part[data-part]', true);
+await click(cx, cy, 'right');
+await wait(200);
+const chipPos = await ev(`(()=>{const s=[...document.querySelectorAll('.menu-item span')].find(s=>s.textContent==='Make a circuit from the selection');if(!s)return null;const r=s.getBoundingClientRect();return [r.x+5,r.y+5]})()`);
+log(!!chipPos, 'menu has "Make a circuit from the selection"');
+if (chipPos) {
+  await click(...chipPos);
+  await wait(600);
+  // The palette asks for the name of the new circuit, already filled in.
+  log(await ev(`/Circuit/.test(document.querySelector('#palette input.inline')?.value ?? '')`), 'the library asks for a name for the new circuit');
+  await key('Enter', 'Enter');
+  const typesOnBoard = await ev(`[...document.querySelectorAll('.part[data-part]')].length`);
+  log(typesOnBoard === 1, 'the board keeps one chip in place of the selection (' + typesOnBoard + ' parts)');
+  log((await ev(`document.querySelectorAll('#palette button').length`)) > 0 && (await ev(`/Circuit 1/.test(document.querySelector('#palette').textContent)`)), 'the library lists the new circuit');
+}
+
+// Split editor: View -> Split shows another tab in a second pane, and «Edit this one» makes it the main one.
+await ev(`document.querySelector('#tabs [data-tab="new"]').click(); 1`); await wait(400);
+await ev(`document.querySelector('#palette [data-type="led"]').click(); 1`); await wait(300);
+await ev(`document.querySelector('[data-menu-top="view"]').click(); 1`); await wait(300);
+await ev(`[...document.querySelectorAll('*')].filter(e=>e.children.length===0&&/Split the editor|Editor partido/.test(e.textContent)).forEach(e=>e.click()); 1`); await wait(600);
+const paneParts = () => ev(`document.querySelectorAll('#scene2 .part').length`);
+log((await paneParts()) >= 1, 'the second pane shows another tab (' + (await paneParts()) + ' parts)');
+const mainParts = await ev(`document.querySelectorAll('#scene .part').length`);
+await ev(`document.querySelector('#pane2-bar [data-edit]').click(); 1`); await wait(600);
+log((await ev(`document.querySelectorAll('#scene .part').length`)) !== mainParts || (await paneParts()) === mainParts, 'Edit this one swaps the two tabs');
+
+// Keyboard navigation of the side panel: Down from the filter box, Right/Left open and close a list, Left climbs to the heading.
+const focusedText = () => ev(`(()=>{const a=document.activeElement;return a&&a.closest('#palette')?a.tagName+':'+a.textContent.trim().slice(0,20):a?.id||a?.tagName})()`);
+const press = async (k) => { await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: k, code: k, windowsVirtualKeyCode: { ArrowDown: 40, ArrowUp: 38, ArrowLeft: 37, ArrowRight: 39, End: 35, Home: 36 }[k] }); await send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code: k }); await wait(120); };
+await ev(`document.querySelector('#filter').focus(); 1`);
+await press('ArrowDown');
+log((await focusedText()).startsWith('SUMMARY'), 'Down from the filter box reaches the first heading (' + (await focusedText()) + ')');
+const open = () => ev(`document.activeElement.parentElement.open`);
+const wasOpen = await open();
+await press(wasOpen ? 'ArrowLeft' : 'ArrowRight');
+log((await open()) === !wasOpen, 'Left/Right close/open the list under the heading');
+await press(wasOpen ? 'ArrowRight' : 'ArrowLeft');
+await press('ArrowDown');
+log((await focusedText()).startsWith('BUTTON') || (await focusedText()).startsWith('SUMMARY'), 'Down moves to the next entry (' + (await focusedText()) + ')');
+const stop = await focusedText();
+await press('ArrowDown'); await press('ArrowUp');
+log((await focusedText()) === stop, 'Up undoes Down');
+await press('End'); await press('Home');
+log((await focusedText()).startsWith('SUMMARY'), 'Home goes to the first heading');
+
 const shot = await send('Page.captureScreenshot', { format: 'png' });
 (await import('node:fs')).writeFileSync(process.argv[2] ?? 'check-editor.png', Buffer.from(shot.result.data, 'base64'));
 p.kill();
