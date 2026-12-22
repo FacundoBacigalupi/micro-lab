@@ -300,3 +300,11 @@ body.resizing * { pointer-events: none; }
 #measure { margin-left: auto; margin-right: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 #waves .grid { stroke: var(--line); }
 #waves .wave-line { fill: none; stroke: var(--high); stroke-width: 2; }
+
+/* Challenges */
+.quick-box.ext .ch-group { margin: 6px 0 0; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; }
+.ext-card.solved { border-left: 3px solid var(--high); }
+#challenge-bar { position: fixed; bottom: 40px; left: 50%; transform: translateX(-50%); z-index: 40; display: flex; align-items: center; gap: 14px; max-width: min(760px, 94vw); padding: 10px 14px; background: var(--panel); border: 1px solid var(--accent); border-radius: 10px; box-shadow: 0 8px 28px #0007; font-size: 13px; }
+#challenge-bar p { margin: 2px 0 0; color: var(--muted); }
+#challenge-bar .actions { display: flex; gap: 8px; flex: none; }
+#challenge-bar .bad { color: var(--warning); }

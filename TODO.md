@@ -23,7 +23,7 @@
 - [ ] A small CPU
 - [x] Seven-segment display and constants (high and low)
 - [ ] Buses
-- [ ] Challenges: build each piece starting from NAND
+- [x] Challenges: build each piece starting from NAND (View → Challenges)
 - [x] Touch: hold for the right-click menu, pinch to zoom, one finger on the background pans
 - [x] Touch: delete and select all are in the hold menu
 - [x] Touch: «Select several» mode in the hold menu
@@ -54,7 +54,8 @@
 
 ## Learning and showing off
 
-- [ ] Challenges, several kinds (build each piece from NAND, hit a target truth table, fix a broken circuit…)
+- [x] Challenges: from NAND only, and to match a truth table (12 so far)
+- [ ] More kinds of challenge: fix a broken circuit, sequential ones (a latch, a counter), a limit on gates
 - [ ] A tutorial in steps, each one continuing the last, that ends in something cool that was built along the way
 - [ ] A mega build that shows what the page can do and gives ideas (Doom itself will not fit an ATmega328P, so something in that spirit)
 - [x] A tutorial on how to add and write your own extensions (`Docs/extensions.md`; covers circuit packs only)

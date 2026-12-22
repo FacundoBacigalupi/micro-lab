@@ -15,6 +15,7 @@ import { drawWaves, snapToEdge, timeAt } from './ui/waves';
 import { icon, type IconName } from './ui/icons';
 import { closeMenu, showMenu, type MenuItem } from './ui/menu';
 import { ask, notify, promptText } from './ui/notify';
+import { openChallenges } from './ui/challenges';
 import { active as activeExtensions, exampleOffered, extName, groupTitle, openExtensions, partOffered } from './ui/extensions';
 import { openQuick, type Entry } from './ui/quick';
 import { setTheme, theme, THEMES, type Theme } from './ui/theme';
@@ -1913,6 +1914,7 @@ function topMenu(name: string): MenuItem[] {
     return [
       { label: t('searchLabel'), hint: 'Ctrl+K', run: () => quickSearch(null) },
       { label: t('extensions'), hint: 'Ctrl+Shift+X', run: showExtensions },
+      { label: t('challenges'), run: () => openChallenges(shownCircuit) },
       { label: t('fit'), run: () => { fit(); render(); } },
       'separator',
       { label: mark(!serialHidden, t('showSerial')), run: () => setSerialHidden(!serialHidden) },
