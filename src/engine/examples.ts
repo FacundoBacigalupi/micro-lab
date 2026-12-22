@@ -455,6 +455,18 @@ const thermoRead = sketch(
   ]),
 );
 
+const clockRead = sketch(
+  'rtc',
+  chip('ex-rtc', 'Arduino: reloj de tiempo real', [
+    ['u', 'arduino'],
+    // SDA on A4 and SCL on A5.
+    ['c', 'rtc', ['u', 16], ['u', 17]],
+    ['D13', 'led', ['u', 5]],
+    ['sda', 'probe', ['u', 16]],
+    ['scl', 'probe', ['u', 17]],
+  ]),
+);
+
 const memoryEeprom = sketch(
   'eeprom',
   chip('ex-eeprom', 'Arduino: memoria EEPROM por SPI', [
@@ -729,6 +741,7 @@ export const EXAMPLES: ChipDef[] = [
   screenOled,
   oledPixels,
   thermoRead,
+  clockRead,
   memoryEeprom,
   picoEeprom,
   picoFade,

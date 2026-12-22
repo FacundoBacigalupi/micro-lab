@@ -14,6 +14,7 @@ import { i2cWaveform } from '../src/engine/i2c';
 import { waveform } from '../src/engine/spi';
 import { Oled } from '../src/engine/oled';
 import { I2cBus } from '../src/engine/i2c';
+import { RealTimeClock } from '../src/engine/rtc';
 import { Thermometer } from '../src/engine/thermo';
 import { parseHex } from '../src/engine/programs';
 import { Simulator } from '../src/engine/simulator';
@@ -1147,6 +1148,44 @@ describe('OLED screen', () => {
     const lit = [...sim.screen('d')!.bits].reduce((sum, byte) => sum + byte.toString(2).replace(/0/g, '').length, 0);
     expect(lit).toBeGreaterThan(200);
   }, 60000);
+});
+
+describe('I²C real-time clock', () => {
+  it('is set by a write, counts by itself and is read back in BCD', () => {
+    const clock = new RealTimeClock();
+    const bus = new I2cBus();
+    bus.set([clock]);
+    clock.step([], 1000);
+    // Set 23:59:50, writing registers 0, 1 and 2 in one go.
+    expect(bus.connect(0x68, true)).toBe(true);
+    for (const byte of [0, 0x50, 0x59, 0x23]) expect(bus.write(byte)).toBe(true);
+    bus.stop();
+    const read = () => {
+      bus.connect(0x68, true);
+      bus.write(0);
+      bus.connect(0x68, false);
+      const bytes = [bus.read(), bus.read(), bus.read()];
+      bus.stop();
+      return bytes;
+    };
+    expect(read()).toEqual([0x50, 0x59, 0x23]);
+    clock.step([], 1000 + 9500);
+    expect(read()).toEqual([0x59, 0x59, 0x23]);
+    clock.step([], 1000 + 10500);
+    // Past midnight.
+    expect(read()).toEqual([0x00, 0x00, 0x00]);
+    expect(clock.text).toBe('00:00:00');
+  });
+  it('is read by the Arduino, which prints the time and goes past midnight', { timeout: 120_000 }, () => {
+    const example = EXAMPLES.find((e) => e.id === 'ex-rtc')!;
+    const sim = new Simulator(example.circuit, () => undefined);
+    sim.advance(13000);
+    const text = sim.serial('u');
+    expect(text).toContain('23:59:50');
+    expect(text).toContain('23:59:59');
+    expect(text).toContain('00:00:00');
+    expect(sim.clockText('c')).toMatch(/^00:00:/);
+  });
 });
 
 describe('I²C temperature sensor', () => {

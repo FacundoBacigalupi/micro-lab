@@ -4,6 +4,7 @@ import { Buzzer } from './buzzer';
 import { Lcd } from './lcd';
 import { Matrix } from './matrix';
 import { Eeprom25 } from './eeprom';
+import { RealTimeClock } from './rtc';
 import { Thermometer } from './thermo';
 import { Oled } from './oled';
 import { Servo } from './servo';
@@ -38,9 +39,9 @@ interface Source {
 }
 
 /** Something that only listens: it is told the levels of its pins when they may have changed. */
-type Device = Matrix | Servo | Lcd | Buzzer | Oled | Eeprom25 | Thermometer;
+type Device = Matrix | Servo | Lcd | Buzzer | Oled | Eeprom25 | Thermometer | RealTimeClock;
 
-const DEVICES = { matrix: Matrix, servo: Servo, lcd: Lcd, buzzer: Buzzer, oled: Oled, eeprom: Eeprom25, thermo: Thermometer };
+const DEVICES = { matrix: Matrix, servo: Servo, lcd: Lcd, buzzer: Buzzer, oled: Oled, eeprom: Eeprom25, thermo: Thermometer, rtc: RealTimeClock };
 
 interface Board {
   key: string;
@@ -170,7 +171,7 @@ export class Simulator {
 
   /** Puts each screen that is wired to the SDA and SCL pins of a chip on that chip's I²C bus. */
   private attachBuses(): void {
-    const screens = [...this.devices.values()].filter((entry) => entry.device instanceof Oled || entry.device instanceof Thermometer);
+    const screens = [...this.devices.values()].filter((entry) => entry.device instanceof Oled || entry.device instanceof Thermometer || entry.device instanceof RealTimeClock);
     const memories = [...this.devices.values()].filter((entry) => entry.device instanceof Eeprom25);
     for (const entry of memories) entry.spi = undefined;
     for (const board of this.boards) {
@@ -178,7 +179,7 @@ export class Simulator {
         const signal = ({ pin, analog }: PinSpec): number | undefined => (analog ? board.analogOut[board.model.analog.indexOf(pin)] : board.outputs[board.model.outputs.indexOf(pin)]);
         const sda = signal(bus.sda);
         const scl = signal(bus.scl);
-        const wired = screens.filter(({ inputs }) => inputs[0] === sda && inputs[1] === scl).map(({ device }) => device as Oled | Thermometer);
+        const wired = screens.filter(({ inputs }) => inputs[0] === sda && inputs[1] === scl).map(({ device }) => device as Oled | Thermometer | RealTimeClock);
         board.arduino.attachI2c?.(index, wired);
         // The lines only matter to the circuit if a probe, a gate or the like is wired to them besides the screens.
         const readers = (line?: number) => (line === undefined ? 0 : [...this.pins].filter(([key, value]) => value === line && /:i\d+$/.test(key)).length);
@@ -223,7 +224,7 @@ export class Simulator {
         });
         for (const inner of ports.inputs) pending.push({ key: `${path}/${inner.id}:o0`, path });
         this.build(chip.circuit, resolve, `${path}/`, pending, new Set(stack).add(id));
-      } else if (part.type === 'matrix' || part.type === 'servo' || part.type === 'lcd' || part.type === 'buzzer' || part.type === 'oled' || part.type === 'thermo' || part.type === 'eeprom') {
+      } else if (part.type === 'matrix' || part.type === 'servo' || part.type === 'lcd' || part.type === 'buzzer' || part.type === 'oled' || part.type === 'thermo' || part.type === 'rtc' || part.type === 'eeprom') {
         this.pendingDevices.push({ path, type: part.type, pins: pins.inputs.length });
         if (pins.outputs.length) this.signal(`${path}:o0`);
       } else if (modelOf(part.type)) {
@@ -494,6 +495,12 @@ export class Simulator {
     return device instanceof Oled ? { bits: device.bitmap(), version: device.version } : undefined;
   }
 
+  /** The time (hh:mm:ss) that the clock at a path shows. */
+  clockText(path: string): string | undefined {
+    const device = this.devices.get(path)?.device;
+    return device instanceof RealTimeClock ? device.text : undefined;
+  }
+
   /** The temperature in degrees that the sensor at a path reports. */
   temperature(path: string): number | undefined {
     const device = this.devices.get(path)?.device;
@@ -509,7 +516,7 @@ export class Simulator {
   /** How much has been written to all the OLED screens, to know when to draw them again. */
   screenVersion(): number {
     let total = 0;
-    for (const { device } of this.devices.values()) if (device instanceof Oled || device instanceof Eeprom25) total += device.version;
+    for (const { device } of this.devices.values()) if (device instanceof Oled || device instanceof Eeprom25 || device instanceof RealTimeClock) total += device.version;
     return total;
   }
 

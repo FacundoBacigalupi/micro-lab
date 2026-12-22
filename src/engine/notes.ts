@@ -155,6 +155,12 @@ export const NOTES: Record<string, Text[]> = {
     { es: 'I²C usa solo dos cables para muchos dispositivos: cada uno responde a una dirección (esta pantalla, la 0x3C).', en: 'I²C uses just two wires for many devices: each answers to an address (this screen, 0x3C).' },
     { es: 'Dibuja letras con una fuente chica que está en el propio programa, y el reloj de abajo se actualiza cada cuarto de segundo.', en: 'It draws letters with a small font kept in the sketch itself, and the clock below updates every quarter second.' },
   ],
+  'ex-rtc': [
+    { es: 'Un reloj de tiempo real DS1307 en el bus I²C del Arduino (SDA en A4, SCL en A5): un chip que sigue contando la hora por su cuenta.', en: 'A DS1307 real-time clock on the Arduino I²C bus (SDA on A4, SCL on A5): a chip that keeps counting the time on its own.' },
+    { es: 'Aquí el dispositivo recibe y contesta: el programa escribe la hora 23:59:50 en sus registros 0, 1 y 2 y después la lee una vez por segundo.', en: 'Here the device both takes and answers: the sketch writes the time 23:59:50 into its registers 0, 1 and 2 and then reads it once a second.' },
+    { es: 'Los registros guardan los números en BCD: dos dígitos decimales de cuatro bits cada uno, así que 59 se guarda como 0x59.', en: 'The registers keep the numbers in BCD: two decimal digits of four bits each, so 59 is stored as 0x59.' },
+    { es: 'Mirá el monitor serie: pasa de 23:59:59 a 00:00:00. El LED de D13 sigue los segundos.', en: 'Watch the serial monitor: it goes from 23:59:59 to 00:00:00. The LED on D13 follows the seconds.' },
+  ],
   'ex-thermo': [
     { es: 'Un sensor de temperatura LM75 en el bus I²C del Arduino (SDA en A4, SCL en A5). Su pin T recibe la perilla: es «qué tan caliente está».', en: 'An LM75 temperature sensor on the Arduino I²C bus (SDA on A4, SCL on A5). Its pin T takes the knob: it is "how hot it is".' },
     { es: 'Hasta ahora los dispositivos I²C solo escuchaban. Este también habla: la placa pregunta y el sensor responde con dos bytes.', en: 'Until now the I²C devices only listened. This one talks too: the board asks and the sensor answers with two bytes.' },

@@ -45,13 +45,13 @@ const BUILT_IN: Extension[] = [
     ],
   },
   { id: 'displays', name: 'extDisplays', description: 'extDisplaysText', parts: ['hex', 'seg7'], examples: [{ id: 'displays', title: 'displayExamples', ids: ['seg7'] }] },
-  { id: 'peripherals', name: 'extPeripherals', description: 'extPeripheralsText', parts: ['pot', 'servo', 'buzzer', 'matrix', 'lcd', 'oled', 'thermo', 'eeprom'], examples: [] },
+  { id: 'peripherals', name: 'extPeripherals', description: 'extPeripheralsText', parts: ['pot', 'servo', 'buzzer', 'matrix', 'lcd', 'oled', 'thermo', 'rtc', 'eeprom'], examples: [] },
   {
     id: 'arduino-uno',
     name: 'extArduino',
     description: 'extArduinoText',
     parts: ['arduino'],
-    examples: [{ id: 'arduino', title: 'arduinoExamples', ids: ['blink', 'binary', 'echo', 'knob', 'serial', 'fade', 'servo', 'matrix', 'lcd', 'buzzer', 'oled', 'oled-pixels', 'thermo', 'eeprom'] }],
+    examples: [{ id: 'arduino', title: 'arduinoExamples', ids: ['blink', 'binary', 'echo', 'knob', 'serial', 'fade', 'servo', 'matrix', 'lcd', 'buzzer', 'oled', 'oled-pixels', 'thermo', 'rtc', 'eeprom'] }],
   },
   { id: 'analyzer', name: 'extAnalyzer', description: 'extAnalyzerText', parts: ['probe'], examples: [] },
   {

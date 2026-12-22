@@ -243,6 +243,12 @@ export const CALLOUTS: Record<string, Callout[]> = {
     c('sda', 'Esta sonda mira SDA en el analizador: verás la dirección 0x3C y los bytes de datos, uno tras otro.', 'This probe watches SDA on the analyzer: you will see the address 0x3C and the data bytes, one after another.', 'bottom'),
     c('d', 'Pantalla OLED de 128×64 puntos. Con I²C solo necesita dos cables y una dirección (0x3C).', '128×64 dot OLED screen. With I²C it needs only two wires and an address (0x3C).', 'top'),
   ],
+  'ex-rtc': [
+    c('c', 'Reloj DS1307 (dirección 0x68): cuenta segundos, minutos y horas solo. La placa le escribe la hora y después se la pregunta.', 'DS1307 clock (address 0x68): it counts seconds, minutes and hours by itself. The board writes the time to it and then asks for it.', 'top'),
+    c('u:A4', 'A4 es SDA: por aquí van la hora que se escribe y la que se lee.', 'A4 is SDA: the time that is written and the one that is read go here.', 'right'),
+    c('u:A5', 'A5 es SCL: el reloj de I²C (no confundir con el reloj de la hora).', 'A5 is SCL: the I²C clock (not to be confused with the time-of-day clock).', 'right'),
+    c('D13', 'Cambia cada segundo.', 'It changes every second.', 'top'),
+  ],
   'ex-thermo': [
     c('P1', 'La perilla hace de calor: de 0 a 50 grados. Girala con el mouse o la rueda.', 'The knob stands for heat: from 0 to 50 degrees. Turn it with the mouse or the wheel.', 'top'),
     c('t', 'Sensor LM75: mide la temperatura y la guarda en un registro. Contesta cuando la placa le pregunta por I²C (dirección 0x48).', 'LM75 sensor: it measures the temperature and keeps it in a register. It answers when the board asks over I²C (address 0x48).', 'top'),

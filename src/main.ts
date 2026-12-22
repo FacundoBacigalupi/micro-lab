@@ -710,6 +710,7 @@ function extraOf(part: Part): Extra {
   if (part.type === 'eeprom') return { bytes: [...(sim.eeprom(path)?.slice(0, 8) ?? [])] };
   if (part.type === 'oled') return { bits: sim.screen(path)?.bits };
   if (part.type === 'thermo') return { temp: sim.temperature(path) };
+  if (part.type === 'rtc') return { clock: sim.clockText(path) };
   const trace = glow.trace(part.id);
   // Only the lights of the board itself are recorded; a switch shows at once.
   if (part.type === 'led' && !readOnly() && running && trace.length > 2) return { brightness: duty(trace, sim.time, GLOW_WINDOW) };
