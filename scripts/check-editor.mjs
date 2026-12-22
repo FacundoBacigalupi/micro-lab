@@ -1,5 +1,6 @@
 // Drives the real editor in headless Edge (it needs `npm run dev` on port 5180): places parts, points a note at a pin,
-// frames a selection, resizes the frame and removes the arrow. Prints PASS or FAIL for each step.
+// frames a selection, resizes the frame and removes the arrow; then drags parts, wires them, undoes and redoes, toggles a
+// switch and deletes. Prints PASS or FAIL for each step.
 // Usage: node scripts/check-editor.mjs [screenshot.png]   (set EDGE to the browser's path if it is somewhere else)
 import { spawn } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
@@ -97,6 +98,63 @@ await wait(200);
 const rem = await ev(`(()=>{const s=[...document.querySelectorAll('.menu-item span')].find(s=>s.textContent==='Remove the arrow');if(!s)return null;const r=s.getBoundingClientRect();return [r.x+5,r.y+5, s.parentElement.className]})()`);
 log(!!rem && !rem[2].includes('disabled'), 'remove arrow is available');
 if (rem) { await click(rem[0], rem[1]); await wait(300); log((await ev(`document.querySelectorAll('.callout-arrow').length`)) === 0, 'the arrow is gone'); }
+
+// Dragging parts, wiring, undo and redo, toggling a switch and deleting: on a clean board.
+await ev(`document.activeElement && document.activeElement.blur()`);
+const drag = async (from, to) => {
+  await mouse('mouseMoved', from[0], from[1]);
+  await mouse('mousePressed', from[0], from[1], 'left', 1);
+  for (let i = 1; i <= 6; i++) await mouse('mouseMoved', from[0] + ((to[0] - from[0]) * i) / 6, from[1] + ((to[1] - from[1]) * i) / 6, 'left', 1);
+  await mouse('mouseReleased', to[0], to[1], 'left', 0);
+  await wait(250);
+};
+const key = async (k, code, modifiers = 0) => {
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, modifiers });
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, modifiers });
+  await wait(250);
+};
+await key('a', 'KeyA', 2);
+await key('Delete', 'Delete');
+// Only the parts drawn on the board (an element of another kind may carry the same attribute while it fades out).
+const ids = () => ev(`[...new Set([...document.querySelectorAll('.part[data-part]')].map(g=>g.dataset.part))]`);
+const wires = () => ev(`document.querySelectorAll('[data-wire]').length`);
+for (const type of ['switch', 'led']) {
+  await ev(`document.querySelector('#palette [data-type="${type}"]').click(); 1`);
+  await wait(300);
+}
+const swId = await ev(`[...document.querySelectorAll('[data-part]')].find(g=>g.querySelector('[data-side="o"]')).dataset.part`);
+const ledId = await ev(`[...document.querySelectorAll('[data-part]')].find(g=>!g.querySelector('[data-side="o"]')).dataset.part`);
+const before = await centre(`[data-part="${ledId}"]`);
+await drag(before, [before[0] + 200, before[1] + 20]);
+const after = await centre(`[data-part="${ledId}"]`);
+log((await ids()).length === 2, 'the board was cleared and has the two new parts');
+log(Math.abs(after[0] - before[0] - 200) < 30, `a part follows the mouse when dragged (${Math.round(after[0] - before[0])} px)`);
+// The switch may sit on top of the light: move it away to the left.
+const sw0 = await centre(`[data-part="${swId}"]`);
+await drag(sw0, [sw0[0] - 150, sw0[1]]);
+const out = await centre(`[data-part="${swId}"] [data-pin="0"][data-side="o"]`);
+const inn = await centre(`[data-part="${ledId}"] [data-pin="0"][data-side="i"]`);
+log(!!out && !!inn, 'the switch has an output pin and the light an input pin');
+if (out && inn) {
+  await drag(out, inn);
+  log((await wires()) === 1, 'dragging from a pin to another makes a wire (' + (await wires()) + ')');
+  await key('z', 'KeyZ', 2);
+  log((await wires()) === 0, 'undo removes the wire (' + (await wires()) + ')');
+  await key('Z', 'KeyZ', 10);
+  log((await wires()) === 1, 'redo brings it back (' + (await wires()) + ')');
+  const body = await centre(`[data-part="${swId}"]`);
+  await click(body[0], body[1]);
+  const high = await ev(`document.querySelectorAll('.wire.high').length`);
+  log(high === 1, 'turning the switch on lights the wire (' + high + ')');
+}
+// The right half of the light, away from the wire that comes in on its left.
+const ledBox = await centre(`[data-part="${ledId}"]`);
+await click(ledBox[0] + ledBox[2] * 0.25, ledBox[1]);
+await key('Delete', 'Delete');
+log((await ids()).length === 1 && (await wires()) === 0, 'deleting the light removes it and its wire (' + (await ids()).length + ' parts, ' + (await wires()) + ' wires)');
+await key('z', 'KeyZ', 2);
+log((await ids()).length === 2 && (await wires()) === 1, 'undo brings the light and the wire back');
+
 const shot = await send('Page.captureScreenshot', { format: 'png' });
 (await import('node:fs')).writeFileSync(process.argv[2] ?? 'check-editor.png', Buffer.from(shot.result.data, 'base64'));
 p.kill();
