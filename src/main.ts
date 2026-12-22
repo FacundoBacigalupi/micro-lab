@@ -53,7 +53,11 @@ let gateDelay = Number(localStorage.getItem('micro-lab.gate-delay')) || 0;
 let variation = Number(localStorage.getItem('micro-lab.gate-variation') ?? 0.1);
 
 const stored = store.loadTabs();
-const tabs: Tab[] = stored.docs.map((it) => ({ doc: it, history: [], analyzer: new Analyzer(), coding: null, codeTab: false, codeFull: false }));
+const tabs: Tab[] = stored.docs.map((it) => {
+  // The code that was open when the page was left, if its board is still there.
+  const ui = it.ui && it.circuit.parts.some((p) => p.id === it.ui!.coding) ? it.ui : undefined;
+  return { doc: it, history: [], analyzer: new Analyzer(), coding: ui?.coding ?? null, codeTab: ui?.codeTab ?? false, codeFull: ui?.codeFull ?? false };
+});
 let active = stored.active;
 let doc = tabs[active].doc;
 /** Chips opened with a double click, outermost first. Read-only while inside. */
@@ -67,9 +71,9 @@ let analyzer = tabs[active].analyzer;
 /** Recent history of the lights, to show PWM as brightness. */
 const glow = new Analyzer(100);
 /** The Arduino whose code is open. */
-let coding: string | null = null;
-let codeTab = false;
-let codeFull = false;
+let coding: string | null = tabs[active].coding;
+let codeTab = tabs[active].codeTab;
+let codeFull = tabs[active].codeFull;
 
 /** `io` is an Arduino pin, which can take either end of a wire. */
 type PinEnd = PinRef & { side: 'i' | 'o' | 'io' };
@@ -405,6 +409,7 @@ function connectBus(): void {
 function saveDraft(): void {
   if (doc.dirty) doc.preview = false;
   tabs[active].doc = doc;
+  doc.ui = { coding, codeTab, codeFull, selected: [...selected] };
   store.saveTabs(tabs.map((tab) => tab.doc), active);
 }
 
@@ -412,6 +417,7 @@ function saveDraft(): void {
 function stash(): void {
   // The tab object stays the same, so that references to it (a tab about to be shown) keep working.
   Object.assign(tabs[active], { doc, sim, view, history, analyzer, coding, codeTab, codeFull });
+  doc.ui = { coding, codeTab, codeFull, selected: [...selected] };
 }
 
 function show(index: number): void {
@@ -2326,6 +2332,13 @@ function switchLanguage(next: 'es' | 'en'): void {
 }
 
 prune(doc.circuit);
+// The selection the page was left with.
+for (const id of doc.ui?.selected ?? []) if (doc.circuit.parts.some((p) => p.id === id)) selected.add(id);
+// Saved when the page is left, since the selection and the open code change without any edit.
+addEventListener('pagehide', saveDraft);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') saveDraft();
+});
 translate();
 renderPalette();
 fit();

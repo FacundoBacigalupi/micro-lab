@@ -15,6 +15,8 @@ export interface Doc {
   dirty: boolean;
   /** Shown in a tab that closes on leaving it, until changed or double clicked. */
   preview?: boolean;
+  /** What was open in the tab when the page was left: the board whose code is shown, how, and the selection. */
+  ui?: { coding: string | null; codeTab: boolean; codeFull: boolean; selected: string[] };
 }
 
 function read<T>(key: string, fallback: T): T {
