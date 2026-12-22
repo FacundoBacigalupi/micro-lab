@@ -1093,6 +1093,21 @@ describe('OLED screen', () => {
     expect(lit).toBeGreaterThan(200);
     expect([...sim.screen('d')!.bits.slice(0, 16 * 8)].some((byte) => byte !== 0)).toBe(true);
   }, 60000);
+  it('lets a program light single dots and move one around', () => {
+    const example = EXAMPLES.find((e) => e.id === 'ex-oled-pixels')!;
+    const sim = new Simulator(example.circuit, () => undefined);
+    const bits = () => [...sim.screen('d')!.bits];
+    const lit = (b: number[]) => b.reduce((sum, byte) => sum + byte.toString(2).replace(/0/g, '').length, 0);
+    sim.advance(2500);
+    const first = bits();
+    // The frame alone is 2 * 128 + 2 * 62 dots, and the wave adds more.
+    expect(lit(first)).toBeGreaterThan(380);
+    sim.advance(400);
+    const second = bits();
+    // The bouncing dot moved: the picture changed but it has the same number of dots.
+    expect(second).not.toEqual(first);
+    expect(Math.abs(lit(second) - lit(first))).toBeLessThanOrEqual(1);
+  }, 120000);
   it('is reached by the program of the Arduino through TWI', () => {
     const example = EXAMPLES.find((e) => e.id === 'ex-oled')!;
     const sim = new Simulator(example.circuit, () => undefined);

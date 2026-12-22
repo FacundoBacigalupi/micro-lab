@@ -73,6 +73,7 @@
 - [x] Frames and notes that point (an arrow to a part or a pin), in the editor and in the examples
 - [x] Every example explains each part and pin with notes that point, for someone who knows nothing
 - [x] Examples for what had none: the seven-segment display and the constants, a ring of gates with delay (an oscillator), PWM on the Pico
+- [x] OLED example with single dots (a buffer and `setPixel`, a bouncing dot)
 - [x] Examples for I²C on the analyzer (probes on SDA and SCL in both OLED examples)
 - [ ] An example for the ATtiny85 analog inputs
 

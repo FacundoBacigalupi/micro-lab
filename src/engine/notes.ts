@@ -150,6 +150,12 @@ export const NOTES: Record<string, Text[]> = {
     { es: 'I²C usa solo dos cables para muchos dispositivos: cada uno responde a una dirección (esta pantalla, la 0x3C).', en: 'I²C uses just two wires for many devices: each answers to an address (this screen, 0x3C).' },
     { es: 'Dibuja letras con una fuente chica que está en el propio programa, y el reloj de abajo se actualiza cada cuarto de segundo.', en: 'It draws letters with a small font kept in the sketch itself, and the clock below updates every quarter second.' },
   ],
+  'ex-oled-pixels': [
+    { es: 'Cada punto de la pantalla se puede encender o apagar por separado: la OLED tiene 128×64 puntos y una memoria con un bit por cada uno.', en: 'Every dot of the screen can be turned on or off on its own: the OLED has 128×64 dots and a memory with one bit for each.' },
+    { es: 'El programa guarda la imagen en un arreglo (buffer) y setPixel(x, y) cambia un bit y manda solo el byte que lo contiene: 8 puntos de una columna.', en: 'The sketch keeps the picture in an array (a buffer) and setPixel(x, y) changes one bit and sends only the byte that holds it: 8 dots of one column.' },
+    { es: 'Dibuja un marco, una onda y un punto que rebota. Para mover el punto apaga el viejo y enciende el nuevo.', en: 'It draws a frame, a wave and a dot that bounces. To move the dot it turns the old one off and the new one on.' },
+    { es: 'En el analizador se ven los bytes viajando por SDA y SCL: son muchos mensajes cortos, uno por punto.', en: 'The analyzer shows the bytes travelling on SDA and SCL: many short messages, one for each dot.' },
+  ],
   'ex-eeprom': [
     { es: 'Una memoria EEPROM de 32 kB (25LC256) en el bus SPI del Arduino: CS en el pin 10, SCK en el 13 y SI (MOSI) en el 11. Lo que contesta (SO, pin 12) vuelve solo al chip.', en: 'A 32 kB EEPROM (25LC256) on the SPI bus of the Arduino: CS on pin 10, SCK on 13 and SI (MOSI) on 11. What it answers (SO, pin 12) goes back to the chip by itself.' },
     { es: 'SPI usa un cable de selección (CS) por dispositivo: solo contesta el que lo tiene en bajo. Cada byte que sale por MOSI trae otro de vuelta por MISO.', en: 'SPI uses one select wire (CS) per device: only the one with it low answers. Every byte shifted out on MOSI brings another one back on MISO.' },

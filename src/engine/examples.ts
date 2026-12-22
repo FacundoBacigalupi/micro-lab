@@ -418,6 +418,16 @@ const screenOled = sketch(
   ]),
 );
 
+const oledPixels = sketch(
+  'oled-pixels',
+  chip('ex-oled-pixels', 'Arduino: puntos sueltos en la OLED', [
+    ['u', 'arduino'],
+    ['d', 'oled', ['u', 16], ['u', 17]],
+    ['sda', 'probe', ['u', 16]],
+    ['scl', 'probe', ['u', 17]],
+  ]),
+);
+
 const memoryEeprom = sketch(
   'eeprom',
   chip('ex-eeprom', 'Arduino: memoria EEPROM por SPI', [
@@ -677,6 +687,7 @@ export const EXAMPLES: ChipDef[] = [
   melody,
   display7,
   screenOled,
+  oledPixels,
   memoryEeprom,
   picoEeprom,
   picoFade,

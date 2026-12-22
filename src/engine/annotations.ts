@@ -237,6 +237,11 @@ export const CALLOUTS: Record<string, Callout[]> = {
     c('sda', 'Esta sonda mira SDA en el analizador: verás la dirección 0x3C y los bytes de datos, uno tras otro.', 'This probe watches SDA on the analyzer: you will see the address 0x3C and the data bytes, one after another.', 'bottom'),
     c('d', 'Pantalla OLED de 128×64 puntos. Con I²C solo necesita dos cables y una dirección (0x3C).', '128×64 dot OLED screen. With I²C it needs only two wires and an address (0x3C).', 'top'),
   ],
+  'ex-oled-pixels': [
+    c('u:A4', 'A4 es SDA: por aquí van la dirección 0x3C, el comando de posición y el byte con el punto.', 'A4 is SDA: the address 0x3C, the position command and the byte with the dot travel here.', 'right'),
+    c('u:A5', 'A5 es SCL: el reloj de I²C.', 'A5 is SCL: the I²C clock.', 'right'),
+    c('d', 'Cada punto de la imagen es un bit de la memoria de la pantalla. Mirá el punto que rebota abajo.', 'Every dot of the picture is a bit of the screen memory. Watch the dot that bounces below.', 'top'),
+  ],
   'ex-eeprom': [
     c('u:D10', 'D10 es CS (chip select): bajarlo dice «te hablo a vos». Con CS en alto la memoria ignora todo.', 'D10 is CS (chip select): pulling it low says "I am talking to you". With CS high the memory ignores everything.', 'right'),
     c('u:D13', 'D13 es SCK: el reloj. Un pulso por cada bit que viaja.', 'D13 is SCK: the clock. One pulse for every bit that travels.', 'right'),
