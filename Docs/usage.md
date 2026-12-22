@@ -44,7 +44,7 @@ Drag parts from the left panel (or click them) and pull a wire from one pin to a
 | Redo | Ctrl+Y or Ctrl+Shift+Z |
 | Align | Select several parts and right click one of them |
 | Connect as a bus | Select two parts and right click one: output 0 of the left part goes to input 0 of the other, output 1 to input 1, and so on until one runs out (boards are left out; an input that already had a wire takes the new one) |
-| Notes | The «Notes» list; double click a note to edit its text |
+| Notes | The «Notes» list, right under «Inputs and outputs» and always on like them (it cannot be turned off); double click a note to edit its text |
 | All the shortcuts | ? |
 | Move the view | Right drag, Space+drag, or middle drag on the background; on a touch screen, one finger on the background |
 | Zoom | Mouse wheel, or pinch with two fingers; «View → Fit» fits the circuit |
