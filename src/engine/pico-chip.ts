@@ -72,7 +72,15 @@ export class Pico implements Mcu {
     });
     // Starts at the second stage loader, as the boot ROM would leave it.
     this.chip.core.PC = FLASH_START;
-    for (const pin of DIGITAL) this.chip.gpio[pin].addListener(() => this.onChange(this.time));
+    // The I²C lines have pull-ups outside the chip, so a line nobody pulls down reads high from the start (the bit-banged probe reads SCL).
+    for (const bus of PICO.i2c!) for (const { pin } of [bus.sda, bus.scl]) this.chip.gpio[pin].setInputValue(true);
+    for (const pin of DIGITAL) {
+      const wire = PICO.i2c!.findIndex((b) => b.sda.pin === pin || b.scl.pin === pin);
+      this.chip.gpio[pin].addListener(() => {
+        if (wire >= 0) this.bitBang(wire);
+        this.onChange(this.time);
+      });
+    }
     const write = (text: string) => {
       this.serial = (this.serial + text).slice(-4000);
     };
@@ -153,6 +161,56 @@ export class Pico implements Mcu {
   }
 
   private readonly buses = [new I2cBus(), new I2cBus()];
+  /**
+   * What the bit-banged master on the SIO pins of each bus has said so far. arduino-pico probes an address (`Wire.endTransmission()
+   * with no bytes, used by scanners and by `begin()` of the Adafruit libraries) by driving SDA and SCL by hand, as open drain:
+   * low is an output, high is an input with the pull-up. This follows the lines, collects the address and pulls SDA low for the acknowledge.
+   */
+  private readonly banged = [0, 1].map(() => ({ sda: 1, scl: 1, bits: -1, address: 0, ack: false }));
+
+  private bitBang(index: number): void {
+    const wire = PICO.i2c![index];
+    const sda = this.chip.gpio[wire.sda.pin];
+    const scl = this.chip.gpio[wire.scl.pin];
+    const state = this.banged[index];
+    if (sda.functionSelect !== 5 || scl.functionSelect !== 5) {
+      state.sda = state.scl = 1;
+      state.bits = -1;
+      state.ack = false;
+      return;
+    }
+    const level = (pin: typeof sda) => (pin.value === GPIOPinState.Low ? 0 : 1);
+    const nextSda = level(sda);
+    const nextScl = level(scl);
+    const changedSda = nextSda !== state.sda;
+    const changedScl = nextScl !== state.scl;
+    state.sda = nextSda;
+    state.scl = nextScl;
+    if (changedSda && nextScl === 1 && !changedScl) {
+      // SDA moving while SCL is high: a start (down) or a stop (up).
+      state.bits = nextSda === 0 ? 0 : -1;
+      state.address = 0;
+    } else if (changedScl && nextScl === 1 && state.bits >= 0 && state.bits < 8) {
+      state.address = (state.address << 1) | nextSda;
+      state.bits++;
+    } else if (changedScl && nextScl === 0 && state.bits === 8) {
+      // The eighth bit is over: a device at that address pulls SDA low for the ninth.
+      state.bits = 9;
+    const found = this.buses[index].connect(state.address >> 1, (state.address & 1) === 0);
+      this.buses[index].takeStretch();
+      this.buses[index].stop();
+      if (found) {
+        state.ack = true;
+        sda.setInputValue(false);
+      }
+    } else if (changedScl && nextScl === 0 && state.bits === 9) {
+      state.bits = -1;
+      state.ack = false;
+    }
+    // Lines nobody drives are held high by the pull-ups of the bus, unless a device is acknowledging.
+    if (!state.ack && sda.value !== GPIOPinState.Low) sda.setInputValue(true);
+    if (scl.value !== GPIOPinState.Low) scl.setInputValue(true);
+  }
   /** The lines of each I²C bus as the last step left them. */
   private readonly i2cLines = [0, 1].map(() => ({ sda: 1, scl: 1 }));
   private readonly i2cWatched = [true, true];
@@ -674,6 +732,11 @@ export class Pico implements Mcu {
     return state === GPIOPinState.High ? 1 : state === GPIOPinState.Low ? 0 : null;
   }
 
+  floating(pin: number): boolean {
+    const state = this.chip.gpio[pin].value;
+    return state === GPIOPinState.Input || state === GPIOPinState.InputPullUp || state === GPIOPinState.InputPullDown;
+  }
+
   drive(pin: number, external: number | null): number {
     const gpio = this.chip.gpio[pin];
     const state = gpio.value;
@@ -689,8 +752,12 @@ export class Pico implements Mcu {
     if (wire >= 0 && gpio.functionSelect === 3 && (this.chip.i2c[wire].enable & 1) === 1) {
       return PICO.i2c![wire].sda.pin === pin ? this.i2cLines[wire].sda : this.i2cLines[wire].scl;
     }
+    // A device acknowledging a bit-banged address holds SDA low.
+    const banged = PICO.i2c!.findIndex((b) => b.sda.pin === pin);
+    if (banged >= 0 && this.banged[banged].ack) external = 0;
     // With nothing wired, a pull-up holds the pin high.
-    const input = external ?? (state === GPIOPinState.InputPullUp ? 1 : 0);
+    // (The lines of an I²C bus have pull-ups outside the chip.)
+    const input = external ?? (state === GPIOPinState.InputPullUp || wire >= 0 ? 1 : 0);
     gpio.setInputValue(input === 1);
     if (state === GPIOPinState.High) return 1;
     return state === GPIOPinState.Low ? 0 : input;

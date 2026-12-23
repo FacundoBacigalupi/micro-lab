@@ -318,6 +318,15 @@ export const NOTES: Record<string, Text[]> = {
     { es: 'La misma pantalla OLED en una Raspberry Pi Pico: SDA en GP4 y SCL en GP5, que es lo que usa Wire por defecto en la Pico.', en: 'The same OLED screen on a Raspberry Pi Pico: SDA on GP4 and SCL on GP5, which is what Wire uses by default on the Pico.' },
     { es: 'El programa es el mismo que el del Arduino: cambia el chip, no el código que habla con la pantalla.', en: 'The sketch is the same as the Arduino one: the chip changes, not the code that talks to the screen.' },
   ],
+  'ex-pico-oled-gray': [
+    { es: 'La pantalla OLED SSD1327 de 16 grises en una Raspberry Pi Pico (SDA en GP4, SCL en GP5), manejada con las librerías Adafruit SSD1327 y Adafruit GFX.', en: 'The 16-gray SSD1327 OLED screen on a Raspberry Pi Pico (SDA on GP4, SCL on GP5), driven with the Adafruit SSD1327 and Adafruit GFX libraries.' },
+    { es: 'begin() empieza preguntando si la pantalla está: una escritura vacía en el bus, que la Pico hace a mano sobre los pines SDA y SCL. El simulador la reconoce y la pantalla contesta.', en: 'begin() starts by asking whether the screen is there: an empty write on the bus, which the Pico does by hand on the SDA and SCL pins. The simulator recognises it and the screen answers.' },
+    { es: 'Arriba, dieciséis barras, una por nivel de gris, una rampa en diagonal, un disco y un texto; después el contraste sube y baja.', en: 'At the top, sixteen bars, one for each gray level, a diagonal ramp, a disc and some text; then the contrast goes down and up.' },
+  ],
+  'ex-pico-scan': [
+    { es: 'Un buscador de I²C: el programa prueba las direcciones de 1 a 126 con una escritura vacía y escribe por USB serie las que contestan (abrí el monitor).', en: 'An I²C scanner: the sketch tries the addresses from 1 to 126 with an empty write and prints the ones that answer over USB serial (open the monitor).' },
+    { es: 'Hay tres dispositivos en el bus: la pantalla (0x3C), el sensor de temperatura (0x48) y el reloj (0x68). Quitá uno y deja de aparecer.', en: 'There are three devices on the bus: the screen (0x3C), the temperature sensor (0x48) and the clock (0x68). Remove one and it stops showing up.' },
+  ],
   'ex-pico-oled-spi': [
     { es: 'Una pantalla OLED por SPI en una Raspberry Pi Pico: CS en GP17, SCK en GP18, MOSI en GP19, DC en GP20 y RES en GP21.', en: 'An OLED screen on SPI on a Raspberry Pi Pico: CS on GP17, SCK on GP18, MOSI on GP19, DC on GP20 and RES on GP21.' },
     { es: 'El programa baja RES un momento para reiniciar la pantalla, y manda comandos (DC bajo) y dibujo (DC alto) con SPI.beginTransaction.', en: 'The sketch pulls RES low for a moment to reset the screen, and sends commands (DC low) and picture data (DC high) with SPI.beginTransaction.' },

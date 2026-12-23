@@ -2389,6 +2389,28 @@ describe('I²C real-time clock', () => {
   });
 });
 
+describe('empty I²C writes on the Pico', () => {
+  it('finds the devices on the bus with the scanner, which probes by hand on the SIO pins', { timeout: 120_000 }, () => {
+    const example = EXAMPLES.find((e) => e.id === 'ex-pico-scan')!;
+    const sim = new Simulator(example.circuit, () => undefined);
+    // The first lines can go out before the computer is listening; the scan repeats every two seconds.
+    sim.advance(5000);
+    const text = sim.serial('u');
+    expect(text).toContain('Found 0x3C');
+    expect(text).toContain('Found 0x48');
+    expect(text).toContain('Found 0x68');
+    expect(text).toContain('Done, 3 found');
+  });
+  it('lets the Adafruit SSD1327 library start: begin() finds the screen and the picture is drawn', { timeout: 120_000 }, () => {
+    const example = EXAMPLES.find((e) => e.id === 'ex-pico-oled-gray')!;
+    const sim = new Simulator(example.circuit, () => undefined);
+    sim.advance(4000);
+    expect(sim.serial('u')).toContain('Screen found');
+    const { levels } = sim.gray('d')!;
+    for (let n = 0; n < 16; n++) expect(levels[10 * 128 + n * 8 + 3]).toBe(n);
+  });
+});
+
 describe('I²C temperature sensor', () => {
   it('answers a read with the whole degrees and then the half degree', () => {
     const sensor = new Thermometer();

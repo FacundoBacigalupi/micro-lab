@@ -1115,6 +1115,31 @@ const picoOledSpi = sketch(
   ]),
 );
 
+const picoOledGray = sketch(
+  'pico-oled-gray',
+  chip('ex-pico-oled-gray', 'Raspberry Pi Pico: pantalla OLED de 16 grises', [
+    ['u', 'pico'],
+    // SDA on GP4 and SCL on GP5.
+    ['d', 'oled1327', ['u', 4], ['u', 5]],
+    ['sda', 'probe', ['u', 4]],
+    ['scl', 'probe', ['u', 5]],
+  ]),
+);
+
+const picoScan = sketch(
+  'pico-scan',
+  chip('ex-pico-scan', 'Raspberry Pi Pico: buscador de dispositivos I²C', [
+    ['P1', 'pot'],
+    ['u', 'pico'],
+    // Three devices on SDA (GP4) and SCL (GP5): the screen (0x3C), the temperature sensor (0x48) and the clock (0x68).
+    ['d', 'oled', ['u', 4], ['u', 5]],
+    ['t', 'thermo', ['u', 4], ['u', 5], ['P1', 0]],
+    ['c', 'rtc', ['u', 4], ['u', 5]],
+    ['sda', 'probe', ['u', 4]],
+    ['scl', 'probe', ['u', 5]],
+  ]),
+);
+
 const mux4 = chip('ex-mux-4', 'Multiplexor 4 a 1', [
   ['I0', 'switch'],
   ['I1', 'switch'],
@@ -1323,6 +1348,8 @@ export const EXAMPLES: ChipDef[] = [
   picoOledSpi,
   picoThermo,
   picoClock,
+  picoOledGray,
+  picoScan,
 ];
 
 applyNotes(EXAMPLES);
