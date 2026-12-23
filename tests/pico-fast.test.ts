@@ -84,20 +84,20 @@ const t = {
 
 /**
  * A program of random instructions that runs forever: it sets the registers from a table, then repeats a body of ALU instructions,
- * loads and stores, forward branches, counted loops and calls to small functions. R5 and R6 point into the RAM, R4 is a small offset
+ * loads and stores, forward branches, counted loops and calls to small functions. R5 and R6 point into the RAM, R7 is the base of the SIO, R4 is a small offset
  * and none of them is written; the stack pointer is in the RAM too.
  */
 function randomProgram(seed: number): number[] {
   const next = random(seed);
   const pick = (n: number) => Math.floor(next() * n);
-  const dest = () => [0, 1, 2, 3, 7][pick(5)];
+  const dest = () => [0, 1, 2, 3][pick(4)];
   const source = () => [0, 1, 2, 3, 4, 7][pick(6)];
   const code: number[] = [];
   const pc = () => FLASH + code.length * 2;
-  const initial = [0, 1, 2, 3, 7].map(() => (next() < 0.3 ? pick(256) : (next() * 4294967296) >>> 0));
+  const initial = [0, 1, 2, 3].map(() => (next() < 0.3 ? pick(256) : (next() * 4294967296) >>> 0));
   // Halfwords 0-9 load the registers from the constants at 12-29, and 10 jumps over them to the body at 30.
   const table = 12;
-  const literals = [...initial.slice(0, 4), RAM + 0x400, RAM + 0x800, initial[4], pick(2) ? pick(30) : 2 * pick(15), RAM + 0xc00];
+  const literals = [...initial.slice(0, 4), RAM + 0x400, RAM + 0x800, 0xd0000000, pick(2) ? pick(30) : 2 * pick(15), RAM + 0xc00];
   const load = (slot: number, rt: number, index: number) => t.ldrLit(rt, (FLASH + (table + index * 2) * 2 - ((FLASH + slot * 2 + 4) & ~3)) >> 2);
   code.push(load(0, 0, 0), load(1, 1, 1), load(2, 2, 2), load(3, 3, 3), load(4, 5, 4), load(5, 6, 5));
   code.push(load(6, 7, 8), t.hi(2, 13, 7)); // the stack pointer through R7
@@ -108,7 +108,7 @@ function randomProgram(seed: number): number[] {
   const body = code.length;
   const calls: number[] = []; // where the BL instructions are, to patch
   const item = () => {
-    const kind = pick(20);
+    const kind = pick(23);
     const rd = dest();
     const rm = source();
     const rn = source();
@@ -149,6 +149,17 @@ function randomProgram(seed: number): number[] {
         }
         code.push(t.subi8(3, 1));
         code.push(t.bcc(1, pc(), top));
+        break;
+      }
+      case 19:
+        // The SIO: stores to the output registers and loads of the inputs (each takes the clock up to date).
+        code.push(t.memImm(pick(3) ? 0x6000 : 0x6800, rd, 7, pick(3) ? [5, 6, 7, 9][pick(4)] : [0, 1][pick(2)]));
+        break;
+      case 20: {
+        // The timer: its low word of the time depends on the exact cycle the load starts at.
+        const d1 = rd;
+        const d2 = (rd + 1 + pick(3)) % 4;
+        code.push(t.movs(d1, 0x40), t.lsli(d1, d1, 24), t.movs(d2, 0x15), t.lsli(d2, d2, 14), t.adds(d1, d1, d2), t.memImm(0x6800, d2, d1, 3));
         break;
       }
       case 18:
@@ -265,7 +276,7 @@ describe('Pico fast path against the full decoder', () => {
   });
 
   it('takes timer interrupts in the middle of a compiled loop', { timeout: 300_000 }, () => {
-    // The vector table is at 0x100; alarm 0 of the timer goes off every 137 µs and its handler counts in RAM. The main loop keeps computing.
+    // The vector table is at 0x100; alarm 0 of the timer goes off about every 29 µs and its handler counts in RAM. (The core leaves the low bit of the program counter set inside the handler, so the handler runs the long way.) The main loop keeps computing.
     const TIMER = 0x40054000;
     const code: number[] = new Array(0xe0).fill(t.nop());
     const at = (n: number) => FLASH + n * 2;
@@ -285,9 +296,11 @@ describe('Pico fast path against the full decoder', () => {
     put(load(s, 2, 3)); // r2 = NVIC ISER
     put(t.memImm(0x6000, 1, 2, 0)); // enable interrupt 0
     put(t.memImm(0x6800, 1, 0, 0x0c / 4)); // r1 = TIMELR
-    put(t.addi8(1, 137));
+    put(t.addi8(1, 29));
     put(t.memImm(0x6000, 1, 0, 0x10 / 4)); // ALARM0
     put(load(s, 4, 4)); // r4 = the counter, in RAM
+    put(load(s, 5, 2)); // r5 = the timer
+    put(load(s, 6, 5)); // r6 = the SIO
     put(t.movs(0, 0));
     put(t.movs(1, 7));
     put(t.movs(2, 3));
@@ -298,6 +311,15 @@ describe('Pico fast path against the full decoder', () => {
     put(t.adds(3, 2, 1));
     put(t.memImm(0x6000, 3, 4, 2));
     put(t.memImm(0x6800, 2, 4, 2));
+    put(t.memImm(0x6800, 7, 5, 3)); // r7 = TIMELR: depends on the exact cycle of the load
+    put(t.adds(0, 0, 7));
+    put(t.memImm(0x6000, 3, 6, 7)); // GPIO_OUT_XOR
+    put(t.memImm(0x6800, 7, 6, 1)); // GPIO_IN
+    // Forcing the interrupt (INTF) is taken before the next instruction, which would clear it again.
+    put(t.movs(7, 1));
+    put(t.memImm(0x6000, 7, 5, 0x3c / 4));
+    put(t.movs(7, 0));
+    put(t.memImm(0x6000, 7, 5, 0x3c / 4));
     put(t.addi8(2, 1));
     put(t.cmpi(2, 200));
     put(t.bcc(1, at(s), at(loop)));
@@ -308,8 +330,11 @@ describe('Pico fast path against the full decoder', () => {
     put(load(s, 0, 2));
     put(t.movs(1, 1));
     put(t.memImm(0x6000, 1, 0, 0x34 / 4)); // INTR: clear
+    put(t.movs(1, 0));
+    put(t.memImm(0x6000, 1, 0, 0x3c / 4)); // INTF: not forced any more
+    put(t.movs(1, 1));
     put(t.memImm(0x6800, 1, 0, 0x0c / 4));
-    put(t.addi8(1, 137));
+    put(t.addi8(1, 29));
     put(t.memImm(0x6000, 1, 0, 0x10 / 4));
     put(load(s, 2, 4));
     put(t.memImm(0x6800, 3, 2, 0));
@@ -322,7 +347,7 @@ describe('Pico fast path against the full decoder', () => {
       code[0x80 + i * 2] = value & 0xffff;
       code[0x80 + i * 2 + 1] = (value >>> 16) & 0xffff;
     }
-    [0xe000ed08, FLASH + 0x100, TIMER, 0xe000e100, RAM + 0x300].forEach((value, n) => {
+    [0xe000ed08, FLASH + 0x100, TIMER, 0xe000e100, RAM + 0x300, 0xd0000000].forEach((value, n) => {
       code[lit(n)] = value & 0xffff;
       code[lit(n) + 1] = (value >>> 16) & 0xffff;
     });

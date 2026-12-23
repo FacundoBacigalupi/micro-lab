@@ -18,7 +18,11 @@ export class Pico implements Mcu {
   onChange: (time: number) => void = () => {};
   onLines?: (time: number) => void;
   /** What the program wrote to the USB serial port (`Serial`) and to UART0 (`Serial1`). */
-  serial = '';
+  get serial(): string {
+    return this.output.length > 4000 ? this.output.slice(-4000) : this.output;
+  }
+  /** The text is cut back only now and then: cutting it at every character costs more than the rest of a chatty sketch. */
+  private output = '';
   /** The baud rate of UART0 (`Serial1`) once the sketch set it; the USB port (`Serial`) has none, so this is 0 until then. */
   get baud(): number {
     return this.uartBaud;
@@ -60,7 +64,8 @@ export class Pico implements Mcu {
       });
     }
     const write = (text: string) => {
-      this.serial = (this.serial + text).slice(-4000);
+      this.output += text;
+      if (this.output.length > 16000) this.output = this.output.slice(-4000);
     };
     this.chip.uart[0].onBaudRateChange = (rate) => (this.uartBaud = standardBaud(rate));
     this.chip.uart[0].onByte = (byte) => write(String.fromCharCode(byte));

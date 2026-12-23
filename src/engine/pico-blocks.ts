@@ -10,7 +10,7 @@ export interface BlockEnv {
   readonly ramBytes: number;
   readonly flashBytes: number;
   readonly flash32: Uint32Array;
-  readonly arrays: { r: Uint32Array; ram8: Uint8Array; ram16: Uint16Array; ram32: Uint32Array; flash16: Uint16Array; flash32: Uint32Array; st: Float64Array };
+  readonly arrays: { r: Uint32Array; ram8: Uint8Array; ram16: Uint16Array; ram32: Uint32Array; flash16: Uint16Array; flash32: Uint32Array; st: Float64Array; io: (address: number, value: number, kind: number, spent: number) => number };
 }
 
 /**
@@ -82,6 +82,56 @@ function cost(id: number, a: number): number {
   }
 }
 
+/** The registers an instruction reads and writes (the program counter is not one of them: the block knows where it is). */
+function registersOf(ins: Ins): { reads: number[]; writes: number[] } {
+  const { a, b, c, imm } = ins;
+  const list = (n: number) => [...Array(8).keys()].filter((r) => imm & (1 << r)).concat(n ? [n] : []);
+  switch (ins.id) {
+    case Op.LslI: case Op.LsrI: case Op.AsrI: case Op.Mvn: case Op.MovH: case Op.Sxth: case Op.Sxtb: case Op.Uxth: case Op.Uxtb: case Op.Rev: case Op.Rev16: case Op.Revsh: case Op.Rsb:
+      return { reads: [b], writes: [a] };
+    case Op.AddR: case Op.SubR:
+      return { reads: [b, c], writes: [a] };
+    case Op.AddI3: case Op.SubI3:
+      return { reads: [b], writes: [a] };
+    case Op.MovI: case Op.Adr: case Op.MemLit:
+      return { reads: [], writes: [a] };
+    case Op.CmpI:
+      return { reads: [a], writes: [] };
+    case Op.AddI8: case Op.SubI8:
+      return { reads: [a], writes: [a] };
+    case Op.And: case Op.Eor: case Op.Orr: case Op.Bic: case Op.LslR: case Op.LsrR: case Op.AsrR: case Op.Ror: case Op.Adc: case Op.Sbc: case Op.Mul: case Op.AddH:
+      return { reads: [a, b], writes: [a] };
+    case Op.Tst: case Op.Cmp: case Op.CmpH: case Op.Cmn:
+      return { reads: [a, b], writes: [] };
+    case Op.AddSp:
+      return { reads: [13, b], writes: [13] };
+    case Op.MovSp:
+      return { reads: [b], writes: [13] };
+    case Op.AddSpI:
+      return { reads: [13], writes: [a] };
+    case Op.SpAdd: case Op.SpSub:
+      return { reads: [13], writes: [13] };
+    case Op.MemI: case Op.MemSp: {
+      const base = ins.id === Op.MemI ? b : 13;
+      return ins.d <= 3 ? { reads: [base, a], writes: [] } : { reads: [base], writes: [a] };
+    }
+    case Op.MemR:
+      return ins.d <= 3 ? { reads: [b, c, a], writes: [] } : { reads: [b, c], writes: [a] };
+    case Op.Push:
+      return { reads: [13, ...list(imm & 0x100 ? 14 : 0)], writes: [13] };
+    case Op.Pop: case Op.PopPc:
+      return { reads: [13], writes: [13, ...list(0)] };
+    case Op.Bx:
+      return { reads: [b], writes: [] };
+    case Op.Blx:
+      return { reads: [b], writes: [14] };
+    case Op.Bl:
+      return { reads: [], writes: [14] };
+    default:
+      return { reads: [], writes: [] };
+  }
+}
+
 /** Makes the block that starts at the halfword `start`, or returns null when there is nothing worth compiling there. */
 export function compileBlock(env: BlockEnv, start: number): Block | null {
   const list: Ins[] = [];
@@ -123,7 +173,8 @@ export function compileBlock(env: BlockEnv, start: number): Block | null {
       break;
     }
   }
-  if (list.length < 2) return null;
+  // One instruction is worth a block only when it jumps: the blocks that follow it start where it lands.
+  if (list.length < 2 && !terminated) return null;
   const last = list[list.length - 1];
   const nextPc = FLASH_START + index * 2;
   // The cycles before the last instruction starts: the block only runs when there is room for them.
@@ -149,21 +200,33 @@ export function compileBlock(env: BlockEnv, start: number): Block | null {
   }
   const usesFlags = list.some((ins) => flagKind(ins.id) !== 0);
   const setsFlags = need.some(Boolean);
+  const defsFlags = list.some((ins) => [1, 2, 3].includes(flagKind(ins.id)));
 
-  const generate = (known: { reads: Set<number>; writes: Set<number> }) => {
-    const reads = new Set<number>();
-    const writes = new Set<number>();
-    const rd = (n: number) => {
-      reads.add(n);
-      return `r${n}`;
-    };
-    const wr = (n: number) => {
-      writes.add(n);
-      return `r${n}`;
-    };
-    const writeBack = () => [...known.writes].map((n) => `r[${n}] = r${n};`).join(' ') + (setsFlags ? ' st[0] = f;' : '');
-    /** Leaves the block with the program counter at `pc` and `spent` more cycles. */
-    const leave = (pc: string, spent: string) => `{ ${writeBack()} st[1] = ${pc}; return ${spent}; }`;
+  // The registers that were written before each instruction: only those go back to the array when the block leaves there (in a loop, any
+  // instruction may have run in an earlier turn, so all of them do). A register is loaded at the start only when something reads it before writing it.
+  const writtenBefore: Set<number>[] = [new Set()];
+  const loaded = new Set<number>();
+  const allWrites = new Set<number>();
+  for (const ins of list) {
+    const use = registersOf(ins);
+    const written = new Set(writtenBefore[writtenBefore.length - 1]);
+    for (const n of use.reads) if (!written.has(n)) loaded.add(n);
+    for (const n of use.writes) {
+      written.add(n);
+      allWrites.add(n);
+    }
+    writtenBefore.push(written);
+  }
+  if (selfLoop) for (const n of allWrites) loaded.add(n);
+
+  const generate = (careful: boolean) => {
+    const rd = (n: number) => `r${n}`;
+    const wr = (n: number) => `r${n}`;
+    /** The instruction being written: what `leave` puts back depends on where it is. */
+    let current = 0;
+    const writeBack = (own: boolean) => [...(selfLoop ? allWrites : writtenBefore[current + (own ? 1 : 0)])].map((n) => `r[${n}] = r${n};`).join(' ') + ((careful ? defsFlags : setsFlags) ? ' st[0] = f;' : '');
+    /** Leaves the block with the program counter at `pc` and `spent` more cycles; `own` is true after the instruction has written its registers. */
+    const leave = (pc: string, spent: string, own = false) => `{ ${writeBack(own)} st[1] = ${pc}; return ${spent}; }`;
     const n = (res = 'res') => `((${res} >>> 28) & 8)`;
     const z = (res = 'res') => `(${res} === 0 ? 4 : 0)`;
     const addFlags = 'f = ((res >>> 28) & 8) | (res === 0 ? 4 : 0) | ((res >>> 0) < (x >>> 0) ? 2 : 0) | (((x ^ res) & (y ^ res)) < 0 ? 1 : 0);';
@@ -176,26 +239,37 @@ export function compileBlock(env: BlockEnv, start: number): Block | null {
     /** The test that an access of this size at `i` (an offset in a memory) is inside it and aligned. */
     const inside = (v: string, size: number, bytes: number, align = size) => `${v} >= 0 && ${v} <= ${bytes - size}` + (align > 1 ? ` && (${v} & ${align - 1}) === 0` : '');
 
-    const memory = (ins: Ins, address: string, kind: number, exit: string) => {
+    const memory = (ins: Ins, address: string, kind: number, exit: string, spent: string) => {
       const size = kind === 1 || kind === 4 ? 4 : kind === 2 || kind === 5 || kind === 8 ? 2 : 1;
+      // The SIO and the peripherals: the chip's own code does the access (`io`, which brings the clock up to the time of the instruction
+      // first), and the block ends there, as the access may have set an alarm or an interrupt. Anything else, or a misaligned address, is left to the long way.
+      const io = (value: string) => `{ ${writeBack(false)} r[15] = ${ins.pc}; const v = io(t >>> 0, ${value}, ${kind}, ${spent});`;
+      const peripheral = `((t >>> 28) === 13 || (t >>> 28) === 4)` + (size > 1 ? ` && (t & ${size - 1}) === 0` : '');
       if (kind <= 3) {
         const rt = rd(ins.a);
         const array = size === 4 ? 'ram32' : size === 2 ? 'ram16' : 'ram8';
         const shift = size === 4 ? ' >> 2' : size === 2 ? ' >> 1' : '';
-        return `{ const i = ((${address}) - ${RAM_START}) | 0; if (${inside('i', size, RB)}) ${array}[i${shift}] = ${rt}; else ${exit} }`;
+        return `{ const t = ${address}; const i = (t - ${RAM_START}) | 0; if (${inside('i', size, RB)}) ${array}[i${shift}] = ${rt}; else if (${peripheral}) ${io(`${rt} >>> 0`)} void v; ${leave(String(ins.pc + 2), 'st[5]', true)} } else ${exit} }`;
       }
       const rt = wr(ins.a);
       const ramRead = size === 4 ? 'ram32[i >> 2]' : size === 2 ? 'ram16[i >> 1]' : 'ram8[i]';
       const flashRead = size === 4 ? 'flash32[j >> 2]' : size === 2 ? 'flash16[j >> 1]' : '((flash16[j >> 1] >> ((j & 1) * 8)) & 255)';
       const extend = kind === 7 ? '(v << 24) >> 24' : kind === 8 ? '(v << 16) >> 16' : 'v | 0';
-      return `{ const t = ${address}; const i = (t - ${RAM_START}) | 0; let v; if (${inside('i', size, RB)}) v = ${ramRead}; else { const j = (t - ${FLASH_START}) | 0; if (${inside('j', size, FB)}) v = ${flashRead}; else ${exit} } ${rt} = ${extend}; }`;
+      return (
+        `{ const t = ${address}; const i = (t - ${RAM_START}) | 0; let v; if (${inside('i', size, RB)}) v = ${ramRead}; else { const j = (t - ${FLASH_START}) | 0; ` +
+        `if (${inside('j', size, FB)}) v = ${flashRead}; else if (${peripheral}) ${io('0')} ${rt} = ${extend}; ${leave(String(ins.pc + 2), 'st[5]', true)} } else ${exit} } ${rt} = ${extend}; }`
+      );
     };
 
     for (let k = 0; k < list.length; k++) {
       const ins = list[k];
+      current = k;
       const { a, b, c, imm } = ins;
-      const want = need[k];
+      // The careful version can stop anywhere, so every instruction leaves the flags right.
+      const want = careful ? flagKind(ins.id) !== 0 : need[k];
       const exit = leave(String(ins.pc), `u + ${prefix}`);
+      // The careful version stops before the very instruction that the time runs out at, as one instruction at a time does.
+      if (careful && (selfLoop || k > 0)) lines.push(`if (u + ${prefix} >= room) ${exit}`);
       let code = '';
       switch (ins.id) {
         case Op.LslI:
@@ -347,13 +421,13 @@ export function compileBlock(env: BlockEnv, start: number): Block | null {
           code = `${wr(a)} = ${env.flash32[(imm - FLASH_START) >> 2] | 0};`;
           break;
         case Op.MemI:
-          code = memory(ins, `(${rd(b)} + ${imm}) | 0`, ins.d, exit);
+          code = memory(ins, `(${rd(b)} + ${imm}) | 0`, ins.d, exit, `u + ${prefix}`);
           break;
         case Op.MemR:
-          code = memory(ins, `(${rd(b)} + ${rd(c)}) | 0`, ins.d, exit);
+          code = memory(ins, `(${rd(b)} + ${rd(c)}) | 0`, ins.d, exit, `u + ${prefix}`);
           break;
         case Op.MemSp:
-          code = memory(ins, `(${rd(13)} + ${imm}) | 0`, ins.d, exit);
+          code = memory(ins, `(${rd(13)} + ${imm}) | 0`, ins.d, exit, `u + ${prefix}`);
           break;
         case Op.Push: {
           const words = ins.a + ((imm >> 8) & 1);
@@ -376,7 +450,7 @@ export function compileBlock(env: BlockEnv, start: number): Block | null {
           let slot = 0;
           for (let r = 0; r < 8; r++) if (imm & (1 << r)) loads.push(`${wr(r)} = ram32[(i >> 2) + ${slot++}] | 0;`);
           const words = ins.a + 1;
-          const go = leave('t & -2', `u + ${prefix + ins.cost}`);
+          const go = leave('t & -2', `u + ${prefix + ins.cost}`, true);
           code =
             `{ const s = ${rd(13)}; const i = (s - ${RAM_START}) | 0; if (!(${inside('i', 4 * words, RB, 4)})) ${exit} ` +
             `const t = ram32[(i >> 2) + ${ins.a}]; if ((t >>> 28) === 15) ${exit} ${loads.join(' ')} ${wr(13)} = (s + ${4 * words}) & -4; ${ins.through ? `if (t !== ${ins.expected}) ${go}` : go} }`;
@@ -390,16 +464,16 @@ export function compileBlock(env: BlockEnv, start: number): Block | null {
           break;
         }
         case Op.Blx:
-          code = `{ const t = ${rd(b)}; if ((t >>> 28) === 15) ${exit} ${wr(14)} = ${(ins.pc + 2) | 1}; ${leave('t & -2', `u + ${prefix + 2}`)} }`;
+          code = `{ const t = ${rd(b)}; if ((t >>> 28) === 15) ${exit} ${wr(14)} = ${(ins.pc + 2) | 1}; ${leave('t & -2', `u + ${prefix + 2}`, true)} }`;
           break;
         case Op.Bl:
-          code = `${wr(14)} = ${(ins.pc + 4) | 1};${ins.through ? '' : ` ${leave(String(imm), `u + ${prefix + 3}`)}`}`;
+          code = `${wr(14)} = ${(ins.pc + 4) | 1};${ins.through ? '' : ` ${leave(String(imm), `u + ${prefix + 3}`, true)}`}`;
           break;
         case Op.B:
           code = ins.through
             ? ''
             : selfLoop
-              ? `u += ${prefix + 2}; if (u + ${pre} < room) continue; ${leave(String(startPc), 'u')}`
+              ? `u += ${prefix + 2}; ${careful ? '' : `if (u + ${pre} < room) `}continue; ${leave(String(startPc), 'u')}`
               : leave(String(imm), `u + ${prefix + 2}`);
           break;
         case Op.Bcc: {
@@ -407,7 +481,7 @@ export function compileBlock(env: BlockEnv, start: number): Block | null {
           code = ins.through
             ? `if (${taken}) ${leave(String(imm), `u + ${prefix + 2}`)}`
             : selfLoop
-              ? `if (${taken}) { u += ${prefix + 2}; if (u + ${pre} < room) continue; ${leave(String(startPc), 'u')} } ${leave(String(nextPc), `u + ${prefix + 1}`)}`
+              ? `if (${taken}) { u += ${prefix + 2}; ${careful ? '' : `if (u + ${pre} < room) `}continue; ${leave(String(startPc), 'u')} } ${leave(String(nextPc), `u + ${prefix + 1}`)}`
               : `if (${taken}) ${leave(String(imm), `u + ${prefix + 2}`)} ${leave(String(nextPc), `u + ${prefix + 1}`)}`;
           break;
         }
@@ -417,23 +491,25 @@ export function compileBlock(env: BlockEnv, start: number): Block | null {
       lines.push(code);
       prefix += ins.cost;
     }
-    if (!terminated) lines.push(leave(String(nextPc), `u + ${prefix}`));
-    return { lines, reads, writes };
+    current = list.length - 1;
+    if (!terminated) lines.push(leave(String(nextPc), `u + ${prefix}`, true));
+    return { lines };
   };
 
-  const first = generate({ reads: new Set(), writes: new Set() });
-  const known = { reads: first.reads, writes: first.writes };
-  const second = generate(known);
-  const registers = new Set([...second.reads, ...second.writes]);
-  const loads = [...registers].map((n) => `let r${n} = r[${n}] | 0;`).join(' ');
-  const body = second.lines.join('\n');
+  const loads = [...loaded].map((n) => `let r${n} = r[${n}] | 0;`).join(' ');
+  const variant = (careful: boolean) => {
+    const body = generate(careful).lines.join('\n');
+    return (
+      ` let u = 0;\n ${usesFlags ? 'let f = st[0];' : ''} ${loads}\n` + (selfLoop ? ` for (;;) {\n${body}\n }\n` : `${body}\n`)
+    );
+  };
+  // The quick version runs when there is room for the whole block; with less, the careful one checks before each instruction.
   const source =
-    `return function (room) {\n if (!(room > ${pre})) return 0;\n let u = 0;\n ${usesFlags ? 'let f = st[0];' : ''} ${loads}\n` +
-    (selfLoop ? ` for (;;) {\n${body}\n }\n` : `${body}\n`) +
-    '}';
+    `const careful = function (room) {\n${variant(true)}};\n` +
+    `return function (room) {\n if (!(room > ${pre})) return careful(room);\n${variant(false)}}`;
   try {
-    const { r, ram8, ram16, ram32, flash16, flash32, st } = env.arrays;
-    return new Function('r', 'ram8', 'ram16', 'ram32', 'flash16', 'flash32', 'st', source)(r, ram8, ram16, ram32, flash16, flash32, st) as Block;
+    const { r, ram8, ram16, ram32, flash16, flash32, st, io } = env.arrays;
+    return new Function('r', 'ram8', 'ram16', 'ram32', 'flash16', 'flash32', 'st', 'io', source)(r, ram8, ram16, ram32, flash16, flash32, st, io) as Block;
   } catch (error) {
     throw new Error(`Block at ${start} did not compile: ${(error as Error).message}\n${source}`);
   }

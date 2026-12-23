@@ -11,6 +11,7 @@
 | `src/engine/mcu.ts` | What a microcontroller is: the `Mcu` an emulator offers and the `McuModel` that describes its pins, drawing and compiler target |
 | `src/engine/models.ts` | The list of known models (`MODELS`) and `modelOf(type)` |
 | `src/engine/arduino.ts` | The Arduino Uno model and its emulator, on top of avr8js |
+| `src/engine/pico-chip.ts`, `pico-fast.ts`, `pico-blocks.ts`, `pico-ops.ts` | The Pico on top of rp2040js. `pico-fast.ts` runs the Thumb code of the flash without the library decoder: instructions decoded once into tables, hot code compiled by `pico-blocks.ts` into JavaScript blocks (registers and flags in locals, exact cycle budget, a careful variant near alarms and interrupts). Flash writes drop the tables; interrupt handlers and unusual forms take the long way |
 | `src/engine/programs.ts` | Built-in programs and the HEX reader |
 | `src/engine/matrix.ts`, `lcd.ts`, `servo.ts` | Devices that only listen to their pins |
 | `src/engine/shift595.ts` | The 74HC595: a device with outputs of its own (see «Adding a part» in [development](development.md)) |

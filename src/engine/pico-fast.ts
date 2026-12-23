@@ -46,7 +46,13 @@ export class PicoFast {
   /** The compiled blocks by the halfword they start at, how often each place was reached, and where a block leaves the flags and the next program counter. */
   private readonly blocks: (Block | undefined)[];
   private readonly heat: Uint8Array;
-  private readonly state = new Float64Array(2);
+  /** [flags, next program counter, a block did the clock's work (1), the budget after it, the cycles before the block, the cycles of the access]. */
+  private readonly state = new Float64Array(6);
+  /** The end of the slice that \`run\` was given. */
+  private end = 0;
+  private readonly write32: (address: number, value: number) => void;
+  private readonly write16: (address: number, value: number) => void;
+  private readonly write8: (address: number, value: number) => void;
   private readonly env: BlockEnv;
   /** How many bytes of the flash from its start the tables cover: the program, and nothing else is ever run here. */
   private readonly bytes: number;
@@ -77,17 +83,23 @@ export class PicoFast {
       ramBytes: this.ram8.length,
       flashBytes: this.flash16.length * 2,
       flash32: this.flash32,
-      arrays: { r: this.r, ram8: this.ram8, ram16: this.ram16, ram32: this.ram32, flash16: this.flash16, flash32: this.flash32, st: this.state },
+      arrays: { r: this.r, ram8: this.ram8, ram16: this.ram16, ram32: this.ram32, flash16: this.flash16, flash32: this.flash32, st: this.state, io: (address, value, kind, spent) => this.io(address, value, kind, spent) },
     };
     // A store to the flash through the chip (a program writing its own code, or a copy by the DMA) must not leave stale instructions behind.
     const target = chip as unknown as Record<string, (address: number, value: number) => void>;
+    // The accesses to the SIO and the peripherals, which go to the chip's own code, skip the check for the flash.
+    const own: ((address: number, value: number) => void)[] = [];
     for (const [name, size] of [['writeUint32', 4], ['writeUint16', 2], ['writeUint8', 1]] as const) {
       const original = target[name].bind(chip);
+      own[size] = original;
       target[name] = (address, value) => {
         if (address >>> 28 === 1) this.invalidate(address, size);
         original(address, value);
       };
     }
+    this.write32 = own[4];
+    this.write16 = own[2];
+    this.write8 = own[1];
   }
 
   /**
@@ -101,6 +113,29 @@ export class PicoFast {
     this.ins.fill(0);
     this.blocks.fill(undefined);
     this.heat.fill(0);
+  }
+
+  /**
+   * An access to the SIO or a peripheral for a block: the clock is brought up to the time the instruction starts (the cycles before the block
+   * and \`spent\` in it), the chip's own code does the access, and the budget starts again, as the access may have set an alarm or an interrupt.
+   * \`kind\` is 1 to 3 for a store of a word, halfword or byte, and 4 to 8 for a load of a word, halfword, byte, signed byte and signed halfword.
+   */
+  private io(address: number, value: number, kind: number, spent: number): number {
+    const { chip, clock, state } = this;
+    clock.tick((state[4] + spent) * this.cycleNanos);
+    const word = kind === 1 || kind === 4;
+    const half = kind === 2 || kind === 5 || kind === 8;
+    let result = 0;
+    if (kind <= 3) {
+      if (word) this.write32(address, value);
+      else if (half) this.write16(address, value);
+      else this.write8(address, value);
+    } else result = word ? chip.readUint32(address) : half ? chip.readUint16(address) : chip.readUint8(address);
+    // The SIO takes no extra cycle, the peripherals three or four.
+    state[5] = 1 + (address >>> 28 === 0xd ? 0 : kind <= 3 ? 4 : 3);
+    state[3] = (Math.min(this.end, clock.nextAlarm ? clock.nextAlarm.nanos : Infinity) - clock.nanos) / this.cycleNanos;
+    state[2] = 1;
+    return result;
   }
 
   /** Makes the block that starts at `index`; when it is not worth it, the place is marked so that it is not tried again. */
@@ -327,6 +362,7 @@ export class PicoFast {
   run(end: number): boolean {
     const { core, clock, r, ins, imm, flash16, flash32, ram8, ram16, ram32, bytes, blocks, heat, state } = this;
     if (core.interruptsUpdated) return false;
+    this.end = end;
     // The program can change the clock with an access to a peripheral, so this is read again after each one.
     let cycleNanos = this.cycleNanos;
     const ramBytes = ram8.length;
@@ -355,13 +391,21 @@ export class PicoFast {
         }
         if (entry & HEAD) {
           state[0] = flags;
+          state[4] = cycles;
           const used = blocks[index]!(budget - cycles);
           if (used > 0) {
-            cycles += used;
             pc = state[1];
             flags = state[0];
             ran = true;
             fresh = true;
+            if (state[2] !== 0) {
+              // The block made an access to a peripheral, which brought the clock up to date and may have changed it, the alarms and the interrupts.
+              state[2] = 0;
+              cycles = used;
+              budget = state[3];
+              cycleNanos = this.cycleNanos;
+              if (core.interruptsUpdated) break;
+            } else cycles += used;
             continue;
           }
         }
@@ -839,9 +883,9 @@ export class PicoFast {
           const { chip } = this;
           ok = true;
           if (store) {
-            if (word) chip.writeUint32(address, r[reg]);
-            else if (half) chip.writeUint16(address, r[reg]);
-            else chip.writeUint8(address, r[reg]);
+            if (word) this.write32(address, r[reg]);
+            else if (half) this.write16(address, r[reg]);
+            else this.write8(address, r[reg]);
           } else value = word ? chip.readUint32(address) : half ? chip.readUint16(address) : chip.readUint8(address);
           extra = region === 0xd ? 0 : store ? 4 : 3;
           cycleNanos = this.cycleNanos;
