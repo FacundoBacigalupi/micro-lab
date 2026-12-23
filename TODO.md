@@ -7,7 +7,7 @@
 
 ## Extensions
 
-- [ ] Pico: loads, stores, push and pop now run inside the fast path too (same results as the full decoder, tested), but real time is still far: a busy loop runs at about x0.1 and a pin toggler at about x0.2 of real time at 200 MHz. About 98% of the cycles already run in the fast path, so the remaining cost is per-cycle work inside the burst loop (about 85 ns a cycle); profiling it (bundle `pico-chip.ts` and run with `--cpu-prof`) is the next step
+- [ ] Pico: calls (`BL`, `BX`, `BLX`), returns (`POP {pc}`) and the accesses to the SIO and the peripherals now run in the burst loop too (the instructions that still take the long way went from 11% to about 0.1% of the cycles on a pin toggler, same results as the full decoder, tested), but a busy loop is still slower than real time at 200 MHz (about x0.3 to x0.6 measured on a loaded machine, where timings varied by half between runs); what is left is the dispatch of the burst loop itself
 - [ ] ATtiny85 USI with timer 0 as the clock: an AVR307-style UART sketch runs and is tested, but the way the real chip toggles USCK on each compare match in three-wire mode (and whether the counter counts both edges there) is only read from the datasheet, not compared with a chip
 
 ## Running it locally
@@ -18,10 +18,11 @@ Everyone hosts it on their own machine, so it has to be easy to install and open
 
 ## Microcontroller
 
-- [ ] More simulated components, one item each: HC-SR04 ultrasonic distance sensor (echo pulse from a distance setting), DHT11 temperature and humidity sensor (one-wire protocol), 74HC595 shift register as a part (for the `shiftOut` sketches), a stepper motor with its driver, a 4×4 keypad, a rotary encoder
+- [ ] More simulated components still missing: a rotary encoder and a 4×4 keypad (both need clicks on the part in `main.ts`; the keypad scan also needs rows that float when the board pin is an input, which `Mcu.drive` cannot tell from a low), and the DHT11 (one bidirectional wire, which the wire model does not have). Done: 74HC595, HC-SR04 (it makes the boards run in 5 µs slices while it is in the circuit), stepper with driver
 - [ ] The core install itself was never run for real: `server/compile.ts` and the page were run end to end against an `arduino-cli` with an empty data folder (the answer names the core, address and folder, and the page asks and installs nothing when declined), but accepting downloads the Pico core (several hundred MB from GitHub), which was not done here
 
-- [ ] OLED controllers: the SSD1309 (command lock) and the SSD1305 (132 columns, extra commands) were written from the datasheets as remembered and tried only with hand-sent bytes, not with a library sketch; the SSD1327 (128×128 in 16 gray levels) is not there because the screen is drawn with one bit per dot and at most 64 rows: it needs a gray picture and a taller part in the drawing
+- [ ] OLED controllers: the SSD1309 and the SSD1305 now run a U8g2 sketch (found and fixed the SSD1305 horizontal-mode wrap); the SSD1327 runs the Adafruit library's commands, but its orientation and nibble order come from reading the libraries, not from a module, its scroll commands are accepted and ignored, and the Pico example was dropped (see next item)
+- [ ] Pico: a zero-length I²C write (arduino-pico's `Wire.endTransmission()` with no bytes is a bit-banged probe on the SIO pins, used by Adafruit BusIO `begin()` and by I²C scanners) is not modelled, so those libraries report no device
 
 ## Known limitations to fix
 

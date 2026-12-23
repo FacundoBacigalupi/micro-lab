@@ -84,6 +84,7 @@ export class Oled implements I2cDevice {
     this.controller = controller;
     this.stride = controller === 'sh1106' || controller === 'ssd1305' ? SH1106_WIDTH : WIDTH;
     this.pageCount = this.rows / 8;
+    this.columns = [0, this.stride - 1];
     this.memory = new Uint8Array(this.stride * this.pageCount);
     this.scrollRows = this.rows;
     this.pages = [0, this.pageCount - 1];
@@ -119,7 +120,7 @@ export class Oled implements I2cDevice {
     this.scrollRows = this.rows;
     this.column = 0;
     this.page = 0;
-    this.columns = [0, WIDTH - 1];
+    this.columns = [0, this.stride - 1];
     this.pages = [0, this.pageCount - 1];
     this.state = 'control';
     this.single = false;
@@ -249,7 +250,7 @@ export class Oled implements I2cDevice {
       this.scrolling = false;
     } else if (opcode === 0x81) this.contrast = a & 0xff;
     else if (opcode === 0x21) {
-      this.columns = [a & 0x7f, b & 0x7f];
+      this.columns = [a & 0xff, b & 0xff].map((v) => Math.min(v, this.stride - 1)) as [number, number];
       this.column = this.columns[0];
     } else if (opcode === 0x22) {
       this.pages = [a & 7, b & 7];

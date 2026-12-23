@@ -1962,6 +1962,13 @@ describe('OLED screen', () => {
     expect(pixel(oled, 0, 0)).toBe(1);
     expect(oled.bitmap().length).toBe(64 * 16);
   });
+  it('keeps the 132 columns of an SSD1305 in horizontal mode, as U8g2 writes a page of 128 bytes from column 4', () => {
+    const oled = new Oled(32, 'ssd1305');
+    send(oled, [0x00, 0xaf, 0xa1, 0xc8, 0x20, 0x00, 0xb0, 0x10, 0x04]);
+    send(oled, [0x40, ...new Array(127).fill(0), 0b1]);
+    // The last byte of the page is the last column shown, not the start of the next page.
+    expect(pixel(oled, 127, 0)).toBe(1);
+  });
   it('scrolls up and sideways at once, with a vertical area', () => {
     let now = 0;
     const oled = new Oled();
