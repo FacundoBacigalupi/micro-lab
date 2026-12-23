@@ -11,6 +11,7 @@ import { StepperMotor } from './stepper';
 import { Ranger } from './ranger';
 import { Encoder } from './encoder';
 import { Keypad } from './keypad';
+import { Dht11 } from './dht11';
 import { Oled1327 } from './oled1327';
 import { Oled, OledSpi, oledRows } from './oled';
 import { Servo } from './servo';
@@ -52,9 +53,9 @@ interface Source {
 }
 
 /** Something that only listens: it is told the levels of its pins when they may have changed. */
-type Device = Matrix | Servo | Lcd | Buzzer | Oled | OledSpi | Eeprom25 | Thermometer | RealTimeClock | ShiftRegister | StepperMotor | Ranger | Encoder | Keypad | Oled1327;
+type Device = Matrix | Servo | Lcd | Buzzer | Oled | OledSpi | Eeprom25 | Thermometer | RealTimeClock | ShiftRegister | StepperMotor | Ranger | Encoder | Keypad | Dht11 | Oled1327;
 
-const DEVICES = { matrix: Matrix, servo: Servo, lcd: Lcd, buzzer: Buzzer, oled: Oled, oledspi: OledSpi, eeprom: Eeprom25, thermo: Thermometer, rtc: RealTimeClock, shift595: ShiftRegister, stepper: StepperMotor, ranger: Ranger, encoder: Encoder, keypad: Keypad, oled1327: Oled1327 };
+const DEVICES = { matrix: Matrix, servo: Servo, lcd: Lcd, buzzer: Buzzer, oled: Oled, oledspi: OledSpi, eeprom: Eeprom25, thermo: Thermometer, rtc: RealTimeClock, shift595: ShiftRegister, stepper: StepperMotor, ranger: Ranger, encoder: Encoder, keypad: Keypad, dht11: Dht11, oled1327: Oled1327 };
 
 /** A part with several output pins of its own: the levels they have now. The ones with a timer also say when they change next. */
 interface Driver {
@@ -75,6 +76,8 @@ interface Board {
   /** Digital pins listed after the analog ones: what the circuit puts on each and the signal each one drives. */
   late: number[];
   lateOut: number[];
+  /** Pins (by index among the inputs) that a sensor on one wire answers on: it pulls the pin low, and the pin is high when it lets go. */
+  opens: Map<number, Dht11>;
 }
 
 /** A number from 0 to 1 that depends only on the text, so that the same circuit always behaves the same. */
@@ -116,6 +119,8 @@ export class Simulator {
   private coupled = false;
   /** Whether a part wired to a board answers it after a time of its own (the board then runs in short slices). */
   private timed = false;
+  /** The sensors on one wire, which make the boards run in short slices only while one is being asked or answering. */
+  private sensors: Dht11[] = [];
   private devices = new Map<string, { inputs: number[]; device: Device; /** Signal of the output pin of a device that has one. */ output?: number; /** The signals of all its output pins. */ outputs: number[]; /** The board and SPI bus it answers on. */ spi?: { board: Board; bus: number } }>();
   private pendingBoards: { path: string; part: Part }[] = [];
   private onEvent?: () => void;
@@ -240,6 +245,7 @@ export class Simulator {
     this.attachBuses();
     this.coupled = this.findCoupled();
     this.timed = this.boards.length > 0 && [...this.devices.values()].some(({ device }) => device instanceof Ranger);
+    this.openDrains();
     for (const source of this.sources) {
       if (source.part.type === 'switch') this.values[source.signal] = source.part.on ? 1 : 0;
       else if (source.part.type === 'clock') this.values[source.signal] = this.clocks.find((c) => c.signal === source.signal)?.level ?? 0;
@@ -262,6 +268,26 @@ export class Simulator {
       this.unstable = false;
       this.gates.forEach((_, i) => this.enqueue(i));
       this.propagate();
+    }
+  }
+
+  /**
+   * Connects each sensor that answers on a single wire (the DHT11) to the pin of the board that its DATA is wired to: the sensor pulls
+   * that pin low as an open drain would, and the pin is high when it lets go (the module has a pull-up), so one wire from the board is
+   * enough. A pin that something else is wired to as an input keeps what is wired.
+   */
+  private openDrains(): void {
+    this.sensors = [];
+    for (const board of this.boards) board.opens.clear();
+    for (const { device, inputs } of this.devices.values()) {
+      if (!(device instanceof Dht11)) continue;
+      this.sensors.push(device);
+      const root = this.rootOf(inputs[0]);
+      for (const board of this.boards) {
+        const out = root === undefined ? -1 : board.outputs.indexOf(root);
+        const index = out < 0 ? -1 : board.model.inputs.indexOf(board.model.outputs[out]);
+        if (index >= 0 && !board.inputs[index]) board.opens.set(index, device);
+      }
     }
   }
 
@@ -398,6 +424,7 @@ export class Simulator {
       analogOut: model.analog.map((_, i) => this.pins.get(`${path}:o${model.outputs.length + i}`)!),
       late: (model.late ?? []).map((_, i) => this.pins.get(`${path}:i${model.inputs.length + model.analog.length + i}`) ?? 0),
       lateOut: (model.late ?? []).map((_, i) => this.pins.get(`${path}:o${model.outputs.length + model.analog.length + i}`)!),
+      opens: new Map(),
     };
     this.boards.push(board);
     arduino.onChange = (time) => {
@@ -656,7 +683,9 @@ export class Simulator {
       for (const board of this.boards) {
         board.model.inputs.forEach((pin, i) => {
           const wired = board.inputs[i];
-          const level = board.arduino.drive(pin, wired ? this.values[wired] : null);
+          // A sensor on one wire pulls the pin low, and the module's pull-up holds it high when it lets go.
+          const sensor = board.opens.get(i);
+          const level = board.arduino.drive(pin, wired ? this.values[wired] : sensor ? (sensor.pulling(this.time) ? 0 : 1) : null);
           const output = board.outputs[board.model.outputs.indexOf(pin)];
           if (this.values[output] !== level) {
             this.set(output, level);
@@ -742,6 +771,11 @@ export class Simulator {
   private stepDevices(): void {
     for (const { inputs, device } of this.devices.values()) {
       // A keypad only feels a column that a board really pulls low: one that is an input does not count as low.
+      // The knobs of the sensor on one wire give the temperature and the humidity; with nothing wired it keeps its own.
+      if (device instanceof Dht11) {
+        device.temperatureLevel = inputs[1] ? (this.levels.get(inputs[1]) ?? this.values[inputs[1]] * 1023) : undefined;
+        device.humidityLevel = inputs[2] ? (this.levels.get(inputs[2]) ?? this.values[inputs[2]] * 1023) : undefined;
+      }
       if (device instanceof Keypad) {
         device.step(inputs.map((signal) => (this.released(signal) ? 1 : this.values[signal])));
         continue;
@@ -830,6 +864,12 @@ export class Simulator {
     return device instanceof Encoder ? { position: device.position, pushed: device.pushed } : undefined;
   }
 
+  /** The temperature (whole degrees) and the humidity (whole percent) that the DHT11 at a path reports. */
+  climate(path: string): { celsius: number; percent: number } | undefined {
+    const device = this.devices.get(path)?.device;
+    return device instanceof Dht11 ? { celsius: device.celsius, percent: device.percent } : undefined;
+  }
+
   /** The keys held down on the keypad at a path, as bits (`row * 4 + column`). */
   held(path: string): number | undefined {
     const device = this.devices.get(path)?.device;
@@ -896,7 +936,7 @@ export class Simulator {
       const edge = this.nextEdge();
       // A change the board caused while it ran can already be due: it goes out now, and time does not go back.
       const square = Math.max(this.nextSquare(), now);
-      now = Math.min(end, edge, due, square, this.boards.length ? now + (this.coupled ? COUPLED_SLICE : this.timed ? TIMED_SLICE : SLICE) : end);
+      now = Math.min(end, edge, due, square, this.boards.length ? now + (this.coupled ? COUPLED_SLICE : this.timed || this.sensors.some((s) => s.busy(now)) ? TIMED_SLICE : SLICE) : end);
       for (const board of this.boards) board.arduino.run(now);
       this.time = now;
       if (this.flushEvents(now)) onEdge?.();

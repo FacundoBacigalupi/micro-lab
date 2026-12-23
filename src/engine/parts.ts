@@ -85,6 +85,8 @@ export function pinsOf(part: Part, resolve: ChipResolver): Pins {
       return { inputs: ['SDA', 'SCL', 'T'], outputs: [] };
     case 'ranger':
       return { inputs: ['TRIG', 'DIST'], outputs: ['ECHO'] };
+    case 'dht11':
+      return { inputs: ['DATA', 'TEMP', 'HUM'], outputs: [] };
     case 'keypad':
       return { inputs: ['C1', 'C2', 'C3', 'C4'], outputs: ['R1', 'R2', 'R3', 'R4'] };
     case 'encoder':

@@ -18,7 +18,6 @@ Everyone hosts it on their own machine, so it has to be easy to install and open
 
 ## Microcontroller
 
-- [ ] More simulated components still missing: the DHT11 (one bidirectional wire, which the wire model does not have). Done: 74HC595, rotary encoder (a click on each half of the ring or the wheel turns it, holding the cap pushes it), 4×4 keypad (a held key on the part; `Mcu.floating` tells the simulator which pins the program leaves alone, on the Uno, the ATtiny85 and the Pico), HC-SR04 (it makes the boards run in 5 µs slices while it is in the circuit), stepper with driver
 - [ ] The core install itself was never run for real: `server/compile.ts` and the page were run end to end against an `arduino-cli` with an empty data folder (the answer names the core, address and folder, and the page asks and installs nothing when declined), but accepting downloads the Pico core (several hundred MB from GitHub), which was not done here
 
 - [ ] OLED controllers: the SSD1309 and the SSD1305 now run a U8g2 sketch (found and fixed the SSD1305 horizontal-mode wrap); the SSD1327 runs the Adafruit library's commands, but its orientation and nibble order come from reading the libraries, not from a module, its scroll commands are accepted and ignored, and the Pico runs it through the Adafruit libraries (example)

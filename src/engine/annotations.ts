@@ -341,6 +341,14 @@ export const CALLOUTS: Record<string, Callout[]> = {
     c('D13', 'Se prende mientras haya una tecla apretada.', 'It turns on while a key is held down.', 'top'),
     c('R1', 'Sonda en la fila R1: baja solo cuando se aprieta una tecla de la primera fila y su columna está baja.', 'Probe on row R1: it goes low only when a key of the first row is held and its column is low.', 'bottom'),
   ],
+  'ex-dht11': [
+    c('T', 'Perilla de la temperatura que mide el sensor: de 0 a 50 grados.', 'Knob for the temperature the sensor measures: from 0 to 50 degrees.', 'top'),
+    c('H', 'Perilla de la humedad: de 20 a 90 por ciento.', 'Knob for the humidity: from 20 to 90 percent.', 'bottom'),
+    c('s', 'Sensor DHT11. Un solo cable lleva el pedido y la respuesta, por turnos.', 'DHT11 sensor. A single wire carries the request and the answer, in turns.', 'top'),
+    c('u:D2', 'D2 es DATA: el Arduino la baja 20 ms para pedir una medida, y después la suelta para escuchar.', 'D2 is DATA: the Arduino pulls it low for 20 ms to ask for a reading, and then lets go to listen.', 'left'),
+    c('data', 'Sonda en DATA: se ve el pedido y los 40 pulsos de la respuesta.', 'Probe on DATA: you can see the request and the 40 pulses of the answer.', 'bottom'),
+    c('D13', 'Se prende si la temperatura pasa de 30 grados.', 'It turns on if the temperature is over 30 degrees.', 'top'),
+  ],
   'ex-oled-gray': [
     c('d', 'Pantalla SSD1327: 128×128 puntos, cada uno con 16 niveles de gris. Las barras de arriba van del negro al blanco.', 'SSD1327 screen: 128×128 dots, each with 16 levels of gray. The bars at the top go from black to white.', 'right'),
     c('u:A4,A5', 'A4 es SDA y A5 es SCL, el bus I²C del Arduino.', 'A4 is SDA and A5 is SCL, the I²C bus of the Arduino.', 'left'),

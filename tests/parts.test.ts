@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ATTINY85 } from '../src/engine/attiny';
 import { UNO } from '../src/engine/arduino';
+import { Dht11 } from '../src/engine/dht11';
 import { EXAMPLES } from '../src/engine/examples';
 import { Keypad } from '../src/engine/keypad';
 import { Oled1327 } from '../src/engine/oled1327';
@@ -519,5 +520,72 @@ describe('4x4 keypad', () => {
     expect(sim.serial('u').trim().split('\n').at(-1)).toContain('Key: 1');
     // The sketch scanned thirty times or more without once mistaking a floating column for a low one.
     expect(sim.serial('u').match(/Key:/g)).toHaveLength(3);
+  });
+});
+
+describe('DHT11 temperature and humidity sensor', () => {
+  const line = (sim: Simulator) => sim.pin('p', 'i', 0);
+  const circuit: Circuit = { parts: [part('h', 'switch'), part('s', 'dht11'), part('p', 'probe')], wires: [wire('h', 's', 0), wire('h', 'p', 0)] };
+
+  it('answers a start signal with the 40 bits of its data, on the same wire', () => {
+    const sim = new Simulator(circuit, () => undefined);
+    // The switch off is the host holding the line low. Nothing is wired to a board, so the answer is only seen by the sensor's own bookkeeping.
+    const dht = (sim as unknown as { devices: Map<string, { device: Dht11 }> }).devices.get('s')!.device;
+    sim.advance(20);
+    sim.setSource('h', true);
+    const edges: number[] = [];
+    let was = false;
+    for (let i = 0; i < 2000; i++) {
+      sim.advance(0.005);
+      const low = dht.pulling(sim.time);
+      if (low !== was) edges.push(sim.time);
+      was = low;
+    }
+    // Pull and release for the answer, a pull for the first bit, 80 for the 40 bits, and the last release.
+    expect(edges.length).toBe(1 + 1 + 1 + 80 + 1);
+    const bits: number[] = [];
+    // The edges after the answer come as pull, release, pull, release...: the high of each bit is from a release to a pull.
+    for (let i = 3; i + 1 < edges.length; i += 2) bits.push(edges[i + 1] - edges[i] > 0.05 ? 1 : 0);
+    const bytes = Array.from({ length: 5 }, (_, b) => bits.slice(b * 8, b * 8 + 8).reduce((a, bit) => a * 2 + bit, 0));
+    expect(bytes).toEqual(dht.bytes);
+    expect(bytes[4]).toBe((bytes[0] + bytes[1] + bytes[2] + bytes[3]) & 0xff);
+    expect(line(sim)).toBe(1);
+  });
+
+  it('ignores a start signal that is too short', () => {
+    const sim = new Simulator(circuit, () => undefined);
+    const dht = (sim as unknown as { devices: Map<string, { device: Dht11 }> }).devices.get('s')!.device;
+    sim.advance(5);
+    sim.setSource('h', true);
+    sim.advance(1);
+    expect(dht.nextChange(sim.time)).toBe(Infinity);
+    expect(dht.version).toBe(0);
+  });
+
+  it('reports a temperature and humidity that follow the knobs, 24 degrees and 50 percent with none', () => {
+    const wired: Circuit = { parts: [part('s', 'dht11'), { ...part('t', 'pot'), value: 0 }, { ...part('u', 'pot'), value: 1023 }], wires: [wire('t', 's', 1), wire('u', 's', 2)] };
+    const sim = new Simulator(wired, () => undefined);
+    expect(sim.climate('s')).toEqual({ celsius: 0, percent: 90 });
+    sim.setLevel('t', 1023);
+    sim.setLevel('u', 0);
+    sim.advance(1);
+    expect(sim.climate('s')).toEqual({ celsius: 50, percent: 20 });
+    const alone = new Simulator({ parts: [part('s', 'dht11')], wires: [] }, () => undefined);
+    expect(alone.climate('s')).toEqual({ celsius: 24, percent: 50 });
+  });
+
+  it('is read by the DHT library in the sketch of the example, over a single wire, following the knobs', { timeout: 120_000 }, () => {
+    const example = EXAMPLES.find((e) => e.id === 'ex-dht11')!;
+    const sim = new Simulator(example.circuit, () => undefined);
+    // The knobs start in the middle: 25 degrees and 55 percent.
+    sim.advance(2600);
+    expect(sim.serial('u')).toContain('Humidity: 55 %  Temperature: 25 C\r\n');
+    expect(sim.pin('D13', 'i', 0)).toBe(0);
+    sim.setLevel('T', 1023);
+    sim.setLevel('H', 0);
+    sim.advance(2200);
+    expect(sim.serial('u')).toContain('Humidity: 20 %  Temperature: 50 C\r\n');
+    expect(sim.pin('D13', 'i', 0)).toBe(1);
+    expect(sim.serial('u')).not.toContain('Read failed');
   });
 });

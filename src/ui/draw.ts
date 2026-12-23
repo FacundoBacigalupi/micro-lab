@@ -15,7 +15,7 @@ export interface Point {
   y: number;
 }
 
-export const BUILTINS: BuiltinType[] = ['switch', 'button', 'clock', 'led', 'hex', 'probe', 'arduino', 'attiny85', 'pico', 'pot', 'matrix', 'servo', 'buzzer', 'oled', 'oledspi', 'oled1327', 'thermo', 'shift595', 'stepper', 'ranger', 'encoder', 'keypad', 'rtc', 'eeprom', 'lcd', 'note', 'frame', 'high', 'low', 'seg7', 'not', 'and', 'or', 'nand', 'nor', 'xor', 'xnor'];
+export const BUILTINS: BuiltinType[] = ['switch', 'button', 'clock', 'led', 'hex', 'probe', 'arduino', 'attiny85', 'pico', 'pot', 'matrix', 'servo', 'buzzer', 'oled', 'oledspi', 'oled1327', 'thermo', 'shift595', 'stepper', 'ranger', 'encoder', 'keypad', 'dht11', 'rtc', 'eeprom', 'lcd', 'note', 'frame', 'high', 'low', 'seg7', 'not', 'and', 'or', 'nand', 'nor', 'xor', 'xnor'];
 
 /** Gates are called the same in every language. */
 export function partName(type: BuiltinType): string {
@@ -61,6 +61,7 @@ export function size(part: Part): { w: number; h: number } {
   if (part.type === 'ranger') return { w: 200, h: 110 };
   if (part.type === 'encoder') return { w: 160, h: 120 };
   if (part.type === 'keypad') return { w: 200, h: 150 };
+  if (part.type === 'dht11') return { w: 180, h: 110 };
   if (part.type === 'oled1327') return { w: 300, h: 310 };
   if (part.type === 'rtc') return { w: 180, h: 90 };
   if (part.type === 'lcd') return { w: 300, h: 160 };
@@ -91,7 +92,7 @@ export function pinPosition(part: Part, side: 'i' | 'o', index: number): Point {
   }
   if (isBox(part)) return { x, y: 40 + index * GRID };
   if (part.type === 'hex' || part.type === 'seg7') return { x, y: 20 + index * GRID };
-  if (part.type === 'matrix' || part.type === 'servo' || part.type === 'buzzer' || part.type === 'oled' || part.type === 'oledspi' || part.type === 'oled1327' || part.type === 'thermo' || part.type === 'stepper' || part.type === 'ranger' || part.type === 'encoder' || part.type === 'keypad' || part.type === 'rtc' || part.type === 'eeprom' || part.type === 'lcd') return { x, y: 40 + index * GRID };
+  if (part.type === 'matrix' || part.type === 'servo' || part.type === 'buzzer' || part.type === 'oled' || part.type === 'oledspi' || part.type === 'oled1327' || part.type === 'thermo' || part.type === 'stepper' || part.type === 'ranger' || part.type === 'encoder' || part.type === 'keypad' || part.type === 'dht11' || part.type === 'rtc' || part.type === 'eeprom' || part.type === 'lcd') return { x, y: 40 + index * GRID };
   return { x, y: count === 2 ? 10 + index * 20 : h / 2 };
 }
 
@@ -138,6 +139,8 @@ export interface Extra {
   clock?: string;
   /** Degrees a temperature sensor reports. */
   temp?: number;
+  /** Percent of relative humidity a DHT11 reports. */
+  humidity?: number;
   /** What a chip says about its emulator while it is not running: still loading, or it could not be loaded. */
   chip?: 'loading' | 'failed';
   /** Centimetres an ultrasonic sensor measures. */
@@ -289,6 +292,12 @@ export function drawPart(part: Part, level: (side: 'i' | 'o', index: number) => 
     // The two transducers of the module (one sends, one listens), and the distance it measures.
     svg += `<circle class="${level('o', 0) ? 'seg-on' : 'unlit'}" cx="76" cy="62" r="22"/><circle class="${level('o', 0) ? 'seg-on' : 'unlit'}" cx="142" cy="62" r="22"/><circle class="body" cx="76" cy="62" r="9"/><circle class="body" cx="142" cy="62" r="9"/>`;
     svg += `<text class="value" x="${w / 2 + 16}" y="${h - 8}" text-anchor="middle">${extra.distance ?? 0} cm</text><text class="value" x="${w - 8}" y="${h - 8}" text-anchor="end" style="font-size:9px">HC-SR04</text>`;
+  } else if (part.type === 'dht11') {
+    svg += `<rect class="body" width="${w}" height="${h}" rx="6"/>`;
+    pins.inputs.forEach((name, i) => (svg += `<text class="pin-name" x="9" y="${44 + i * GRID}">${name}</text>`));
+    // The grille of the sensor, with the two readings on it.
+    for (let row = 0; row < 5; row++) svg += `<rect class="unlit" x="72" y="${24 + row * 8}" width="92" height="5" rx="2"/>`;
+    svg += `<text class="value" x="72" y="82">${extra.temp ?? 0} °C</text><text class="value" x="164" y="82" text-anchor="end">${extra.humidity ?? 0} %</text><text class="value" x="${w - 8}" y="${h - 8}" text-anchor="end" style="font-size:9px">DHT11</text>`;
   } else if (part.type === 'keypad') {
     svg += `<rect class="body" width="${w}" height="${h}" rx="6"/>`;
     pins.inputs.forEach((name, i) => (svg += `<text class="pin-name" x="9" y="${44 + i * GRID}">${name}</text>`));

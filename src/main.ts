@@ -775,6 +775,7 @@ function extraOf(part: Part, s: Simulator = sim, path: string = pathOf(part.id),
   if (part.type === 'ranger') return { distance: s.distance(path) };
   if (part.type === 'stepper') return { angle: s.shaft(path)?.angle, steps: s.shaft(path)?.steps };
   if (part.type === 'keypad') return { keys: s.held(path) };
+  if (part.type === 'dht11') return { temp: s.climate(path)?.celsius, humidity: s.climate(path)?.percent };
   if (part.type === 'encoder') return { angle: (s.knob(path)?.position ?? 0) * (360 / DETENTS), steps: s.knob(path)?.position, pushed: s.knob(path)?.pushed };
   if (part.type === 'buzzer') return { pitch: running ? (s.pitches().get(path) ?? 0) : 0 };
   if (part.type === 'lcd') return { lines: s.lines(path) };

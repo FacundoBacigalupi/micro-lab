@@ -901,6 +901,19 @@ await section('Matrix keypad', async () => {
   await mouse('mouseReleased', gap[0] - 40, gap[1], 'left', 0);
 });
 
+await section('DHT11 sensor', async () => {
+  await fresh();
+  if (!(await openExample('ex-dht11'))) return;
+  const texts = () => ev(`[...document.querySelectorAll('#scene [data-part="s"] text.value')].map(t=>t.textContent).join('|')`);
+  log((await texts()).includes('25 °C') && (await texts()).includes('55 %'), 'the sensor shows the readings of its knobs (' + (await texts()) + ')');
+  // Turn the temperature knob all the way up with the wheel: the part shows the new reading.
+  const [x, y] = await centre('#scene [data-part="T"]');
+  await mouse('mouseMoved', x, y);
+  for (let i = 0; i < 20; i++) await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY: -100 });
+  await wait(500);
+  log((await texts()).includes('50 °C'), 'turning the knob T changes the temperature it shows (' + (await texts()) + ')');
+});
+
 await section('Panel keys place a part, and every tab keeps its own selection', async () => {
   await fresh();
   // Enter on an entry of the panel places it.

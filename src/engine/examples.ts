@@ -7,7 +7,7 @@ import type { BuiltinType, ChipDef, Circuit, Part } from './types';
 type Ref = string | [string, number];
 
 /** How tall the parts that are taller than a gate are, so that the automatic layout leaves room for them. */
-const TALL: Partial<Record<BuiltinType, number>> = { arduino: 280, oled: 170, oledspi: 170, eeprom: 120, thermo: 120, shift595: 220, stepper: 130, ranger: 110, encoder: 120, keypad: 150, oled1327: 310, rtc: 90, lcd: 160, matrix: 160, servo: 100, buzzer: 80, hex: 100, seg7: 150 };
+const TALL: Partial<Record<BuiltinType, number>> = { arduino: 280, oled: 170, oledspi: 170, eeprom: 120, thermo: 120, shift595: 220, stepper: 130, ranger: 110, encoder: 120, keypad: 150, dht11: 120, oled1327: 310, rtc: 90, lcd: 160, matrix: 160, servo: 100, buzzer: 80, hex: 100, seg7: 150 };
 
 /**
  * Small builder for the built-in library: list the parts with what feeds each
@@ -978,6 +978,19 @@ const keypadScan = sketch(
   [0, 1, 2, 3].map((row) => ({ id: `row${row + 1}`, from: { part: 'k', pin: row }, to: { part: 'u', pin: 4 + row } })),
 );
 
+const climateRead = sketch(
+  'dht11',
+  chip('ex-dht11', 'Arduino: sensor de temperatura y humedad', [
+    ['T', 'pot'],
+    ['H', 'pot'],
+    ['u', 'arduino'],
+    // One wire between D2 and DATA: the sensor answers on the same pin. The knobs are the temperature and the humidity it measures.
+    ['s', 'dht11', ['u', 6], ['T', 0], ['H', 0]],
+    ['D13', 'led', ['u', 5]],
+    ['data', 'probe', ['u', 6]],
+  ]),
+);
+
 const screenOledGray = sketch(
   'oled-gray',
   chip('ex-oled-gray', 'Arduino: pantalla OLED de 16 grises', [
@@ -1352,6 +1365,7 @@ export const EXAMPLES: ChipDef[] = [
   distance,
   knobTurn,
   keypadScan,
+  climateRead,
   screenOledGray,
   clockRead,
   memoryEeprom,
