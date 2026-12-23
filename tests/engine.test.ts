@@ -1188,6 +1188,39 @@ describe('ATtiny85 SPI through the USI', () => {
   }, 60000);
 });
 
+describe.skipIf(!hasCompiler())('ATtiny85 USI interrupts', () => {
+  it('runs the overflow interrupt each time a byte has been shifted', async () => {
+    const result = await compile(`
+      volatile byte bytes = 0;
+      ISR(USI_OVF_vect) { USISR = (1 << USIOIF); bytes++; digitalWrite(4, bytes & 1); }
+      void setup() {
+        pinMode(4, OUTPUT);
+        pinMode(2, OUTPUT);
+        sei();
+        USICR = (1 << USIWM0) | (1 << USIOIE);
+      }
+      void loop() {
+        USISR = (1 << USIOIF);
+        for (byte i = 0; i < 16; i++) USICR = (1 << USIWM0) | (1 << USIOIE) | (1 << USICS1) | (1 << USICLK) | (1 << USITC);
+        delay(10);
+      }`, 'attiny85');
+    if (!('hex' in result)) return;
+    const sim = new Simulator({
+      parts: [{ id: 'u', type: 'attiny85', x: 0, y: 0, program: 'custom', code: parseHex(result.hex) }, { id: 'a', type: 'led', x: 0, y: 0 }],
+      wires: [{ id: '1', from: { part: 'u', pin: 4 }, to: { part: 'a', pin: 0 } }],
+    }, () => undefined);
+    // The light follows the parity of the interrupts: it changes about every 10 ms.
+    let flips = 0;
+    let before = sim.pin('a', 'i', 0);
+    sim.advance(100, () => {
+      const now = sim.pin('a', 'i', 0);
+      if (now !== before) flips++;
+      before = now;
+    });
+    expect(flips).toBeGreaterThan(5);
+  }, 120000);
+});
+
 describe('ATtiny85 I²C example', () => {
   it('draws on the screen and follows the temperature, from the compiled sketch', () => {
     const example = EXAMPLES.find((e) => e.id === 'ex-tiny-i2c')!;

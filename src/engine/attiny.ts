@@ -86,6 +86,12 @@ const CHANNELS = [
  * SDA is PB0 and SCL is PB2. In three-wire mode (USIWM = 1, SPI) DI is PB0, DO is PB1 and USCK is PB2.
  */
 const USI = { USICR: 0x2d, USISR: 0x2e, USIDR: 0x2f };
+/** USI interrupts: the start condition (USISIF, enabled by USISIE) and the counter overflow (USIOIF, enabled by USIOIE), vectors 14 and 15 (the 14th and 15th after reset). */
+const USI_INTERRUPTS: AVRInterruptConfig[] = [
+  { address: 13, flagRegister: USI.USISR, flagMask: 1 << 7, enableRegister: USI.USICR, enableMask: 1 << 7 },
+  { address: 14, flagRegister: USI.USISR, flagMask: 1 << 6, enableRegister: USI.USICR, enableMask: 1 << 6 },
+];
+const [USI_START, USI_OVF] = USI_INTERRUPTS;
 const SDA = 1 << 0;
 const SCL = 1 << 2;
 
@@ -181,6 +187,7 @@ export class Attiny85 implements Mcu {
     if (scl && previousScl && sda !== previousSda) {
       if (!sda) {
         // Start (or repeated start): an address comes next.
+        this.raiseUsi(USI_START);
         this.phase = 'recv';
         this.bits = 0;
         this.byte = 0;
@@ -252,6 +259,7 @@ export class Attiny85 implements Mcu {
       this.answer = null;
       const old = cpu.data[USI.USISR];
       cpu.data[USI.USISR] = (old & 0xe0 & ~(value & 0xe0)) | (value & 0x0f);
+      for (const interrupt of USI_INTERRUPTS) if (value & interrupt.flagMask) cpu.clearInterrupt(interrupt);
       return true;
     };
     cpu.writeHooks[USI.USIDR] = (value) => {
@@ -266,12 +274,20 @@ export class Attiny85 implements Mcu {
     cpu.writeHooks[USI.USICR] = (value) => {
       // USITC and USICLK are strobes: they read as zero.
       cpu.data[USI.USICR] = value & ~3;
+      for (const interrupt of USI_INTERRUPTS) cpu.updateInterruptEnable(interrupt, value);
       this.sda = this.lines().sda;
       this.scl = this.lines().scl;
       if (value & 1) this.strobe(value);
       this.refreshLines();
       return true;
     };
+  }
+
+  /** Raises a flag of the USI and, if its interrupt is enabled, asks the processor for it. */
+  private raiseUsi(interrupt: AVRInterruptConfig): void {
+    const { cpu } = this;
+    cpu.data[interrupt.flagRegister] |= interrupt.flagMask;
+    if (cpu.data[interrupt.enableRegister] & interrupt.enableMask) cpu.queueInterrupt(interrupt);
   }
 
   /** Writing USITC toggles SCL; with the software clock strobe it also clocks the shift register and the counter. */
@@ -293,7 +309,7 @@ export class Attiny85 implements Mcu {
     const count = ((cpu.data[USI.USISR] & 0x0f) + 1) & 0x0f;
     cpu.data[USI.USISR] = (cpu.data[USI.USISR] & 0xf0) | count;
     // The counter going from 15 to 0 raises USIOIF.
-    if (count === 0) cpu.data[USI.USISR] |= 0x40;
+    if (count === 0) this.raiseUsi(USI_OVF);
     this.refreshLines();
   }
 
@@ -317,7 +333,7 @@ export class Attiny85 implements Mcu {
     } else this.latch = (cpu.data[USI.USIDR] >> 7) & 1;
     const count = ((cpu.data[USI.USISR] & 0x0f) + 1) & 0x0f;
     cpu.data[USI.USISR] = (cpu.data[USI.USISR] & 0xf0) | count;
-    if (count === 0) cpu.data[USI.USISR] |= 0x40;
+    if (count === 0) this.raiseUsi(USI_OVF);
     this.onChange(this.time);
   }
 
