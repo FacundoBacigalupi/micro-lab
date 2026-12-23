@@ -4,7 +4,7 @@
 
 - [ ] A bigger CPU: more registers, a RAM, more than 4 words (it needs a faster router: the 8-word version took 12 s to route)
 - [ ] Router: it explores millions of cells in a dense circuit (`ex-cpu-jump`: 170 wires in about 1.3 s; the typed-array heap gave 38 %, while weighted A* and a search box around the two ends did not help); that example is annotated when opened, not when the page loads. A real gain needs a different idea (route nets in parallel in a worker, or a coarser grid for long wires)
-- [ ] Buses: the thick line follows only the middle wire and the others stay faint beside it; a trunk that joins every pin, and buses between a chip's grouped pins (`D[0..3]`)
+- [ ] Buses between a chip's grouped pins (`D[0..3]`): «Connect as a bus» leaves boards out, so only hand-grouped wires make a bus there
 - [ ] Buses: a pulse and a delay for the wires of a bus (the thick line has neither)
 - [ ] Annotations of the heavy examples (more than 120 wires, like `ex-cpu-jump`): the notes are placed without avoiding the wires, so an arrow can cross one
 - [ ] Compare the wires of the existing examples before and after the faster router (the tests pass, but nobody has looked at them side by side)
@@ -33,7 +33,6 @@
 
 ## Learning and showing off
 
-- [ ] More challenges: a counter (it needs a reset that works without a clock, which is hard to ask for)
 - [ ] A mega build that shows what the page can do and gives ideas (Doom itself will not fit an ATmega328P, so something in that spirit)
 
 ## Running it locally

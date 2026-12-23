@@ -4,7 +4,7 @@ import { compile, findCli } from '../server/compile';
 import { UNO } from '../src/engine/arduino';
 import { PICO_TEST_BLINK, loadPico, loadPicoSketch, wordsOf } from '../src/engine/pico';
 import { Analyzer, duty } from '../src/engine/analyzer';
-import { busGroups, busWires, canGroup } from '../src/engine/bus';
+import { busGroups, busWires, canGroup, trunkOf } from '../src/engine/bus';
 import { CHALLENGES, TUTORIAL, check } from '../src/engine/challenges';
 import { EXAMPLES, chip } from '../src/engine/examples';
 import { NOTES, noteText } from '../src/engine/notes';
@@ -1021,6 +1021,32 @@ describe('challenges that remember', () => {
     const plain = chip('plain', 'D', [['J', 'switch'], ['K', 'switch'], ['CLK', 'switch'], ['ff', 'chip:ex-d-flip-flop', 'J', 'CLK'], ['Q', 'led', ['ff', 0]], ['!Q', 'led', ['ff', 1]]]);
     expect(check(c, plain.circuit, resolve)).toMatchObject({ ok: false, problem: 'wrong' });
   });
+  it('counter2 and counter-mod3 accept counters made of D flip-flops with a reset in front of each D', () => {
+    const two = chip('c2', 'C2', [
+      ['RST', 'switch'], ['CLK', 'switch'],
+      ['d0', 'nor', ['f0', 0], 'RST'],
+      ['x', 'xor', ['f0', 0], ['f1', 0]],
+      ['nr', 'not', 'RST'],
+      ['d1', 'and', 'x', 'nr'],
+      ['f0', 'chip:ex-d-flip-flop', 'd0', 'CLK'],
+      ['f1', 'chip:ex-d-flip-flop', 'd1', 'CLK'],
+      ['Q1', 'led', ['f1', 0]], ['Q0', 'led', ['f0', 0]],
+    ]);
+    // The second bit is the XOR of both bits: it is 1 after 01 and 10 and 0 after 00 and 11, which is the binary sequence.
+    expect(check(CHALLENGES.find((x) => x.id === 'counter2')!, two.circuit, resolve)).toEqual({ ok: true });
+    expect(check(CHALLENGES.find((x) => x.id === 'counter-mod3')!, two.circuit, resolve)).toMatchObject({ ok: false, problem: 'wrong' });
+    const three = chip('c3', 'C3', [
+      ['RST', 'switch'], ['CLK', 'switch'],
+      ['nq1', 'not', ['f1', 0]],
+      ['r', 'or', 'RST', ['f1', 0]],
+      ['d0', 'nor', ['f0', 0], 'r'],
+      ['d1', 'and', ['f0', 0], 'nq1'],
+      ['f0', 'chip:ex-d-flip-flop', 'd0', 'CLK'],
+      ['f1', 'chip:ex-d-flip-flop', 'd1', 'CLK'],
+      ['Q1', 'led', ['f1', 0]], ['Q0', 'led', ['f0', 0]],
+    ]);
+    expect(check(CHALLENGES.find((x) => x.id === 'counter-mod3')!, three.circuit, resolve)).toMatchObject({ ok: true });
+  });
   it('rejects a D latch that never holds', () => {
     const c = CHALLENGES.find((x) => x.id === 'd-latch')!;
     const wire = { parts: [{ id: 'd', type: 'switch', x: 0, y: 0 }, { id: 'e', type: 'switch', x: 0, y: 9 }, { id: 'q', type: 'led', x: 0, y: 0 }, { id: 'n', type: 'led', x: 0, y: 9 }],
@@ -1389,6 +1415,16 @@ describe('bus', () => {
     const circuit: Circuit = { parts: parts(['u', 'arduino', 0], ['r', 'chip:ex-register-4', 300], ['n', 'note', 600]), wires: [] };
     expect(busWires(circuit, find, ['u', 'r'], () => 'w')).toBeNull();
     expect(busWires(circuit, find, ['r', 'n'], () => 'w')).toBeNull();
+  });
+});
+
+describe('bus trunk', () => {
+  it('runs from the first pin to the last one', () => {
+    expect(trunkOf([{ x: 5, y: 40 }, { x: 5, y: 10 }, { x: 5, y: 25 }])).toEqual([{ x: 5, y: 10 }, { x: 5, y: 40 }]);
+  });
+  it('is nothing for one pin', () => {
+    expect(trunkOf([{ x: 5, y: 10 }])).toBeNull();
+    expect(trunkOf([{ x: 5, y: 10 }, { x: 5, y: 10 }])).toBeNull();
   });
 });
 

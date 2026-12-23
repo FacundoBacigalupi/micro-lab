@@ -127,6 +127,31 @@ export const CHALLENGES: Challenge[] = [
     ],
   },
   {
+    id: 'counter2', group: 'memory', inputs: ['RST', 'CLK'], outputs: ['Q1', 'Q0'],
+    title: { es: 'Contador de 2 bits', en: '2-bit counter' },
+    goal: { es: 'Q1 Q0 cuentan en binario las subidas de CLK: 00, 01, 10, 11 y vuelve a 00. Con RST encendido, la próxima subida de CLK lo pone en 00 (así el reset funciona con o sin reloj propio: el desafío da el pulso).', en: 'Q1 Q0 count the rising edges of CLK in binary: 00, 01, 10, 11 and back to 00. While RST is on, the next rising edge of CLK sets it to 00 (so the reset works with or without a clock of its own: the challenge gives the pulse).' },
+    hint: { es: 'Dos flip-flops D con el mismo CLK. El bajo se invierte en cada pulso; el alto cambia cuando el bajo está en 1. Para el reset, apagá lo que entra en cada D mientras RST está encendido (una AND con la inversa de RST, o una NOR).', en: 'Two D flip-flops sharing CLK. The low one flips on every pulse; the high one changes when the low one is 1. For the reset, force what enters each D to 0 while RST is on (an AND with the inverse of RST, or a NOR).' },
+    sequence: [
+      hold([1, 0], [null, null]), hold([1, 1], [0, 0]), hold([1, 0], [0, 0]), hold([0, 0], [0, 0]),
+      hold([0, 1], [0, 1]), hold([0, 0], [0, 1]), hold([0, 1], [1, 0]), hold([0, 0], [1, 0]),
+      hold([0, 1], [1, 1]), hold([0, 0], [1, 1]), hold([0, 1], [0, 0]), hold([0, 0], [0, 0]),
+      hold([0, 1], [0, 1]), hold([0, 0], [0, 1]), hold([1, 0], [null, null]), hold([1, 1], [0, 0]), hold([1, 0], [0, 0]),
+    ],
+    after: { es: 'Así se cuenta: cada flip-flop divide la frecuencia por dos. Con más etapas armás un contador de 4 bits para el reloj de un display.', en: 'That is counting: each flip-flop divides the frequency by two. With more stages you get a 4-bit counter to drive a display.' },
+  },
+  {
+    id: 'counter-mod3', group: 'memory', inputs: ['RST', 'CLK'], outputs: ['Q1', 'Q0'],
+    title: { es: 'Contador de 0 a 2', en: 'Counter from 0 to 2' },
+    goal: { es: 'Cuenta 00, 01, 10 y vuelve a 00 sin pasar por 11. RST funciona como en el contador de 2 bits: la próxima subida de CLK lo pone en 00.', en: 'It counts 00, 01, 10 and goes back to 00 without visiting 11. RST works as in the 2-bit counter: the next rising edge of CLK sets it to 00.' },
+    hint: { es: 'Es el contador de 2 bits con una vuelta más corta: en el estado 10 el próximo valor de los dos bits debe ser 0, igual que con RST.', en: 'It is the 2-bit counter with a shorter lap: in state 10 the next value of both bits must be 0, just as with RST.' },
+    sequence: [
+      hold([1, 0], [null, null]), hold([1, 1], [0, 0]), hold([1, 0], [0, 0]), hold([0, 0], [0, 0]),
+      hold([0, 1], [0, 1]), hold([0, 0], [0, 1]), hold([0, 1], [1, 0]), hold([0, 0], [1, 0]),
+      hold([0, 1], [0, 0]), hold([0, 0], [0, 0]), hold([0, 1], [0, 1]), hold([0, 0], [0, 1]),
+      hold([0, 1], [1, 0]), hold([0, 0], [1, 0]), hold([0, 1], [0, 0]),
+    ],
+  },
+  {
     id: 'nand-not', group: 'nand', only: NAND_ONLY, inputs: ['A'], outputs: ['Q'],
     title: { es: 'NOT con NAND', en: 'NOT from NAND' },
     goal: { es: 'Armá un inversor usando solo compuertas NAND.', en: 'Build an inverter using only NAND gates.' },
