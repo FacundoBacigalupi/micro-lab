@@ -19,10 +19,10 @@
 
 ## Extensions
 
-- [ ] ATtiny85: the rest of the USI (its interrupts, the slave side of SPI and I²C, and the timer 0 compare as the clock source of the shift register)
+- [ ] ATtiny85: the slave side of the USI, for SPI and for I²C
 - [ ] ATtiny85 USI: the stop flag `USIPF`, the other clock sources (the pin `USCK` driven from outside, and the compare match of timer 0), and clock stretching in two-wire mode
 - [ ] ATtiny85 SPI: the memory gets the whole byte at the first sample, so the SPI mode (clock idle level and phase) is not checked and the answer shows on DI one bit late at the first edge; also the byte is only 8 bits and with no device selected PB0 is read as it is
-- [ ] ATtiny85 examples: look at the SPI example in a browser (its layout is placed by hand and only the arrow test has run), and add one that uses the USI interrupts
+- [ ] ATtiny85 examples: look at the SPI example in a browser (its layout is placed by hand and only the arrow test has run), and add an example that uses the USI interrupts
 - [ ] Pico: the cost of busy loops (about 22 million instructions a second in JavaScript, against 125 million on the chip)
 - [ ] ESP32: no emulator in JavaScript that I know of
 - [ ] Extensions that add parts, which needs code: decide how to run it safely, and ask before installing a toolchain
@@ -59,3 +59,21 @@ Everyone hosts it on their own machine, so it has to be easy to install and open
 ## Editor comfort
 
 - [ ] Edit in both panes at once (the second pane is for watching and trying switches only)
+
+## Known limitations to fix
+
+Left over from the last round of work: each one can be fixed without a design decision.
+
+- [ ] Turn on GitHub Pages in the repository settings («GitHub Actions» as the source) and run the workflow `Publish the page` by hand; check the published page loads the examples, the lazy Pico chunks and the message of the missing compiler
+- [ ] Calling `vitest` directly from `c:\` (lower-case drive) still finds no tests; only `npm test` works around it (`scripts/test.mjs`). Find the real cause (two copies of `vitest` loaded from paths that differ in case)
+- [ ] The Pico chip sits idle until its emulator arrives (a moment after the first Pico appears) and does not show that it is loading; show it, and keep the idle chip from answering I²C or SPI as if nobody were there
+- [ ] The test of the DS1307 on the Pico is inside the temperature-sensor group of `tests/engine.test.ts`: move it to the clock group
+- [ ] A part deleted in the editor leaves an element with `data-part` and no `part` class in the page for a moment (seen in `check:editor`); find where it comes from
+- [ ] The test of the arrows does not look at wires: an arrow can still run over one. In the Pico EEPROM example the four arrows to the pins run along the edge of the notes; spread them
+- [ ] The minimal computer is still small when opened (42 %) because its seven explanatory notes take half of the height: put the notes beside the circuit, or in fewer lines
+- [ ] Only the selection of the active tab is remembered between visits; keep one per tab
+- [ ] The OLED on SPI only has an Arduino example: add one for the Pico, and a reset pin (RES)
+- [ ] The editor checks do not cover copy and paste, chips opened inside a tab, the context menus of parts and wires, or touch
+- [ ] Not seen in a browser yet: the sensor of the Pico, the clock at midnight (Uno and Pico) and the single dots of the OLED
+- [ ] Keyboard navigation of the side panel (arrow keys through the folders and parts, Enter to place one)
+- [ ] The step «CPU» of the list above: the notes of every annotated example take a lot of room at the top; check the zoom at which each example opens and shrink the ones below 50 %
