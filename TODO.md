@@ -21,7 +21,6 @@
 - [ ] Pico: busy loops are about three times faster since the simple register instructions skip the full decoder (about 70 million instructions a second against 125 million on the chip); loops with loads and stores (`ldr`, `str`, `push`, `pop`) still go the long way: a second fast path for flash and RAM accesses would reach real time
 - [ ] ATtiny85 timer 1: the prescaler is not a free-running counter, so after the program writes `TCNT1` the next step comes a whole prescaler step later (up to 16384 cycles at the slowest setting), where the chip would take what is left of the one in progress
 - [ ] ATtiny85 USI: with timer 0 as the clock (`USICS0`) and a pin mode, each compare match toggles USCK and the register shifts on the rising edge (an approximation: with no pin each match is a full step, as in the application note AVR307); check it against a real sketch
-- [ ] ATtiny85 USI: try it with the real TinyWireM library (not installed here) and with a device on the bus that stretches the clock (`I2cDevice` has no way to hold SCL; only another chip can)
 - [ ] ATtiny85 software serial: it only sends and only at 9600 baud: read the baud rate from the length of the start bit, and feed the text typed in the serial monitor to an RX pin (which pin?)
 - [ ] Uno pins 0 and 1: the serial frame on D1 is tested with a hand-made program only; check it with a real sketch and `Serial.print`
 
