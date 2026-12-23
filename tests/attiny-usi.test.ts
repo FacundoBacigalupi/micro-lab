@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { compile, findCli } from '../server/compile';
-import { Attiny85 } from '../src/engine/attiny';
+import { ATTINY_PROGRAMS, Attiny85 } from '../src/engine/attiny';
 import { Eeprom25 } from '../src/engine/eeprom';
 import { EXAMPLES } from '../src/engine/examples';
 import { parseHex } from '../src/engine/programs';
@@ -248,4 +248,25 @@ describe.skipIf(!hasCompiler())('ATtiny85 timer 1 top of the count', () => {
     expect(await reachesHigh('TCCR1 = (1 << PWM1A) | (1 << CS10);')).toBe(0);
     expect(await reachesHigh('GTCCR = (1 << PWM1B); TCCR1 = (1 << CS10);')).toBe(0);
   }, 180000);
+});
+
+describe('ATtiny85 serial port in software', () => {
+  it('shows the text a sketch sends with a bit-banged serial line at 9600 baud', () => {
+    const chip = new Attiny85(code('tiny-serial'), 0);
+    chip.run(2500);
+    expect(chip.serial).toBe('Hello from the ATtiny85, line 1\nHello from the ATtiny85, line 2\nHello from the ATtiny85, line 3\n');
+  });
+
+  it('shows it from the example, which the page runs as it is', () => {
+    const example = EXAMPLES.find((e) => e.id === 'ex-tiny-serial')!;
+    const sim = new Simulator(example.circuit, () => undefined);
+    sim.advance(1500);
+    expect(sim.serial('u')).toContain('Hello from the ATtiny85, line 1\nHello from the ATtiny85, line 2\n');
+  });
+
+  it('does not take a blinking pin for a serial line', () => {
+    const chip = new Attiny85(ATTINY_PROGRAMS.tinyBlink, 0);
+    chip.run(3000);
+    expect(chip.serial).toBe('');
+  });
 });

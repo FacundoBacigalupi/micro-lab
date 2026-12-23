@@ -65,7 +65,7 @@ const BUILT_IN: Extension[] = [
     name: 'extAttiny',
     description: 'extAttinyText',
     parts: ['attiny85'],
-    examples: [{ id: 'attiny', title: 'attinyExamples', ids: ['tiny-alternate', 'tiny-code', 'tiny-knob', 'tiny-i2c', 'tiny-spi', 'tiny-spi-link', 'tiny-i2c-link'] }],
+    examples: [{ id: 'attiny', title: 'attinyExamples', ids: ['tiny-alternate', 'tiny-code', 'tiny-knob', 'tiny-i2c', 'tiny-spi', 'tiny-spi-link', 'tiny-i2c-link', 'tiny-serial'] }],
   },
 ];
 

@@ -227,6 +227,11 @@ export const CALLOUTS: Record<string, Callout[]> = {
     c('M4', 'Se prende si lo que volvió es 0x3D.', 'It turns on if what came back is 0x3D.', 'bottom'),
     c('S4', 'Se prende cuando el esclavo guardó un byte.', 'It turns on when the slave has stored a byte.', 'bottom'),
   ],
+  'ex-tiny-serial': [
+    c('u:PB3', 'PB3 hace de TX: el programa lo sube y baja bit a bit, cada 104 µs (9600 baudios).', 'PB3 acts as TX: the sketch raises and lowers it bit by bit, every 104 µs (9600 baud).', 'right'),
+    c('tx', 'Sonda en la línea: cada letra es una ráfaga de pulsos (con el analizador en 4 s se ven las tramas).', 'Probe on the line: each letter is a burst of pulses (with the analyzer on 4 s you can see the frames).', 'bottom'),
+    c('PB4', 'Parpadea una vez por línea de texto. El texto aparece en el monitor serie.', 'It blinks once per line of text. The text shows up in the serial monitor.', 'top'),
+  ],
   'ex-tiny-knob': [
     c('P1', 'Perilla (potenciómetro): da un valor de 0 a 1023. Girala con el mouse o la rueda.', 'Knob (potentiometer): gives a value from 0 to 1023. Turn it with the mouse or the wheel.', 'top'),
     c('u:A1', 'A1 (PB2) es una entrada analógica: analogRead la convierte en un número.', 'A1 (PB2) is an analog input: analogRead turns it into a number.', 'left'),

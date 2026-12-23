@@ -105,8 +105,8 @@ export class Attiny85 implements Mcu {
   private port: AVRIOPort;
   private adc: AVRADC;
   onChange: (time: number) => void = () => {};
-  /** The chip has no serial port. */
-  readonly serial = '';
+  /** The chip has no serial port: this is what a sketch sends with a serial port made in software (see `watchSerial`). */
+  serial = '';
 
   constructor(
     program: number[],
@@ -128,6 +128,7 @@ export class Attiny85 implements Mcu {
     this.startTimer1();
     this.startUsi();
     this.port.addListener(() => {
+      this.watchSerial();
       this.refreshLines();
       // The pin may have just become an output: the PWM of timer 1 starts driving it then.
       if (!this.pwmEvent && CHANNELS.some((channel) => this.cpu.data[channel.control] & 0x40)) this.plan();
@@ -487,6 +488,51 @@ export class Attiny85 implements Mcu {
       this.answer = null;
     }
     return bit;
+  }
+
+  // A serial port made in software (the chip has none): any pin that the program drives like a TX line at 9600 baud, 8 data bits,
+  // no parity and one stop bit (a high line, a low start bit, the bits from the lowest, a high stop bit) shows its text in `serial`.
+  private serialLevel = [0, 0, 0, 0, 0];
+  /** When each pin last went high, when a frame started on it (or -1) and the changes of level since. */
+  private serialRise = [-Infinity, -Infinity, -Infinity, -Infinity, -Infinity];
+  private serialStart = [-1, -1, -1, -1, -1];
+  private serialEdges: [number, number][][] = [[], [], [], [], []];
+
+  /** Follows what the program drives on its output pins, to find the frames of a serial port among the changes. */
+  private watchSerial(): void {
+    const { cpu } = this;
+    const { data } = cpu;
+    const bit = (CYCLES_PER_MS * 1000) / 9600;
+    for (let pin = 0; pin < 5; pin++) {
+      const level = data[portB.DDR] & (1 << pin) && data[portB.PORT] & (1 << pin) ? 1 : 0;
+      if (level === this.serialLevel[pin]) continue;
+      this.serialLevel[pin] = level;
+      if (this.serialStart[pin] >= 0) this.serialEdges[pin].push([cpu.cycles, level]);
+      else if (level) this.serialRise[pin] = cpu.cycles;
+      else if (this.serialRise[pin] > -Infinity) {
+        // A fall of a line that was high: the start bit of a frame, which is read when its stop bit is over.
+        this.serialStart[pin] = cpu.cycles;
+        this.serialEdges[pin] = [];
+        cpu.addClockEvent(() => this.readFrame(pin, bit), Math.round(9.8 * bit));
+      }
+    }
+  }
+
+  private readFrame(pin: number, bit: number): void {
+    const start = this.serialStart[pin];
+    const edges = this.serialEdges[pin];
+    this.serialStart[pin] = -1;
+    // The level in the middle of each bit time: the start bit, then the data and the stop bit.
+    const at = (index: number) => {
+      const time = start + (index + 0.5) * bit;
+      return edges.filter(([cycle]) => cycle <= time).at(-1)?.[1] ?? 0;
+    };
+    let byte = 0;
+    for (let i = 0; i < 8; i++) byte |= at(i + 1) << i;
+    // Anything that is not text (a blink, a PWM) is not taken for a serial line.
+    if (at(0) === 0 && at(9) === 1 && (byte === 9 || byte === 10 || byte === 13 || (byte >= 32 && byte < 127))) {
+      this.serial = (this.serial + String.fromCharCode(byte)).slice(-4000);
+    }
   }
 
   /** The level timer 1 puts on each of its pins while its PWM is on, and the cycle at which its count was last at zero. */

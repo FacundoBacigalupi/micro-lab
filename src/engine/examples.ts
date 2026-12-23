@@ -560,6 +560,16 @@ const tinySpi = sketch(
   [{ id: 'so', from: { part: 'm', pin: 0 }, to: { part: 'u', pin: 0 } }],
 );
 
+const tinySerial = sketch(
+  'tiny-serial',
+  chip('ex-tiny-serial', 'ATtiny85: puerto serie por software', [
+    ['u', 'attiny85'],
+    ['PB4', 'led', ['u', 4]],
+    // The line that the sketch drives like a serial port's TX.
+    ['tx', 'probe', ['u', 3]],
+  ]),
+);
+
 /** Two ATtiny85 on the same lines of the USI: `m` is the master and `s` the slave, each with a light on PB4. */
 function twoTiny(id: string, name: string, master: keyof typeof sketches, slave: keyof typeof sketches, probes: [string, 'm' | 's', number][], wires: [string, number, string, number][]): ChipDef {
   const def = chip(id, name, [
@@ -1088,6 +1098,7 @@ export const EXAMPLES: ChipDef[] = [
   tinySpi,
   tinySpiLink,
   tinyI2cLink,
+  tinySerial,
   picoBlink,
   binary,
   echo,
