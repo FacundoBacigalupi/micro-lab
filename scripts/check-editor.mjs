@@ -122,7 +122,7 @@ const key = async (k, code, modifiers = 0) => {
 };
 await key('a', 'KeyA', 2);
 await key('Delete', 'Delete');
-// Only the parts drawn on the board (an element of another kind may carry the same attribute while it fades out).
+// Only the parts drawn on the board.
 const ids = () => ev(`[...new Set([...document.querySelectorAll('.part[data-part]')].map(g=>g.dataset.part))]`);
 const wires = () => ev(`document.querySelectorAll('[data-wire]').length`);
 for (const type of ['switch', 'led']) {
@@ -161,10 +161,10 @@ if (out && inn) {
     await click(pulseItem[0], pulseItem[1]);
     await mouse('mouseMoved', body[0], body[1]); await mouse('mousePressed', body[0], body[1]); await mouse('mouseReleased', body[0], body[1], 'left', 0);
     await sleep(150);
-    const seen = await ev(`document.querySelectorAll('.wire .pulse').length`);
+    const seen = await ev(`document.querySelectorAll('.pulse').length`);
     log(seen >= 1, 'a pulse travels along the wire when the switch changes (' + seen + ')');
     await wait(1200);
-    log((await ev(`document.querySelectorAll('.wire .pulse').length`)) === 0, 'the pulse is gone after it arrives');
+    log((await ev(`document.querySelectorAll('.pulse').length`)) === 0, 'the pulse is gone after it arrives');
     await click(body[0], body[1]);
     await click(body[0], body[1]);
   }

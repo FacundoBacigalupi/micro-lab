@@ -8,6 +8,7 @@ import { chipId, chipPorts, chipUses, isGate, pinsOf } from './engine/parts';
 import { wordsOf } from './engine/pico';
 import { parseHex } from './engine/programs';
 import { Simulator, getWireDelay, setWireDelay } from './engine/simulator';
+import { Pulses, crossing, type Track } from './ui/pulses';
 import type { BuiltinType, ChipDef, Circuit, Part, PinRef, Wire } from './engine/types';
 import { arrowPath, BUILTINS, drawPart, escapeHtml, GRID, partName, pinLabel, pinPosition, size, wirePath, type Extra, type Point } from './ui/draw';
 import { language, setLanguage, t, type Key } from './ui/i18n';
@@ -736,12 +737,29 @@ board.addEventListener('pointerleave', () => setHoverNet(''));
 
 let drawnEdges = 0;
 
-/** A pulse runs along a wire for this long (simulated ms) after its level changes, or for what the delay of the wire says: it follows the simulated time, so it stops with the pause. */
-const PULSE_MS = 300;
 let showPulses = localStorage.getItem('micro-lab.pulses') === '1';
-/** When each wire last changed level (simulated ms), and the level it had when the board was last drawn. */
-const pulses = new Map<string, number>();
-const wireLevels = new Map<string, boolean>();
+const pulses = new Pulses();
+/** The lines the pulses run along (made by `render`), the simulation they were counted in and the layer they are drawn in. */
+let pulseTracks: Track[] = [];
+let pulseSim: Simulator | undefined;
+
+/** Starts a pulse for every change of a wire since the last frame, and draws the ones on their way; the board itself is not redrawn. */
+function drawPulses(): void {
+  const layer = document.getElementById('pulse-layer');
+  if (!layer) return;
+  if (!showPulses) {
+    if (layer.firstChild) layer.innerHTML = '';
+    return;
+  }
+  if (pulseSim !== sim) {
+    pulses.clear();
+    pulseSim = sim;
+  }
+  const level = (w: Wire) => !!sim.pin(pathOf(w.from.part), 'o', w.from.pin);
+  pulses.observe(pulseTracks, (w) => sim.flips(pathOf(w.from.part), 'o', w.from.pin), level, sim.time);
+  const markup = pulses.markup(pulseTracks, sim.time);
+  if (markup || layer.firstChild) layer.innerHTML = markup;
+}
 
 /** Ten periods of Arduino's usual PWM. */
 const GLOW_WINDOW = 20.4;
@@ -776,23 +794,7 @@ function render(): void {
     const d = 'M' + paths.get(w.id)!.map((p) => `${p.x} ${p.y}`).join(' L');
     const high = sim.pin(pathOf(w.from.part), 'o', w.from.pin);
     const net = `${w.from.part}:${w.from.pin}`;
-    // A wire that changed level sends a short bright stretch from its start to its end.
-    const key = `${active}:${w.id}`;
-    const before = wireLevels.get(key);
-    wireLevels.set(key, !!high);
-    if (showPulses && before !== undefined && before !== !!high) pulses.set(key, sim.time);
-    let pulse = '';
-    const since = pulses.get(key);
-    if (since !== undefined) {
-      // With a delay in the wires the pulse takes what the signal takes to arrive; otherwise a fixed time.
-      const a = circuit.parts.find((p) => p.id === w.from.part);
-      const b = circuit.parts.find((p) => p.id === w.to.part);
-      const duration = getWireDelay() > 0 && a && b ? Math.max(20, (getWireDelay() * Math.hypot(a.x - b.x, a.y - b.y)) / 100) : PULSE_MS;
-      const progress = (sim.time - since) / duration;
-      if (!showPulses || progress >= 1 || progress < 0) pulses.delete(key);
-      else pulse = `<path class="pulse ${high ? 'high' : ''}" d="${d}" pathLength="100" style="stroke-dasharray:8 200;stroke-dashoffset:${(8 - progress * 108).toFixed(1)}"/>`;
-    }
-    return `<g data-wire="${escapeHtml(w.id)}" data-net="${escapeHtml(net)}" class="wire ${high ? 'high' : ''} ${net === hoverNet ? 'net' : ''} ${selected.has(w.id) ? 'selected' : ''} ${inBus.has(w.id) ? 'member' : ''}"><path class="grab" d="${d}"/><path class="line" d="${d}"/>${pulse}</g>`;
+    return `<g data-wire="${escapeHtml(w.id)}" data-net="${escapeHtml(net)}" class="wire ${high ? 'high' : ''} ${net === hoverNet ? 'net' : ''} ${selected.has(w.id) ? 'selected' : ''} ${inBus.has(w.id) ? 'member' : ''}"><path class="grab" d="${d}"/><path class="line" d="${d}"/></g>`;
   };
   /** One thick line for a bus, along the middle wire of the group, with its name and how many wires it carries. */
   const bus = (wires: Wire[]) => {
@@ -810,6 +812,18 @@ function render(): void {
     const at = { x: (best[0].x + best[1].x) / 2, y: (best[0].y + best[1].y) / 2 };
     return `<g data-wire="${escapeHtml(middle.id)}" data-bus="${escapeHtml(busKey(middle))}" class="wire bus ${high ? 'high' : ''} ${wires.some((w) => selected.has(w.id)) ? 'selected' : ''}"><path class="grab" d="${d}"/><path class="line" d="${d}"/><text class="bus-label" x="${at.x}" y="${at.y - 8}">${escapeHtml(middle.bus ?? '')} ×${wires.length}</text></g>`;
   };
+  // The lines the pulses run along: each wire that is not part of a bus, and each bus as one thick line.
+  const at = (id: string) => circuit.parts.find((p) => p.id === id);
+  const delay = getWireDelay();
+  pulseTracks = [
+    ...circuit.wires
+      .filter((w) => !inBus.has(w.id))
+      .map((w) => ({ id: w.id, d: 'M' + paths.get(w.id)!.map((p) => `${p.x} ${p.y}`).join(' L'), duration: crossing(at(w.from.part), at(w.to.part), delay), wires: [w] })),
+    ...[...buses.values()].map((wires) => {
+      const middle = wires[wires.length >> 1];
+      return { id: 'bus:' + busKey(middle), d: 'M' + paths.get(middle.id)!.map((p) => `${p.x} ${p.y}`).join(' L'), duration: crossing(at(middle.from.part), at(middle.to.part), delay), wires, bus: true };
+    }),
+  ];
   const part = (p: Part) =>
     `<g data-part="${escapeHtml(p.id)}" class="part ${selected.has(p.id) ? 'selected' : ''}" transform="translate(${p.x} ${p.y})">${drawPart(p, (side, i) => sim.pin(pathOf(p.id), side, i), extraOf(p))}</g>`;
 
@@ -849,10 +863,12 @@ function render(): void {
     circuit.parts.filter(behind).map(part).join('') +
     [...circuit.wires].sort((a, b) => level(a) - level(b)).map(wire).join('') +
     [...buses.values()].map(bus).join('') +
+    '<g id="pulse-layer" class="pulse-layer"></g>' +
     dots +
     circuit.parts.filter((p) => !behind(p)).map(part).join('') +
     arrows +
     overlay;
+  drawPulses();
 
   const crumbs = [(docName() || t('untitled')) + (doc.dirty ? ' •' : ''), ...inside.map((level) => store.chipName(level.chip) ?? '?')];
   fill(
@@ -981,8 +997,8 @@ function renderInspector(): void {
   const input = $<HTMLInputElement>('#label');
   // A note is a sentence; the names of pins are short.
   input.maxLength = only.type === 'note' ? 160 : only.type === 'frame' ? 40 : 12;
-  if (input.dataset.part !== only.id) {
-    input.dataset.part = only.id;
+  if (input.dataset.of !== only.id) {
+    input.dataset.of = only.id;
     input.value = only.type === 'note' || only.type === 'frame' ? noteText(only.label, language) : (only.label ?? '');
   }
 }
@@ -1039,8 +1055,8 @@ function renderCodePanel(): void {
   const source = $<HTMLTextAreaElement>('#source');
   source.readOnly = readOnly();
   $('#compile').hidden = readOnly();
-  if (source.dataset.part !== part.id || document.activeElement !== source) {
-    source.dataset.part = part.id;
+  if (source.dataset.of !== part.id || document.activeElement !== source) {
+    source.dataset.of = part.id;
     const text = part.source ?? modelOf(part.type)!.defaultSketch;
     if (source.value !== text) source.value = text;
     paintCode();
@@ -1983,7 +1999,7 @@ $<HTMLInputElement>('#freq').addEventListener('change', (event) => {
 
 $<HTMLInputElement>('#label').addEventListener('change', (event) => {
   const input = event.target as HTMLInputElement;
-  const part = findPart(input.dataset.part ?? '');
+  const part = findPart(input.dataset.of ?? '');
   if (!part || readOnly()) return;
   remember();
   part.label = input.value.trim() || undefined;
@@ -2281,6 +2297,7 @@ function topMenu(name: string): MenuItem[] {
           showPulses = !showPulses;
           localStorage.setItem('micro-lab.pulses', showPulses ? '1' : '0');
           pulses.clear();
+          drawPulses();
           render();
         },
       },
@@ -2427,11 +2444,8 @@ function frame(now: number): void {
       if (sim.edges !== drawnEdges && now - lastDraw >= 50) {
         lastDraw = now;
         render();
-      } else if (showPulses && pulses.size && now - lastDraw >= 50) {
-        // A pulse is on its way along a wire.
-        lastDraw = now;
-        render();
       } else renderAnalyzer();
+      drawPulses();
       renderSerial();
     }
     // The clock in the status bar moves with simulated time.
@@ -2481,6 +2495,7 @@ const split = new Split({
   },
   extra: (s, part) => extraOf(part, s, part.id, false),
   running: () => running,
+  pulses: () => showPulses,
 });
 
 let lastSounding = '';

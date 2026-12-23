@@ -296,8 +296,10 @@ svg text.value { fill: var(--muted); font-size: 11px; }
 .wire.bus:hover .line { stroke-width: 8; }
 .bus-label { fill: var(--muted); font-size: 11px; text-anchor: middle; pointer-events: none; paint-order: stroke; stroke: var(--bg); stroke-width: 3px; }
 .wire.high .line { stroke: var(--high); }
-.wire .pulse { stroke: var(--muted); stroke-width: 5; stroke-linecap: round; pointer-events: none; opacity: 0.9; }
-.wire .pulse.high { stroke: #fff; filter: drop-shadow(0 0 3px var(--high)); }
+.pulse-layer path { fill: none; stroke-linejoin: round; }
+.pulse { stroke: var(--muted); stroke-width: 5; stroke-linecap: round; pointer-events: none; opacity: 0.9; }
+.pulse.high { stroke: #fff; filter: drop-shadow(0 0 3px var(--high)); }
+.pulse.bus { stroke-width: 9; }
 .wire.selected .line { stroke: var(--accent); stroke-width: 3.5; }
 .wire:hover .line, .wire.net .line { stroke: var(--accent); stroke-width: 3.5; filter: drop-shadow(0 0 3px var(--accent)); }
 .wire.selected:hover .line { stroke-width: 4; }

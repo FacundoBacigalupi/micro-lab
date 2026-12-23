@@ -3,7 +3,6 @@
 ## Gates
 
 - [ ] The computer with memory (`ex-cpu-ram`) opens at 27 % (2600 px wide, program memory above the processor) and its notes and arrows were only looked at once in a browser: shorten the notes or put them beside the circuit
-- [ ] Buses: a pulse and a delay for the wires of a bus (the thick line has neither)
 - [ ] Annotations of the heavy examples (more than 120 wires, like `ex-cpu-jump`): the notes are placed without avoiding the wires, so an arrow can cross one
 - [ ] Compare the wires of the existing examples before and after the faster router (the tests pass, but nobody has looked at them side by side)
 - [ ] Look at the broken D latch challenge (`fix-d-latch`) in a browser (the flip-flop one was looked at)
@@ -25,11 +24,6 @@ Everyone hosts it on their own machine, so it has to be easy to install and open
 - [ ] Try the installer on macOS and Linux, and the `winget` path on a machine without `arduino-cli`: only the already-installed path ran here. Written by reading and not run: `brew install arduino-cli` (macOS), the official `install.sh` into `~/.local/bin` (Linux, and macOS without Homebrew), the usual-folders lookup in `scripts/cores.mjs` (`~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`) and `winget install --id ArduinoSA.CLI`. Also unchecked: a macOS `start.command` downloaded as a zip is blocked by Gatekeeper until it is opened once from the context menu
 - [ ] The page asks before installing a core (it says what it is, the address it adds and the folder, then installs it through `/api/core`): not yet tried in a browser with a missing core, and the Pico core (`arduino-cli`'s `core install` of several hundred MB) was not downloaded here.
 
-## Signal
-
-- [ ] The pulse along a wire is redrawn about 20 times a second (it looks choppy) and only for wires on the main board: smooth it (draw the pulses apart from the board) and show it in the second pane too
-- [ ] Pulses of wires that change level and come back between two redraws are lost (the changes are coalesced); count the edges of each wire instead of comparing levels
-
 ## Microcontroller
 
 - [ ] Code editor, serial monitor and more simulated components
@@ -42,7 +36,6 @@ Everyone hosts it on their own machine, so it has to be easy to install and open
 Left over from the last round of work: each one can be fixed without a design decision.
 
 - [ ] The Pico chip sits idle until its emulator arrives (a moment after the first Pico appears) and does not show that it is loading; show it, and keep the idle chip from answering I²C or SPI as if nobody were there
-- [ ] A part deleted in the editor leaves an element with `data-part` and no `part` class in the page for a moment (seen in `check:editor`); find where it comes from
 - [ ] The test of the arrows does not look at wires: an arrow can still run over one. In the Pico EEPROM example the four arrows to the pins run along the edge of the notes; spread them
 - [ ] The minimal computer is still small when opened (42 %) because its seven explanatory notes take half of the height: put the notes beside the circuit, or in fewer lines
 - [ ] Only the selection of the active tab is remembered between visits; keep one per tab

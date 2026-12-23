@@ -1,9 +1,10 @@
-import type { Simulator } from '../engine/simulator';
+import { getWireDelay, type Simulator } from '../engine/simulator';
 import type { Circuit, Part } from '../engine/types';
 import { arrowPath, drawPart, escapeHtml, size, type Extra, type Point } from './draw';
 import { t } from './i18n';
 import { routeCircuit } from './layout';
 import { junctions } from './router';
+import { Pulses, crossing, type Track } from './pulses';
 import type { Doc } from './store';
 
 /** What the second pane needs from the page: the open tabs, and a way to make one of them the one being edited. */
@@ -18,6 +19,8 @@ export interface SplitHost {
   extra(sim: Simulator, part: Part): Extra;
   /** Clock speed factor and whether time is running. */
   running(): boolean;
+  /** Whether the pulses along the wires are shown. */
+  pulses(): boolean;
 }
 
 const KEY = 'micro-lab.split';
@@ -38,6 +41,8 @@ export class Split {
   private drawnEdges = -1;
   private drawnScreens = -1;
   private lastDraw = 0;
+  private readonly pulses = new Pulses();
+  private tracks: Track[] = [];
   private routed = { key: '', paths: new Map<string, Point[]>() };
   private readonly svg = document.querySelector<SVGSVGElement>('#board2')!;
   private readonly scene = document.querySelector<SVGGElement>('#scene2')!;
@@ -156,11 +161,27 @@ export class Split {
     const sim = this.sim;
     if (!this.on || !sim || this.index < 0) return;
     if (this.host.running()) sim.advance(ms);
+    this.drawPulses();
     const screens = sim.screenVersion();
     if ((sim.edges !== this.drawnEdges || screens !== this.drawnScreens) && now - this.lastDraw >= 50) {
       this.lastDraw = now;
       this.draw();
     }
+  }
+
+  /** The pulses live in a layer of their own, so that they move every frame without drawing the board again. */
+  private drawPulses(): void {
+    const layer = this.scene.querySelector('.pulse-layer');
+    const sim = this.sim;
+    if (!layer || !sim) return;
+    if (!this.host.pulses()) {
+      if (layer.firstChild) layer.innerHTML = '';
+      this.pulses.clear();
+      return;
+    }
+    this.pulses.observe(this.tracks, (w) => sim.flips(w.from.part, 'o', w.from.pin), (w) => !!sim.pin(w.from.part, 'o', w.from.pin), sim.time);
+    const markup = this.pulses.markup(this.tracks, sim.time);
+    if (markup || layer.firstChild) layer.innerHTML = markup;
   }
 
   draw(): void {
@@ -203,12 +224,19 @@ export class Split {
       .filter((d): d is string => d !== null)
       .map((d) => `<path class="callout-arrow" d="${d}"/>`)
       .join('');
+    const at = (id: string) => circuit.parts.find((p) => p.id === id);
+    this.tracks = circuit.wires.flatMap((w) => {
+      const points = paths.get(w.id);
+      return points ? [{ id: w.id, d: 'M' + points.map((p) => `${p.x} ${p.y}`).join(' L'), duration: crossing(at(w.from.part), at(w.to.part), getWireDelay()), wires: [w] }] : [];
+    });
     this.scene.innerHTML =
       circuit.parts.filter(behind).map(part).join('') +
       [...circuit.wires].sort((a, b) => level(a.from.part, a.from.pin) - level(b.from.part, b.from.pin)).map(wire).join('') +
+      '<g class="pulse-layer"></g>' +
       dots +
       circuit.parts.filter((p) => !behind(p)).map(part).join('') +
       arrows;
+    this.drawPulses();
   }
 
   private down(event: PointerEvent): void {
