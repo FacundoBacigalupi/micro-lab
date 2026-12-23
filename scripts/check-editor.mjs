@@ -6,6 +6,7 @@ import { spawn } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { compilerStatus } from './cores.mjs';
 const PAGE = process.env.CHECK_URL ?? 'http://localhost:5180/';
 const edge = process.env.EDGE ?? 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 // A fresh profile each time: what an earlier run left in the browser's storage would change the board.
@@ -18,7 +19,8 @@ const list = await (await fetch('http://127.0.0.1:' + port + '/json')).json();
 const ws = new WebSocket(list.find((t) => t.type === 'page').webSocketDebuggerUrl);
 await new Promise((r) => (ws.onopen = r));
 let n = 0; const pend = new Map();
-ws.onmessage = (m) => { const d = JSON.parse(m.data); pend.get(d.id)?.(d); };
+const listeners = [];
+ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id) pend.get(d.id)?.(d); else for (const l of listeners) l(d); };
 const send = (method, params = {}) => new Promise((r) => { const i = ++n; pend.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
 const ev = async (expression) => (await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })).result.result.value;
 // Every pause is multiplied by CHECK_SLOW (2 by default: with other programs running, 1 fails at random; use 3 on a very busy machine).
@@ -30,7 +32,10 @@ const centre = (sel, first = false) => ev(`(()=>{const all=[...document.querySel
 /** Waits until the page has drawn its side panel (up to 40 s). */
 const ready = async () => { for (let i = 0; i < 80; i++) { if (await ev(`!!document.querySelector('#palette [data-type="and"]') && !!document.querySelector('[data-menu-top="file"]')`).catch(() => false)) return sleep(500); await sleep(500); } };
 let failed = false;
+const skipped = [];
 const log = (ok, what) => { if (!ok) failed = true; console.log((ok ? 'PASS ' : 'FAIL ') + what); };
+/** A step that could not run here (say why): it is not a pass, and the summary at the end counts them. */
+const skip = (what, why) => { skipped.push(what); console.log('SKIP ' + what + ' (' + why + ')'); };
 
 await send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
 await send('Page.navigate', { url: PAGE });
@@ -538,7 +543,277 @@ await section('Touch', async () => {
   await send('Emulation.setTouchEmulationEnabled', { enabled: false });
 });
 
+// ---------------------------------------------------------------- wires, tabs, clock pulses, code editor, serial monitor, dragging from the panel
+const fresh = async () => {
+  await send('Page.navigate', { url: 'about:blank' });
+  await wait(400);
+  await send('Storage.clearDataForOrigin', { origin: new globalThis.URL(PAGE).origin, storageTypes: 'all' });
+  await send('Page.navigate', { url: PAGE });
+  await ready();
+};
+const place = async (type) => { await ev(`document.querySelector('#palette [data-type="${type}"]').click(); 1`); await wait(300); };
+const ofKind = (output) => ev(`[...document.querySelectorAll('#scene .part[data-part]')].find(g=>!!g.querySelector('[data-side="o"]')===${output}).dataset.part`);
+/** Places a source and a light, moves them apart and wires them; gives their ids. */
+const wired = async (source) => {
+  await place(source); await place('led');
+  const src = await ofKind(true); const led = await ofKind(false);
+  const a = await centre(`#scene [data-part="${led}"]`);
+  await drag(a, [a[0] + 220, a[1] + 20]);
+  const b = await centre(`#scene [data-part="${src}"]`);
+  await drag(b, [b[0] - 120, b[1]]);
+  const out = await centre(`#scene [data-part="${src}"] [data-pin="0"][data-side="o"]`);
+  const inn = await centre(`#scene [data-part="${led}"] [data-pin="0"][data-side="i"]`);
+  await drag(out, inn);
+  return { src, led };
+};
+/** A point on the middle of the first wire, in page coordinates. */
+const wirePoint = () => ev(`(()=>{const p=document.querySelector('#scene [data-wire] .grab');if(!p)return null;const q=p.getPointAtLength(p.getTotalLength()/2),m=p.getScreenCTM();return [m.a*q.x+m.c*q.y+m.e,m.b*q.x+m.d*q.y+m.f]})()`);
+const nWires = () => ev(`document.querySelectorAll('#scene [data-wire]').length`);
+
+await section('Menu of a wire', async () => {
+  await fresh();
+  await wired('switch');
+  log((await nWires()) === 1, 'a wire to try the menu on (' + (await nWires()) + ')');
+  const at = await wirePoint();
+  await click(at[0], at[1], 'right'); await wait(250);
+  const labels = await ev(`[...document.querySelectorAll('.menu-item span')].map(s=>s.textContent.trim())`);
+  log(labels.includes('Insert a gate') && labels.includes('Delete'), 'the menu of a wire offers inserting a gate and deleting (' + labels.join(', ') + ')');
+  const parts0 = await onBoard();
+  const insert = await textPos('Insert a gate');
+  if (insert) {
+    await mouse('mouseMoved', insert[0], insert[1]); await wait(300);
+    const not = await textPos('NOT');
+    log(!!not, 'the submenu lists the gates');
+    if (not) { await click(not[0], not[1]); await wait(400); }
+  }
+  log((await onBoard()) === parts0 + 1 && (await nWires()) === 2, 'a gate inserted in the wire splits it in two (' + (await onBoard()) + ' parts, ' + (await nWires()) + ' wires)');
+  const again = await wirePoint();
+  await click(again[0], again[1], 'right'); await wait(250);
+  const del = await textPos('Delete');
+  if (del) { await click(del[0], del[1]); await wait(400); }
+  log((await nWires()) === 1, 'Delete in the menu removes that wire (' + (await nWires()) + ')');
+  await key('z', 'KeyZ', 2);
+  log((await nWires()) === 2, 'and undo brings it back');
+});
+
+await section('Menu of the tabs', async () => {
+  await fresh();
+  await place('and');
+  await menuPath('file', 'New circuit'); await place('or');
+  await menuPath('file', 'New circuit'); await place('not');
+  const n0 = await tabCount();
+  log(n0 === 3, 'three tabs to try the menu on (' + n0 + ')');
+  const tabAt = (i) => centre(`#tabs [data-index="${i}"]`);
+  const menuOn = async (i, label) => {
+    const [x, y] = await tabAt(i);
+    await click(x, y, 'right'); await wait(250);
+    const pos = await textPos(label);
+    if (!pos) { await key('Escape', 'Escape'); return false; }
+    await click(pos[0], pos[1]); await wait(500);
+    // Tabs with something drawn ask before they are discarded.
+    for (let i = 0; i < 8 && (await ev(`!!document.querySelector('.ask .accept')`)); i++) { await ev(`document.querySelector('.ask .accept').click(); 1`); await wait(300); }
+    return true;
+  };
+  const labels = await (async () => { const [x, y] = await tabAt(1); await click(x, y, 'right'); await wait(250); const l = await ev(`[...document.querySelectorAll('.menu-item span')].map(s=>s.textContent.trim())`); await key('Escape', 'Escape'); return l; })();
+  for (const item of ['Close', 'Close others', 'Close to the right', 'Keep open', 'Duplicate tab']) log(labels.includes(item), `the menu of a tab has "${item}"`);
+  log(await menuOn(1, 'Duplicate tab'), 'Duplicate tab is clickable');
+  log((await tabCount()) === n0 + 1, 'a duplicated tab appears (' + (await tabCount()) + ')');
+  const before = await tabCount();
+  await menuOn(0, 'Close to the right');
+  log((await tabCount()) === 1 || (await tabCount()) < before, 'Close to the right closes the tabs after it (' + before + ' -> ' + (await tabCount()) + ')');
+  await menuPath('file', 'New circuit');
+  const before2 = await tabCount();
+  await menuOn(0, 'Close others');
+  log((await tabCount()) === 1 || (await tabCount()) < before2, 'Close others leaves one tab (' + before2 + ' -> ' + (await tabCount()) + ')');
+});
+
+/** Pulses are turned on from the Simulation menu (they are off by default). */
+const pulsesOn = async () => { if (!(await ev(`localStorage.getItem('micro-lab.pulses')==='1'`))) await menuPath('sim', 'Pulses travelling along wires'); };
+await section('Pulses of a clock', async () => {
+  await fresh();
+  await pulsesOn();
+  await wired('clock');
+  const layer = () => ev(`document.querySelectorAll('#pulse-layer .pulse').length`);
+  // The clock flips twice a second: a pulse must show up, and move between frames without the board being drawn again.
+  let seen = 0, moved = false, intact = false;
+  for (let i = 0; i < 60 && !moved; i++) {
+    await sleep(50);
+    if ((await layer()) > 0) {
+      seen++;
+      const first = await ev(`(()=>{const e=document.querySelector('#pulse-layer .pulse');const w=document.querySelector('#scene .wire');window.__w=w;return e.style.strokeDashoffset})()`);
+      await sleep(80);
+      const next = await ev(`document.querySelector('#pulse-layer .pulse')?.style.strokeDashoffset ?? null`);
+      intact = await ev(`window.__w?.isConnected===true`);
+      moved = next !== null && next !== first;
+    }
+  }
+  log(seen > 0, 'a pulse runs along the wire of a clock');
+  log(moved, 'the pulse moves between frames');
+  log(moved && intact, 'and the board is not drawn again for it');
+  // The second pane shows the clock of another tab with its pulses.
+  await menuPath('file', 'New circuit');
+  await menuPath('view', 'Split the editor in two');
+  let pane = 0;
+  for (let i = 0; i < 60 && !pane; i++) { await sleep(50); pane = await ev(`document.querySelectorAll('#scene2 .pulse').length`); }
+  log(pane > 0, 'the second pane shows the pulses of its tab (' + pane + ')');
+  await menuPath('view', 'Split the editor in two');
+});
+
+await section('Dragging a chip from the panel', async () => {
+  await fresh();
+  const chipSel = '#palette [data-type="chip:ex-half-adder"]';
+  const there = await ev(`!!document.querySelector(${JSON.stringify(chipSel)})`);
+  log(there, 'the panel lists the half adder to drag');
+  if (!there) return;
+  // The drag of the panel carries the type as text; dropping it on the board places the part where it lands.
+  const dropped = await ev(`(()=>{const item=document.querySelector(${JSON.stringify(chipSel)});const data=new DataTransfer();
+    item.dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer:data}));
+    const board=document.querySelector('#board');const r=board.getBoundingClientRect();
+    const at={clientX:r.x+300,clientY:r.y+200,bubbles:true,cancelable:true,dataTransfer:data};
+    board.dispatchEvent(new DragEvent('dragover',at));board.dispatchEvent(new DragEvent('drop',at));return data.getData('text/plain')})()`);
+  await wait(400);
+  log(dropped === 'chip:ex-half-adder', 'dragging an entry of the panel carries its type (' + dropped + ')');
+  log((await onBoard()) === 1, 'and dropping it on the board places the chip (' + (await onBoard()) + ')');
+  const box = await centre('#scene .part[data-part]');
+  const board = JSON.parse(await ev(`JSON.stringify(document.querySelector('#board').getBoundingClientRect())`));
+  log(Math.abs(box[0] - (board.x + 300)) < 200 && Math.abs(box[1] - (board.y + 200)) < 200, 'where it was dropped (' + Math.round(box[0] - board.x) + ', ' + Math.round(box[1] - board.y) + ')');
+  // A folder of the panel takes a circuit dropped on its heading: the drag starts from the entries of «My circuits» only.
+});
+
+await section('Code editor and serial monitor', async () => {
+  await fresh();
+  await place('arduino');
+  const uno = await ev(`document.querySelector('#scene .part[data-part]').dataset.part`);
+  const [x, y] = await centre('#scene .part[data-part]');
+  await click(x, y, 'right'); await wait(250);
+  const edit = await textPos('Edit code');
+  log(!!edit, 'the menu of an Arduino offers "Edit code"');
+  if (!edit) return;
+  await click(edit[0], edit[1]); await wait(500);
+  log(await ev(`!document.querySelector('#code-panel').hidden`), 'the code panel opens');
+  log(await ev(`document.querySelector('#source').value.includes('setup')`), 'it holds the default sketch');
+  // Typing: the text is kept in the part and painted with colours.
+  await ev(`document.querySelector('#source').focus(); document.querySelector('#source').select(); 1`);
+  await send('Input.insertText', { text: 'void setup() {\n  Serial.begin(9600);\n}\nvoid loop() {}\n' });
+  await wait(300);
+  log(await ev(`document.querySelector('#source').value.startsWith('void setup()')`), 'typing replaces the sketch');
+  log(await ev(`document.querySelector('#highlight').innerHTML.includes('<span')`), 'the code is painted with colours');
+  await key('Tab', 'Tab');
+  log(await ev(`document.querySelector('#source').value.includes('  ')`), 'Tab inserts spaces and stays in the editor');
+  // A new line keeps the indentation, and goes deeper after an opening brace.
+  await ev(`(()=>{const e=document.querySelector('#source');e.focus();e.value='void f() {';e.setSelectionRange(e.value.length,e.value.length)})()`);
+  await key('Enter', 'Enter');
+  log(await ev(`document.querySelector('#source').value==='void f() {\\n  '`), 'Enter after an opening brace indents the next line');
+  await key('Enter', 'Enter');
+  log(await ev(`document.querySelector('#source').value.endsWith('\\n  \\n  ')`), 'and the next one keeps that indentation');
+  // The compiler answers are faked in the page (no arduino-cli is needed): a missing core makes the page ask first.
+  const answers = [];
+  const dialogs = [];
+  let accept = true;
+  listeners.push((d) => {
+    if (d.method === 'Page.javascriptDialogOpening') { dialogs.push(d.params.message); send('Page.handleJavaScriptDialog', { accept }); }
+    if (d.method === 'Fetch.requestPaused') {
+      const url = d.params.request.url;
+      const reply = answers.shift();
+      if (reply && /\/api\/(compile|core)/.test(url)) send('Fetch.fulfillRequest', { requestId: d.params.requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'application/json' }], body: Buffer.from(JSON.stringify(reply)).toString('base64') });
+      else send('Fetch.continueRequest', { requestId: d.params.requestId });
+    }
+  });
+  await send('Page.enable');
+  await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/*' }] });
+  const offer = { board: 'arduino', title: 'Fake Board', core: 'fake:core', url: 'https://example.invalid/index.json', note: 'a made up package', where: 'C:/fake/data' };
+  const outputText = () => ev(`document.querySelector('#compile-output').textContent`);
+  // Declined: nothing is installed and the button works again.
+  accept = false;
+  answers.push({ error: 'core missing', install: offer });
+  await ev(`document.querySelector('#compile').click(); 1`); await wait(800);
+  log(dialogs.length === 1 && ['Fake Board', 'fake:core', 'https://example.invalid/index.json', 'a made up package', 'C:/fake/data'].every((w) => dialogs[0].includes(w)), 'a missing core makes the page ask, saying the board, core, address, note and folder');
+  log(answers.length === 0 && (await outputText()).length > 0 && !(await ev(`document.querySelector('#compile').disabled`)), 'declining installs nothing and frees the button: ' + (await outputText()));
+  // Accepted: it installs the core and compiles again.
+  accept = true;
+  answers.push({ error: 'core missing', install: offer }, {}, { hex: ':04000000259A1D9A86\n:00000001FF\n' });
+  await ev(`document.querySelector('#compile').click(); 1`); await wait(1200);
+  log(dialogs.length === 2 && answers.length === 0, 'accepting installs the core through /api/core and compiles again');
+  log(/Loaded|Cargado/.test(await outputText()), 'and the sketch is loaded: ' + (await outputText()));
+  // A compile error is shown as it comes.
+  answers.push({ error: 'sketch.ino:3:5: error: boo' });
+  await ev(`document.querySelector('#compile').click(); 1`); await wait(600);
+  log((await outputText()).includes('error: boo'), 'a compiler error is shown in the panel');
+  await send('Fetch.disable');
+  // The real compiler, when this machine has one.
+  const status = compilerStatus();
+  if (!status.cli) skip('compiling a sketch with the real arduino-cli', 'arduino-cli was not found');
+  else if (status.missing.includes('arduino')) skip('compiling a sketch with the real arduino-cli', 'the arduino:avr core is not installed');
+  else {
+    await ev(`document.querySelector('#source').focus(); document.querySelector('#source').select(); 1`);
+    await send('Input.insertText', { text: 'void setup() { Serial.begin(9600); Serial.println("hello from the sketch"); }\nvoid loop() {}\n' });
+    await key('Enter', 'Enter', 2);
+    let done = '';
+    for (let i = 0; i < 120 && !/Loaded|Cargado|rror/.test(done); i++) { await sleep(1000); done = await outputText(); }
+    log(/Loaded/.test(done), 'the real compiler builds the sketch with Ctrl+Enter: ' + done.slice(0, 80));
+    await wait(1500);
+    log(await ev(`document.querySelector('#serial').textContent.includes('hello from the sketch')`), 'and the serial monitor shows what it prints');
+  }
+});
+
+await section('Serial monitor with an example', async () => {
+  await fresh();
+  const chipSel = '#palette [data-type="chip:ex-serial"]';
+  const where = await ev(`(()=>{const e=document.querySelector(${JSON.stringify(chipSel)});if(!e)return null;for(let d=e.closest('details');d;d=d.parentElement?.closest('details'))d.open=true;e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`);
+  log(!!where, 'the panel lists the serial example');
+  if (!where) return;
+  await ev(`document.querySelector(${JSON.stringify(chipSel)}).dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:${where[0]},clientY:${where[1]}})); 1`); await wait(250);
+  const open = await textPos('Open in a tab');
+  if (!open) return log(false, 'the chip menu has "Open in a tab"');
+  await click(open[0], open[1]); await wait(800);
+  const [x, y] = await centre('#scene [data-part="u"]');
+  await click(x, y, 'right'); await wait(250);
+  const edit = await textPos('Edit code');
+  if (!edit) return log(false, 'the menu of the board has "Edit code"');
+  await click(edit[0], edit[1]); await wait(500);
+  const serial = () => ev(`document.querySelector('#serial').textContent`);
+  log((await serial()).includes('Type 1'), 'the serial monitor shows what the sketch prints (' + JSON.stringify((await serial()).slice(0, 30)) + ')');
+  await ev(`document.querySelector('#serial-input').value='1'; document.querySelector('#serial-form').requestSubmit(); 1`);
+  await wait(1500);
+  log((await serial()).includes('on'), 'what is typed in the monitor reaches the sketch, which answers (' + JSON.stringify((await serial()).slice(-12)) + ')');
+  log(await ev(`document.querySelector('#serial-input').value===''`), 'and the input is cleared');
+  await ev(`document.querySelector('#clear-serial').click(); 1`); await wait(300);
+  log((await serial()) === '', 'the clear button empties the monitor');
+  await ev(`document.querySelector('#serial-input').value='0'; document.querySelector('#serial-form').requestSubmit(); 1`);
+  await wait(1500);
+  log((await serial()).includes('off') && !(await serial()).includes('Type 1'), 'and only what comes after it is shown (' + JSON.stringify(await serial()) + ')');
+  await ev(`document.querySelector('#hide-serial').click(); 1`); await wait(300);
+  log(await ev(`!document.querySelector('#show-serial').hidden`), 'the serial monitor can be minimized');
+  await ev(`document.querySelector('#show-serial').click(); 1`); await wait(300);
+  log(await ev(`document.querySelector('#show-serial').hidden`), 'and brought back');
+});
+
+await section('Panel keys place a part, and every tab keeps its own selection', async () => {
+  await fresh();
+  // Enter on an entry of the panel places it.
+  await ev(`(()=>{const e=document.querySelector('#palette [data-type="and"]');for(let d=e.closest('details');d;d=d.parentElement?.closest('details'))d.open=true;e.focus()})()`);
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' }); await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 }); await wait(400);
+  log((await onBoard()) === 1, 'Enter on an entry of the panel places the part (' + (await onBoard()) + ')');
+  // Each tab keeps what was selected in it, also after the page is left and opened again.
+  const pick = async () => { const [x, y] = await centre('#scene .part[data-part]', true); await click(x, y); return ev(`[...document.querySelectorAll('#scene .part.selected')].map(g=>g.dataset.part).join()`); };
+  await ev(`document.activeElement.blur()`);
+  const a = await pick();
+  await menuPath('file', 'New circuit');
+  await place('or'); await place('not');
+  const [x, y] = await centre('#scene .part[data-part]', true);
+  await click(x, y);
+  const b = await ev(`[...document.querySelectorAll('#scene .part.selected')].map(g=>g.dataset.part).join()`);
+  log(!!a && !!b, 'a part is selected in each of two tabs (' + a + ' / ' + b + ')');
+  await send('Page.navigate', { url: PAGE });
+  await ready();
+  const now = () => ev(`[...document.querySelectorAll('#scene .part.selected')].map(g=>g.dataset.part).join()`);
+  log((await now()) === b, 'the tab that was open comes back with its selection');
+  await ev(`document.querySelector('#tabs [data-tab="0"]').click(); 1`); await wait(500);
+  log((await now()) === a, 'and the other tab has its own selection (' + (await now()) + ')');
+});
+
 const shot = await send('Page.captureScreenshot', { format: 'png' });
 (await import('node:fs')).writeFileSync(process.argv[2] ?? 'check-editor.png', Buffer.from(shot.result.data, 'base64'));
 p.kill();
+if (skipped.length) console.log('\n' + skipped.length + ' step(s) SKIPPED, so a green run does not cover them: ' + skipped.join('; '));
 process.exit(failed ? 1 : 0);

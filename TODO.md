@@ -8,7 +8,6 @@
 
 ## Project
 
-- [ ] Tests for the editor: the context menus of wires and of the tabs, the pulses of a clock, the code editor and serial monitor, and dragging a chip from the panel (only clicking it is tried)
 
 ## Extensions
 
@@ -21,11 +20,14 @@
 Everyone hosts it on their own machine, so it has to be easy to install and open.
 
 - [ ] Try the installer on macOS and Linux, and the `winget` path on a machine without `arduino-cli`: only the already-installed path ran here. Written by reading and not run: `brew install arduino-cli` (macOS), the official `install.sh` into `~/.local/bin` (Linux, and macOS without Homebrew), the usual-folders lookup in `scripts/cores.mjs` (`~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`) and `winget install --id ArduinoSA.CLI`. Also unchecked: a macOS `start.command` downloaded as a zip is blocked by Gatekeeper until it is opened once from the context menu
-- [ ] The page asks before installing a core (it says what it is, the address it adds and the folder, then installs it through `/api/core`): not yet tried in a browser with a missing core, and the Pico core (`arduino-cli`'s `core install` of several hundred MB) was not downloaded here.
 
 ## Microcontroller
 
-- [ ] Code editor, serial monitor and more simulated components
+- [ ] Code editor: line numbers, Shift+Tab to take an indent away, find and replace (Ctrl+F), and the lines of a compiler error marked in the text (they are only listed in the output now)
+- [ ] Serial monitor: a choice of line ending for what is sent (none, newline, both), a pause button and saving the text to a file; the baud rate the sketch asked for is not shown
+- [ ] More simulated components, one item each: HC-SR04 ultrasonic distance sensor (echo pulse from a distance setting), DHT11 temperature and humidity sensor (one-wire protocol), 74HC595 shift register as a part (for the `shiftOut` sketches), a stepper motor with its driver, a 4×4 keypad, a rotary encoder
+- [ ] The page asking before installing a core is tested in `check:editor` with faked `/api/compile` and `/api/core` answers, and `server/compile.ts` was not run against an `arduino-cli` that lacks the core: remove the `rp2040` core from a copy of the cli data folder (or point `ARDUINO_CLI` at a stub) and run it end to end, then install the Pico core for real (several hundred MB; not downloaded here)
+
 - [ ] OLED: the scroll commands were only tested with commands sent by hand; run them from a real sketch (`ex-oled-scroll`) and look at it in a browser. Also look in a browser at the new examples (`ex-oled-small`, `ex-oled-64x48`, `ex-oled-sh1106`, `ex-tiny-i2c`) and the SH1106 and 64×48 settings of the inspector
 - [ ] The 64×48 screen: scrolling wraps over its 64 columns, but the real chip wraps over the 128 of its memory
 - [ ] The SH1106 has some scroll-like commands this emulation ignores, and neither of the other controllers (SSD1309, SSD1327, SSD1305) is there
@@ -34,9 +36,7 @@ Everyone hosts it on their own machine, so it has to be easy to install and open
 
 Left over from the last round of work: each one can be fixed without a design decision.
 
-- [ ] Only the selection of the active tab is remembered between visits; keep one per tab
 - [ ] The OLED on SPI only has an Arduino example: add one for the Pico, and a reset pin (RES)
 - [ ] Not seen in a browser yet: the sensor of the Pico, the clock at midnight (Uno and Pico) and the single dots of the OLED
-- [ ] Keyboard navigation of the side panel (arrow keys through the folders and parts, Enter to place one)
 - [ ] The notes of every annotated example take a lot of room at the top: check the zoom at which each example opens and shrink the ones below 50 %
 - [ ] At ×10 a busy board (the Pico, a heavy Uno sketch) cannot keep up with the page: measure it, and either lower the speed shown as available for a circuit with a board or run the boards in smaller steps

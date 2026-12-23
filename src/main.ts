@@ -1065,10 +1065,17 @@ function renderCodePanel(): void {
   renderSerial();
 }
 
+/** How much of each board's serial text was cleared from the monitor (the board keeps sending; only the view starts later). */
+const serialFrom = new Map<string, number>();
+
 function renderSerial(): void {
   if (!coding) return;
   const serial = $('#serial');
-  const text = sim.serial(pathOf(coding));
+  const all = sim.serial(pathOf(coding));
+  // A shorter text means the board was reset: what was cleared no longer applies.
+  const from = Math.min(serialFrom.get(pathOf(coding)) ?? 0, all.length);
+  serialFrom.set(pathOf(coding), from);
+  const text = all.slice(from);
   if (serial.textContent !== text) {
     serial.textContent = text;
     serial.scrollTop = serial.scrollHeight;
@@ -1084,6 +1091,10 @@ function setSerialHidden(hidden: boolean): void {
   render();
 }
 $('#hide-serial').addEventListener('click', () => setSerialHidden(true));
+$('#clear-serial').addEventListener('click', () => {
+  if (coding) serialFrom.set(pathOf(coding), sim.serial(pathOf(coding)).length);
+  renderSerial();
+});
 $('#show-serial').addEventListener('click', () => setSerialHidden(false));
 
 async function compileCode(): Promise<void> {
@@ -2068,6 +2079,14 @@ $<HTMLTextAreaElement>('#source').addEventListener('keydown', (event) => {
   } else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
     event.preventDefault();
     compileCode();
+  } else if (event.key === 'Enter' && !event.shiftKey && !event.altKey && source.selectionStart === source.selectionEnd) {
+    // A new line keeps the indentation of the one above, and goes one level deeper after an opening brace.
+    event.preventDefault();
+    const before = source.value.slice(0, source.selectionStart);
+    const line = before.slice(before.lastIndexOf('\n') + 1);
+    const indent = /^[ \t]*/.exec(line)![0] + (/\{\s*$/.test(line) ? '  ' : '');
+    source.setRangeText('\n' + indent, source.selectionStart, source.selectionEnd, 'end');
+    source.dispatchEvent(new Event('input'));
   }
 });
 
