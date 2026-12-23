@@ -32,4 +32,3 @@ Everyone hosts it on their own machine, so it has to be easy to install and open
 Left over from the last round of work: each one can be fixed without a design decision.
 
 - [ ] The notes of every annotated example take a lot of room at the top: check the zoom at which each example opens and shrink the ones below 50 %
-- [ ] At ×10 a busy board (the Pico, a heavy Uno sketch) cannot keep up with the page: measure it, and either lower the speed shown as available for a circuit with a board or run the boards in smaller steps

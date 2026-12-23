@@ -2455,8 +2455,19 @@ function frame(now: number): void {
   const elapsed = Math.min(50, Math.max(0, now - last));
   last = now;
   if (running) {
-    sim.advance(elapsed * speed(), record);
-    split.tick(elapsed * speed(), now);
+    // A busy board may not keep up at high speeds: advance in pieces and stop when the frame has used its share of
+    // wall time. The simulated time left over is dropped, so the circuit simply runs slower than the speed chosen.
+    const total = elapsed * speed();
+    const piece = Math.max(1, speed());
+    const began = performance.now();
+    let done = 0;
+    while (done < total) {
+      const step = Math.min(piece, total - done);
+      sim.advance(step, record);
+      done += step;
+      if (performance.now() - began > 30) break;
+    }
+    split.tick(done, now);
     // While dragging, the next pointer event redraws anyway.
     if (!drag) {
       // Redrawing the board is only needed when something on it flipped.
