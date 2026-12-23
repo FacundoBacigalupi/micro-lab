@@ -1841,6 +1841,31 @@ describe('OLED screen', () => {
     // Page 1 stays where it is.
     expect(pixel(oled, 0, 8)).toBe(1);
   });
+  it('takes the arguments of a command from the messages that follow, as the usual libraries send them', () => {
+    let now = 0;
+    const oled = new Oled();
+    oled.timeOf = () => now;
+    send(oled, [0x00, 0xaf, 0xa1, 0xc8]);
+    send(oled, [0x40, 0b1]);
+    // Every byte of the scroll command in a message of its own.
+    for (const byte of [0x26, 0, 0, 0, 7, 0, 0xff, 0x2f]) send(oled, [0x00, byte]);
+    now = 50;
+    expect(pixel(oled, 0, 0)).toBe(0);
+    expect(pixel(oled, 1, 0)).toBe(1);
+  });
+  it('scrolls from the sketch of the example, which sends each byte of a command on its own', () => {
+    const example = EXAMPLES.find((e) => e.id === 'ex-oled-scroll')!;
+    const sim = new Simulator(structuredClone(example.circuit), () => undefined);
+    const lit = (b: number[]) => b.reduce((sum, byte) => sum + byte.toString(2).replace(/0/g, '').length, 0);
+    sim.advance(1500);
+    const still = [...sim.screen('d')!.bits];
+    sim.advance(2000);
+    const moving = [...sim.screen('d')!.bits];
+    // The picture was drawn once (a frame, a wave and a block), and it moves sideways without losing a dot.
+    expect(lit(still)).toBeGreaterThan(400);
+    expect(moving).not.toEqual(still);
+    expect(lit(moving)).toBe(lit(still));
+  }, 120000);
   it('scrolls up and sideways at once, with a vertical area', () => {
     let now = 0;
     const oled = new Oled();

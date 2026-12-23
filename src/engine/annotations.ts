@@ -335,6 +335,11 @@ export const CALLOUTS: Record<string, Callout[]> = {
     c('u:A5', 'A5 es SCL: el reloj de I²C.', 'A5 is SCL: the I²C clock.', 'right'),
     c('d', 'Cada punto de la imagen es un bit de la memoria de la pantalla. Mirá el punto que rebota abajo.', 'Every dot of the picture is a bit of the screen memory. Watch the dot that bounces below.', 'top'),
   ],
+  'ex-oled-scroll': [
+    c('u:A4', 'A4 es SDA: por aquí viajan los comandos de desplazamiento (0x26 a 0x2A, 0x2F y 0x2E) y los pocos bytes de la imagen.', 'A4 is SDA: the scroll commands (0x26 to 0x2A, 0x2F and 0x2E) and the few bytes of the picture travel here.', 'right'),
+    c('u:A5', 'A5 es SCL: el reloj de I²C.', 'A5 is SCL: the I²C clock.', 'right'),
+    c('d', 'La imagen se mueve sola: el chip de la pantalla la desplaza y el programa no manda nada mientras tanto.', 'The picture moves by itself: the screen chip scrolls it and the sketch sends nothing meanwhile.', 'top'),
+  ],
   'ex-oled-64x48': [
     c('u:A4', 'A4 es SDA: por aquí viajan la dirección 0x3C, la columna (con el OFFSET de 32) y el byte con el punto.', 'A4 is SDA: the address 0x3C, the column (with the OFFSET of 32) and the byte with the dot travel here.', 'right'),
     c('u:A5', 'A5 es SCL: el reloj de I²C.', 'A5 is SCL: the I²C clock.', 'right'),

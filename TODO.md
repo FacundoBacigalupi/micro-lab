@@ -25,7 +25,6 @@ Everyone hosts it on their own machine, so it has to be easy to install and open
 - [ ] More simulated components, one item each: HC-SR04 ultrasonic distance sensor (echo pulse from a distance setting), DHT11 temperature and humidity sensor (one-wire protocol), 74HC595 shift register as a part (for the `shiftOut` sketches), a stepper motor with its driver, a 4×4 keypad, a rotary encoder
 - [ ] The page asking before installing a core is tested in `check:editor` with faked `/api/compile` and `/api/core` answers, and `server/compile.ts` was not run against an `arduino-cli` that lacks the core: remove the `rp2040` core from a copy of the cli data folder (or point `ARDUINO_CLI` at a stub) and run it end to end, then install the Pico core for real (several hundred MB; not downloaded here)
 
-- [ ] OLED: the scroll commands were only tested with commands sent by hand; run them from a real sketch (`ex-oled-scroll`) and look at it in a browser.
 - [ ] The 64×48 screen: scrolling wraps over its 64 columns, but the real chip wraps over the 128 of its memory
 - [ ] The SH1106 has some scroll-like commands this emulation ignores, and neither of the other controllers (SSD1309, SSD1327, SSD1305) is there
 

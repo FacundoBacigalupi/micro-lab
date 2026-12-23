@@ -103,9 +103,8 @@ export class Oled implements I2cDevice {
   step(): void {}
 
   start(): void {
+    // The arguments of a command may come in the next message: the usual libraries send each byte of a command on its own.
     this.state = 'control';
-    this.pending = [];
-    this.needed = 0;
   }
 
   stop(): void {

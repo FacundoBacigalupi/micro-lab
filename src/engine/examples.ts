@@ -776,6 +776,16 @@ const oledPixels = sketch(
   ]),
 );
 
+const oledScroll = sketch(
+  'oled-scroll',
+  chip('ex-oled-scroll', 'Arduino: desplazamiento de la OLED', [
+    ['u', 'arduino'],
+    ['d', 'oled', ['u', 16], ['u', 17]],
+    ['sda', 'probe', ['u', 16]],
+    ['scl', 'probe', ['u', 17]],
+  ]),
+);
+
 const breakout = sketch(
   'breakout',
   chip('ex-breakout', 'Arduino: consola de juegos (Breakout)', [
@@ -1154,6 +1164,7 @@ export const EXAMPLES: ChipDef[] = [
   display7,
   screenOled,
   oledPixels,
+  oledScroll,
   breakout,
   oledSmall,
   oledTiny,

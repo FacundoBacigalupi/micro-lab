@@ -220,6 +220,11 @@ export const NOTES: Record<string, Text[]> = {
     { es: 'Dibuja un marco, una onda y un punto que rebota. Para mover el punto apaga el viejo y enciende el nuevo.', en: 'It draws a frame, a wave and a dot that bounces. To move the dot it turns the old one off and the new one on.' },
     { es: 'En el analizador se ven los bytes viajando por SDA y SCL: son muchos mensajes cortos, uno por punto.', en: 'The analyzer shows the bytes travelling on SDA and SCL: many short messages, one for each dot.' },
   ],
+  'ex-oled-scroll': [
+    { es: 'La pantalla OLED sabe desplazar la imagen sola: el programa la dibuja una vez (un marco, una onda y un bloque) y después solo le manda comandos; no vuelve a mandar ni un punto.', en: 'The OLED screen can scroll the picture by itself: the sketch draws it once (a frame, a wave and a block) and then only sends commands; it never sends another dot.' },
+    { es: 'Cada 4 segundos cambia de desplazamiento: 0x26 a la derecha, 0x27 a la izquierda, 0x29 y 0x2A en diagonal (derecha o izquierda y un punto hacia arriba por paso). 0x2F lo arranca y 0x2E lo detiene.', en: 'Every 4 seconds it changes the scroll: 0x26 to the right, 0x27 to the left, 0x29 and 0x2A diagonal (right or left and one dot up at each step). 0x2F starts it and 0x2E stops it.' },
+    { es: 'Al final se detiene: la imagen queda donde el desplazamiento la dejó, porque los puntos de la memoria nunca se movieron.', en: 'At the end it stops: the picture stays where the scroll left it, because the dots of the memory never moved.' },
+  ],
   'ex-oled-64x48': [
     { es: 'La pantalla OLED más chica: 64×48 puntos (el módulo de 0,66"). Se elige en la barra con «Pantalla».', en: 'The smallest OLED screen: 64×48 dots (the 0.66" module). It is chosen in the bar with "Screen".' },
     { es: 'Su controlador tiene 128 columnas de memoria pero la pantalla muestra solo las 64 del medio: las columnas 32 a 95. Por eso el programa suma 32 (OFFSET) a cada columna antes de mandarla.', en: 'Its controller has 128 columns of memory but the screen shows only the middle 64: columns 32 to 95. That is why the sketch adds 32 (OFFSET) to every column before sending it.' },
