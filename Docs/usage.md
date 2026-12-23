@@ -179,3 +179,6 @@ The «Minimal computer» example (under *A computer*, with the gates extension) 
 ## Saving
 
 The board is kept automatically and your library is stored in the browser, so clearing the site's data erases both. «Export» downloads the library as a JSON file (not the unsaved board) and «Import» adds it, replacing chips with the same id.
+
+
+**What is an approximation.** This is a simulation, so some behaviour comes from the datasheets and is not compared with real chips: the USI with timer 0 as its clock (how USCK toggles on each compare match is read from the datasheet and checked with an AVR307-style UART sketch), and the SSD1309 and SSD1305 screens (checked with a U8g2 sketch). A real module may differ in details.
