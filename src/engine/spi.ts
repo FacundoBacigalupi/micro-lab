@@ -4,6 +4,10 @@ export interface SpiDevice {
   selected(): boolean;
   /** A byte arrives on MOSI; returns the byte it puts on MISO meanwhile. */
   transfer(byte: number): number;
+  /** The SPI modes (0 to 3) the device understands; with none given it takes any. */
+  modes?: readonly number[];
+  /** The byte it will put on MISO for the next one it receives, if it knows before that byte arrives (nothing changes). */
+  reply?(): number;
 }
 
 /**
@@ -26,6 +30,17 @@ export class SpiBus {
   transfer(byte: number): number {
     const device = this.devices.find((d) => d.selected());
     return device ? device.transfer(byte) : 0xff;
+  }
+
+  /** What the selected device will answer to the next byte, when it can say it ahead of time. */
+  reply(): number | undefined {
+    return this.devices.find((d) => d.selected())?.reply?.();
+  }
+
+  /** Whether the selected device understands this SPI mode (a controller that does not know its mode is taken as right). */
+  accepts(mode: number | undefined): boolean {
+    const modes = this.devices.find((d) => d.selected())?.modes;
+    return mode === undefined || !modes || modes.includes(mode);
   }
 }
 

@@ -86,10 +86,14 @@ const CHANNELS = [
  * SDA is PB0 and SCL is PB2. In three-wire mode (USIWM = 1, SPI) DI is PB0, DO is PB1 and USCK is PB2.
  */
 const USI = { USICR: 0x2d, USISR: 0x2e, USIDR: 0x2f };
-/** USI interrupts: the start condition (USISIF, enabled by USISIE) and the counter overflow (USIOIF, enabled by USIOIE), vectors 14 and 15 (the 14th and 15th after reset). */
+/**
+ * USI interrupts: the start condition (USISIF, enabled by USISIE) and the counter overflow (USIOIF, enabled by USIOIE), vectors 14 and
+ * 15 (the 14th and 15th after reset). Unlike the timers' flags, these two are only cleared by writing a one to them (`constant`: the
+ * processor does not clear them on entering the handler), and until then they also hold SCL low in the two-wire mode.
+ */
 const USI_INTERRUPTS: AVRInterruptConfig[] = [
-  { address: 13, flagRegister: USI.USISR, flagMask: 1 << 7, enableRegister: USI.USICR, enableMask: 1 << 7 },
-  { address: 14, flagRegister: USI.USISR, flagMask: 1 << 6, enableRegister: USI.USICR, enableMask: 1 << 6 },
+  { address: 13, flagRegister: USI.USISR, flagMask: 1 << 7, enableRegister: USI.USICR, enableMask: 1 << 7, constant: true },
+  { address: 14, flagRegister: USI.USISR, flagMask: 1 << 6, enableRegister: USI.USICR, enableMask: 1 << 6, constant: true },
 ];
 const [USI_START, USI_OVF] = USI_INTERRUPTS;
 const SDA = 1 << 0;
@@ -114,6 +118,12 @@ export class Attiny85 implements Mcu {
     this.cpu = new CPU(flash, 512);
     this.port = new AVRIOPort(this.cpu, portB);
     new AVRTimer(this.cpu, timer0);
+    // The compare match of timer 0 can clock the USI: the timer raises its flag through the processor, so look there.
+    const raise = this.cpu.setInterruptFlag.bind(this.cpu);
+    this.cpu.setInterruptFlag = (interrupt) => {
+      raise(interrupt);
+      if (interrupt.address === timer0.compAInterrupt && interrupt.flagRegister === timer0.TIFR) this.compareMatch();
+    };
     this.adc = new AVRADC(this.cpu, adc);
     this.startTimer1();
     this.startUsi();
@@ -127,11 +137,21 @@ export class Attiny85 implements Mcu {
 
   // The I²C bus the USI talks on: what the program sends is decoded from the two lines, bit by bit, as a device would.
   private readonly bus = new I2cBus();
-  /** The level of the lines as the bus sees them, the shift register's output latch, and whether a device holds SDA low. */
+  /** The level of PB0 (SDA or DI) and PB2 (SCL or USCK) as the chip sees them, the output latch of the shift register, and whether a device holds SDA low. */
   private sda = 1;
   private scl = 1;
   private latch = 1;
   private slaveLow = false;
+  /** What the circuit puts on PB0 to PB2 (null: nothing wired) as of the last time the simulator asked. */
+  private readonly wired: (number | null)[] = [null, null, null];
+  /** The level the clock pin had before the first edge of the byte being shifted, which is the SPI clock polarity. */
+  private idle = 0;
+  private firstEdge = true;
+  /** USICLK as last written: with an external clock source it makes USITC, not the edges, count (the bit itself reads as zero). */
+  private strobeCounts = false;
+  private wakeQueued = false;
+  /** Whether the USI has looked at the lines since the circuit last changed them. */
+  private looked = true;
   /** Where the decoder is in a transaction. */
   private phase: 'idle' | 'recv' | 'ackwait' | 'ack' | 'send' | 'mack' = 'idle';
   private byte = 0;
@@ -143,41 +163,99 @@ export class Attiny85 implements Mcu {
 
   // The SPI bus of the three-wire mode: the chip is the master, DO (PB1) is MOSI and DI (PB0) is MISO.
   private readonly spiBus = new SpiBus();
-  /** The byte the selected device answers to the one being shifted out, and how many bits of it have been sampled. */
+  /** The byte the selected device answers to the one being shifted out, how many bits of it have been sampled, and the byte sent. */
   private answer: number | null = null;
   private sampled = 0;
+  private sent = 0;
+  /** Whether the device took the byte already (one that cannot tell its answer ahead of time gets it at the first bit). */
+  private delivered = false;
 
   /** USIWM = 1: the three-wire mode, in which DO (PB1) carries the top bit of the shift register. */
   private spiOn(): boolean {
     return ((this.cpu.data[USI.USICR] >> 4) & 3) === 1;
   }
 
-  /** USIWM = 2: the two-wire mode, in which SDA and SCL are open-drain and belong to the USI. */
+  /** USIWM = 2 or 3: the two-wire mode, in which SDA and SCL are open-drain and belong to the USI. */
   private usiOn(): boolean {
-    return ((this.cpu.data[USI.USICR] >> 4) & 3) === 2;
+    return ((this.cpu.data[USI.USICR] >> 4) & 3) >= 2;
   }
 
-  /** The levels of SDA and SCL: a line is low when the chip pulls it down (an output with a low bit) or a device does. */
-  private lines(): { sda: number; scl: number } {
+  /** The level of PB0 to PB2 as an input sees it: what the chip drives if the pin is an output, else what is wired (the pull-up if nothing is). */
+  private pinIn(pin: number): number {
+    const { data } = this.cpu;
+    const bit = 1 << pin;
+    if (data[portB.DDR] & bit) return data[portB.PORT] & bit ? 1 : 0;
+    return this.wired[pin] ?? (data[portB.PORT] & bit ? 1 : 0);
+  }
+
+  /** Whether the start detector (or, in mode 3, the counter overflow) is holding SCL low: it follows the flags one step later, as the hardware does. */
+  private held = false;
+
+  private holdWanted(): boolean {
+    const { data } = this.cpu;
+    const flags = data[USI.USISR];
+    return this.usiOn() && ((flags & 0x80) !== 0 || (((data[USI.USICR] >> 4) & 3) === 3 && (flags & 0x40) !== 0));
+  }
+
+  /** What pulls the two lines down from this side: the chip (an output with a low bit, the latch of the shift register for SDA), a device on the bus, and the hold. */
+  private pulls(): { sda: boolean; scl: boolean } {
     const { data } = this.cpu;
     const ddr = data[portB.DDR];
     const port = data[portB.PORT];
-    const sdaLow = (ddr & SDA && (!(port & SDA) || !this.latch)) || this.slaveLow;
-    const sclLow = ddr & SCL && !(port & SCL);
-    return { sda: sdaLow ? 0 : 1, scl: sclLow ? 0 : 1 };
+    return {
+      sda: ((ddr & SDA) !== 0 && (!(port & SDA) || !this.latch)) || this.slaveLow,
+      scl: (ddr & SCL) !== 0 && (!(port & SCL) || this.held),
+    };
   }
 
-  /** Looks at the lines again after anything that can move them, and lets the bus decoder follow the changes. */
-  private refreshLines(): void {
-    if (!this.usiOn()) return;
-    for (let round = 0; round < 4; round++) {
-      const { sda, scl } = this.lines();
-      if (sda === this.sda && scl === this.scl) return;
-      const before = { sda: this.sda, scl: this.scl };
-      this.sda = sda;
-      this.scl = scl;
-      this.follow(before.sda, before.scl);
+  /** The levels of SDA and SCL: a line is low when this chip or a device pulls it down, or whatever else is wired to it. */
+  private lines(): { sda: number; scl: number } {
+    const own = this.pulls();
+    return { sda: own.sda || this.wired[0] === 0 ? 0 : 1, scl: own.scl || this.wired[2] === 0 ? 0 : 1 };
+  }
+
+  /**
+   * Remembers what the circuit puts on a pin and lets the USI follow it, without waking the circuit (the simulator is already
+   * looking at it). The simulator hands over the pins one by one, SDA before SCL: the USI looks at both once SCL is in, so that a
+   * data change that comes with a falling clock is not taken for a stop.
+   */
+  private listen(pin: number, external: number | null): void {
+    if (pin === 1) return;
+    if (this.wired[pin] !== external) {
+      this.wired[pin] = external;
+      this.looked = false;
+    }
+    if (pin === 2 && !this.looked) {
+      this.looked = true;
+      this.refreshLines(false);
+    }
+  }
+
+  /** Tells the circuit that something the chip drives has changed, from a moment when the simulator is in the middle of a pass. */
+  private wake(): void {
+    if (this.wakeQueued) return;
+    this.wakeQueued = true;
+    this.cpu.addClockEvent(() => {
+      this.wakeQueued = false;
       this.onChange(this.time);
+    }, 1);
+  }
+
+  /** Looks at the lines again after anything that can move them, and lets the bus decoder and the clock of the USI follow the changes. */
+  private refreshLines(notify = true): void {
+    for (let round = 0; round < 4; round++) {
+      const two = this.usiOn();
+      const held = this.held;
+      this.held = this.holdWanted();
+      const level = two ? this.lines() : { sda: this.pinIn(0), scl: this.pinIn(2) };
+      if (level.sda === this.sda && level.scl === this.scl && held === this.held) return;
+      const before = { sda: this.sda, scl: this.scl };
+      this.sda = level.sda;
+      this.scl = level.scl;
+      if (two) this.follow(before.sda, before.scl);
+      if (this.scl !== before.scl) this.clockEdge(this.scl === 1);
+      if (notify) this.onChange(this.time);
+      else this.wake();
     }
   }
 
@@ -192,10 +270,13 @@ export class Attiny85 implements Mcu {
         this.bits = 0;
         this.byte = 0;
         this.first = true;
-      } else if (this.phase !== 'idle') {
-        this.bus.stop();
-        this.phase = 'idle';
-        this.slaveLow = false;
+      } else {
+        this.cpu.data[USI.USISR] |= 0x20;
+        if (this.phase !== 'idle') {
+          this.bus.stop();
+          this.phase = 'idle';
+          this.slaveLow = false;
+        }
       }
       return;
     }
@@ -257,16 +338,27 @@ export class Attiny85 implements Mcu {
       // Clearing the counter starts a new byte.
       this.sampled = 0;
       this.answer = null;
+      this.firstEdge = true;
       const old = cpu.data[USI.USISR];
       cpu.data[USI.USISR] = (old & 0xe0 & ~(value & 0xe0)) | (value & 0x0f);
       for (const interrupt of USI_INTERRUPTS) if (value & interrupt.flagMask) cpu.clearInterrupt(interrupt);
+      // A flag that was holding SCL low may have been cleared.
+      this.refreshLines();
       return true;
+    };
+    // USIDC (bit 4) is not stored: in the two-wire mode it says that the top bit of the shift register is not what is on SDA.
+    cpu.readHooks[USI.USISR] = () => {
+      const flags = cpu.data[USI.USISR] & ~0x10;
+      return this.usiOn() && ((cpu.data[USI.USIDR] >> 7) & 1) !== this.lines().sda ? flags | 0x10 : flags;
+    };
+    // In the two-wire mode a program reads the lines, not what the chip drives: an output that something else holds down reads low.
+    cpu.readHooks[portB.PIN] = () => {
+      const pins = cpu.data[portB.PIN];
+      return this.usiOn() ? (pins & ~(SDA | SCL)) | (this.sda ? SDA : 0) | (this.scl ? SCL : 0) : pins;
     };
     cpu.writeHooks[USI.USIDR] = (value) => {
       cpu.data[USI.USIDR] = value;
-      // The output latch follows the register while SCL is low.
-      if (this.scl === 0 || !this.usiOn()) this.latch = (value >> 7) & 1;
-      if (this.spiOn()) this.onChange(this.time);
+      this.updateLatch();
       this.refreshLines();
       this.onChange(this.time);
       return true;
@@ -274,11 +366,22 @@ export class Attiny85 implements Mcu {
     cpu.writeHooks[USI.USICR] = (value) => {
       // USITC and USICLK are strobes: they read as zero.
       cpu.data[USI.USICR] = value & ~3;
+      this.strobeCounts = (value & 2) !== 0;
       for (const interrupt of USI_INTERRUPTS) cpu.updateInterruptEnable(interrupt, value);
-      this.sda = this.lines().sda;
-      this.scl = this.lines().scl;
-      if (value & 1) this.strobe(value);
+      // Changing the mode is not an edge on the lines.
+      const level = this.usiOn() ? this.lines() : { sda: this.pinIn(0), scl: this.pinIn(2) };
+      this.sda = level.sda;
+      this.scl = level.scl;
+      const source = (value >> 2) & 3;
+      // Writing USITC toggles SCL the way writing a one to its PIN bit does: with an external source that is a clock edge.
+      if (value & 1) cpu.writeData(portB.PIN, SCL);
+      if (value & 2) {
+        // The software strobe of the source 00 shifts and counts at once; with an external source USITC counts.
+        if (source === 0) this.shiftAndCount();
+        else if (source & 2 && value & 1) this.countUsi();
+      }
       this.refreshLines();
+      if (!this.usiOn() && value & 3) this.onChange(this.time);
       return true;
     };
   }
@@ -290,51 +393,100 @@ export class Attiny85 implements Mcu {
     if (cpu.data[interrupt.enableRegister] & interrupt.enableMask) cpu.queueInterrupt(interrupt);
   }
 
-  /** Writing USITC toggles SCL; with the software clock strobe it also clocks the shift register and the counter. */
-  private strobe(value: number): void {
+  /** The 4-bit counter takes a step; going from 15 to 0 raises USIOIF and the next byte starts. */
+  private countUsi(): void {
     const { cpu } = this;
-    const source = (value >> 2) & 3;
-    // Toggle the SCL pin the way writing a one to its PIN bit does.
-    cpu.writeData(portB.PIN, SCL);
-    this.refreshLines();
-    if (!(value & 2) || !source) return;
-    if (this.spiOn()) {
-      this.strobeSpi(source === 2);
-      return;
-    }
-    const rising = this.scl === 1;
-    // The register shifts in the level of SDA on a rising edge (source 2); the counter counts both edges.
-    if (rising && source === 2) cpu.data[USI.USIDR] = ((cpu.data[USI.USIDR] << 1) | this.sda) & 0xff;
-    if (!rising) this.latch = (cpu.data[USI.USIDR] >> 7) & 1;
     const count = ((cpu.data[USI.USISR] & 0x0f) + 1) & 0x0f;
     cpu.data[USI.USISR] = (cpu.data[USI.USISR] & 0xf0) | count;
-    // The counter going from 15 to 0 raises USIOIF.
-    if (count === 0) this.raiseUsi(USI_OVF);
-    this.refreshLines();
+    if (count === 0) {
+      this.firstEdge = true;
+      this.raiseUsi(USI_OVF);
+    }
+  }
+
+  /** The output latch is transparent while the clock is low (high if the register samples on the falling edge), so DO and SDA show the top bit then. */
+  private updateLatch(): void {
+    const falling = ((this.cpu.data[USI.USICR] >> 2) & 3) === 3;
+    if (falling ? this.scl === 1 : this.scl === 0) this.latch = (this.cpu.data[USI.USIDR] >> 7) & 1;
+  }
+
+  /** A step of the shift register and the counter at once: the software strobe, the compare match of timer 0 without a pin. */
+  private shiftAndCount(): void {
+    this.shiftIn();
+    this.latch = (this.cpu.data[USI.USIDR] >> 7) & 1;
+    this.countUsi();
+  }
+
+  /** An edge on the clock pin: the shift register samples on the one the program chose and the counter counts them all (unless USITC does). */
+  private clockEdge(rising: boolean): void {
+    const source = (this.cpu.data[USI.USICR] >> 2) & 3;
+    if (this.firstEdge) {
+      this.idle = rising ? 0 : 1;
+      this.firstEdge = false;
+    }
+    if (source & 2) {
+      // Without the two-wire mode, any edge of an external clock raises USISIF.
+      if (!this.usiOn() && !this.strobeCounts) this.raiseUsi(USI_START);
+      if (rising === !(source & 1)) this.shiftIn();
+      if (!this.strobeCounts) this.countUsi();
+    } else if (source === 1) {
+      // Timer 0 clocks the registers, and in the two modes with a pin its compare match is the edge of USCK.
+      if (rising) this.shiftIn();
+      this.countUsi();
+    }
+    // The port pins are plain pins in mode 0: the register does not drive them.
+    if (this.usiOn() || this.spiOn()) this.updateLatch();
+  }
+
+  /** The compare match of timer 0 (source 01): without a pin each one is a step; with SCL or USCK it toggles that pin. */
+  private compareMatch(): void {
+    if (((this.cpu.data[USI.USICR] >> 2) & 3) !== 1) return;
+    if (((this.cpu.data[USI.USICR] >> 4) & 3) === 0) this.shiftAndCount();
+    else this.cpu.writeData(portB.PIN, SCL);
+    this.wake();
+  }
+
+  /** The SPI mode the bits are going by, from the idle level of the clock and the edge that samples; undefined while the clock is not a pin's. */
+  private spiMode(): number | undefined {
+    const source = (this.cpu.data[USI.USICR] >> 2) & 3;
+    if (!(source & 2)) return undefined;
+    const idle = this.firstEdge ? this.scl : this.idle;
+    const sampleRising = !(source & 1);
+    // The leading edge is the first one away from the idle level.
+    return (idle << 1) | (sampleRising === (idle === 0) ? 0 : 1);
+  }
+
+  /** Shifts one bit in at the bottom of the register: the level of DI (SDA in two-wire mode), or for an SPI device the next bit of its answer. */
+  private shiftIn(): void {
+    const { cpu } = this;
+    let bit = this.sda;
+    if (this.spiOn() && this.spiBus.selected()) bit = this.exchange();
+    cpu.data[USI.USIDR] = ((cpu.data[USI.USIDR] << 1) | bit) & 0xff;
   }
 
   /**
-   * Three-wire mode: each edge of USCK counts, and the register shifts on the sampling edge (the rising one for source 2, the
-   * falling one for source 3): the bit on DI goes in at the bottom and the output latch takes the top bit on the other edge.
-   * The selected device is given the whole byte on the first sample, as on the SPI of the other chips, and answers bit by bit.
+   * The selected SPI device and the byte being shifted out: at the first bit its answer is known (a device that can say it ahead of time
+   * says it without taking the byte, so a byte that never finishes changes nothing), and it takes the whole byte at the eighth. One that
+   * does not understand the SPI mode the program is using hears nothing and answers with a line left high.
    */
-  private strobeSpi(positive: boolean): void {
-    const { cpu } = this;
-    const rising = (cpu.data[portB.PORT] & SCL) !== 0;
-    if (rising === positive) {
-      if (this.sampled === 0) this.answer = this.spiBus.selected() ? this.spiBus.transfer(cpu.data[USI.USIDR]) : null;
-      // With no device selected whatever is wired to PB0 is read.
-      const bit = this.answer === null ? cpu.data[portB.PIN] & 1 : (this.answer >> (7 - this.sampled)) & 1;
-      cpu.data[USI.USIDR] = ((cpu.data[USI.USIDR] << 1) | bit) & 0xff;
-      if (++this.sampled === 8) {
-        this.sampled = 0;
-        this.answer = null;
+  private exchange(): number {
+    if (this.sampled === 0) {
+      this.sent = this.cpu.data[USI.USIDR];
+      this.delivered = false;
+      if (!this.spiBus.accepts(this.spiMode())) this.answer = 0xff;
+      else {
+        const ahead = this.spiBus.reply();
+        this.delivered = ahead === undefined;
+        this.answer = ahead ?? this.spiBus.transfer(this.sent);
       }
-    } else this.latch = (cpu.data[USI.USIDR] >> 7) & 1;
-    const count = ((cpu.data[USI.USISR] & 0x0f) + 1) & 0x0f;
-    cpu.data[USI.USISR] = (cpu.data[USI.USISR] & 0xf0) | count;
-    if (count === 0) this.raiseUsi(USI_OVF);
-    this.onChange(this.time);
+    }
+    const bit = ((this.answer ?? 0xff) >> (7 - this.sampled)) & 1;
+    if (++this.sampled === 8) {
+      if (!this.delivered && this.spiBus.accepts(this.spiMode())) this.spiBus.transfer(this.sent);
+      this.sampled = 0;
+      this.answer = null;
+    }
+    return bit;
   }
 
   /** The level timer 1 puts on each of its pins while its PWM is on, and the cycle at which its count was last at zero. */
@@ -518,7 +670,9 @@ export class Attiny85 implements Mcu {
 
   /** The bit the selected device is about to put on DI: the next one of its answer while a byte is going through. */
   spiMiso(): number {
-    return this.answer === null ? 0 : (this.answer >> (7 - this.sampled)) & 1;
+    // Before the first edge the answer is not fixed yet, but a device that knows it already shows its first bit.
+    const answer = this.answer ?? (this.spiBus.accepts(this.spiMode()) ? this.spiBus.reply() : 0xff);
+    return answer === undefined ? 0 : (answer >> (7 - this.sampled)) & 1;
   }
 
   setAnalog(pin: number, level: number): void {
@@ -531,11 +685,13 @@ export class Attiny85 implements Mcu {
   }
 
   drive(pin: number, external: number | null): number {
-    // In the two-wire mode of the USI, SDA and SCL are the lines of the bus, which a device may hold low as well.
+    if (pin <= 2) this.listen(pin, external);
+    // In the two-wire mode of the USI, SDA and SCL are the lines of the bus, which a device (or another chip) may hold low as well:
+    // the program reads the line, and what goes out to the circuit is only what this side pulls down.
     if ((pin === 0 || pin === 2) && this.usiOn()) {
-      const level = pin === 0 ? this.sda : this.scl;
-      this.port.setPin(pin, level === 1);
-      return level;
+      this.port.setPin(pin, (pin === 0 ? this.sda : this.scl) === 1);
+      const own = this.pulls();
+      return (pin === 0 ? own.sda : own.scl) ? 0 : 1;
     }
     // In the three-wire mode DO (PB1) shows the top bit of the shift register while the pin is an output.
     if (pin === 1 && this.spiOn() && this.cpu.data[portB.DDR] & 2) return this.latch;

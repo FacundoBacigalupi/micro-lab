@@ -20,6 +20,16 @@ export class Eeprom25 implements SpiDevice {
   /** Counts what the program has stored, so that the page knows when to look again. */
   version = 0;
 
+  /** The 25LC256 works in SPI modes 0 and 3 (the clock idles low or high, data sampled on the rising edge). */
+  readonly modes = [0, 3];
+
+  /** What it answers to the next byte, which does not depend on that byte: the status, or the memory once an address is in. */
+  reply(): number {
+    if (this.opcode === 0x05) return (this.writeEnabled ? 2 : 0) | this.protect;
+    if (this.opcode === 0x03 && this.count >= 2) return this.memory[this.address % SIZE];
+    return 0xff;
+  }
+
   step([cs]: number[]): void {
     if (cs && !this.cs) this.end();
     if (!cs && this.cs) this.begin();

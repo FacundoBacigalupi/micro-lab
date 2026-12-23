@@ -247,6 +247,8 @@ export class Oled implements I2cDevice {
  */
 export class OledSpi implements SpiDevice {
   readonly screen: Oled;
+  /** The controllers read the data on the rising edge of the clock, which idles low (modes 0 and 3 both work). */
+  readonly modes = [0, 3];
   private cs = 1;
   private dc = 0;
 
