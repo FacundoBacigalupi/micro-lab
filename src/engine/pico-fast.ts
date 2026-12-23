@@ -1,5 +1,6 @@
 import type { RP2040 } from 'rp2040js';
 import { compileBlock, type Block, type BlockEnv } from './pico-blocks';
+import { PicoIo } from './pico-io';
 import { CONDITIONS, FLASH_START, HEAD, NEVER, Op, RAM_START } from './pico-ops';
 
 /** The clock the chip creates for itself: a counter of simulated nanoseconds with alarms. */
@@ -10,12 +11,6 @@ export interface SimClock {
   readonly nextAlarm: { readonly nanos: number } | null;
   tick(deltaNanos: number): void;
   createAlarm(callback: () => void): { schedule(deltaNanos: number): void };
-}
-
-/** What the chip keeps for a peripheral that the program reaches by a word access. */
-interface Page {
-  readUint32(offset: number): number;
-  writeUint32Atomic(offset: number, value: number, atomicType: number): void;
 }
 
 /** How many times the program reaches a place by a jump before it is compiled into a block. */
@@ -77,8 +72,8 @@ export class PicoFast {
   private readonly codeMask: Uint8Array;
   /** The first byte and the end of the RAM that hold decoded code (offsets), to skip the mask for most stores. */
   private readonly range = new Int32Array([0x7fffffff, 0]);
-  /** The peripheral of each 16 KB page of the 0x4... addresses, found once (null where there is none). */
-  private readonly pages: (Page | null | undefined)[] = new Array(0x10000).fill(undefined);
+  /** The lean models of the peripherals that sketches use all the time. */
+  private readonly peripherals: PicoIo;
 
   constructor(
     private readonly chip: RP2040,
@@ -140,6 +135,7 @@ export class PicoFast {
     this.write32 = own[4];
     this.write16 = own[2];
     this.write8 = own[1];
+    this.peripherals = new PicoIo(chip, this.write32);
   }
 
   /**
@@ -211,24 +207,8 @@ export class PicoFast {
   private access(address: number, value: number, kind: number): number {
     const { chip } = this;
     if (kind === 1 || kind === 4) {
-      if (address >>> 28 === 0xd) {
-        const offset = address - 0xd0000000;
-        if (kind === 1) {
-          this.chip.sio.writeUint32(offset, value);
-          return 0;
-        }
-        return this.chip.sio.readUint32(offset);
-      }
-      const page = (address >>> 14) & 0xffff;
-      let peripheral = this.pages[page];
-      if (peripheral === undefined) peripheral = this.pages[page] = (chip as unknown as { findPeripheral(address: number): Page | undefined }).findPeripheral(address) ?? null;
-      if (peripheral !== null) {
-        if (kind === 4) return peripheral.readUint32(address & 0x3fff);
-        peripheral.writeUint32Atomic(address & 0xfff, value, (address & 0x3000) >> 12);
-        return 0;
-      }
-      if (kind === 1) this.write32(address, value);
-      else return chip.readUint32(address);
+      if (kind === 4) return this.peripherals.read(address);
+      this.peripherals.write(address, value);
       return 0;
     }
     const half = kind === 2 || kind === 5 || kind === 8;
