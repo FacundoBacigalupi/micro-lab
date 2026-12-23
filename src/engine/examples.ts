@@ -281,19 +281,12 @@ const WORD_BITS = ['o1', 'o0', 'd3', 'd2', 'd1', 'd0'];
 const COUNTDOWN = [0b000101, 0b011111, 0b110001, 0b100000];
 const cpuJump = (() => {
   const parts: [string, BuiltinType | `chip:${string}`, ...Ref[]][] = [['CLK', 'clock'], ['nclk', 'not', 'CLK']];
-  // The program: a switch for each bit of each word.
+  // The program: a switch for each bit of each word. A multiplexer for each bit of the word reads that bit of the word
+  // the counter points at (the four switches of the bit go in, and the two bits of the counter choose).
   for (let a = 0; a < 4; a++) for (const k of WORD_BITS) parts.push([`s${a}${k}`, 'switch']);
-  // Which word the counter points at: each line is 1 for one address only.
-  for (const i of [0, 1]) parts.push([`q${i}`, 'not', `p${i}`]);
-  for (let a = 0; a < 4; a++) {
-    parts.push([`w${a}`, 'and', (a & 1) === 1 ? 'p0' : 'q0', (a & 2) === 2 ? 'p1' : 'q1']);
-    for (const k of WORD_BITS) parts.push([`m${a}${k}`, 'and', `w${a}`, `s${a}${k}`]);
-  }
-  // Each bit of the word that is read is the OR of the four words.
-  for (const k of WORD_BITS) {
-    parts.push([`r${k}1`, 'or', `m0${k}`, `m1${k}`], [`r${k}2`, 'or', `r${k}1`, `m2${k}`], [`r${k}3`, 'or', `r${k}2`, `m3${k}`]);
-  }
-  const rom = (k: string) => `r${k}3`;
+  for (const k of WORD_BITS) parts.push([`r${k}`, 'chip:ex-mux-4', `s0${k}`, `s1${k}`, `s2${k}`, `s3${k}`, 'p0', 'p1']);
+  const rom = (k: string) => `r${k}`;
+  parts.push(['q0', 'not', 'p0'], ['q1', 'not', 'p1']);
   // The accumulator: a jump leaves it as it is (its operand is zeroed), and a load zeroes what it held.
   parts.push(['nop1', 'not', rom('o1')], ['addm', 'or', rom('o0'), rom('o1')]);
   for (const i of [0, 1, 2, 3]) parts.push([`A${i}`, 'and', ['acc', i], 'addm'], [`B${i}`, 'and', rom(`d${i}`), 'nop1']);
@@ -333,30 +326,24 @@ const cpuJump = (() => {
     part.on = ((COUNTDOWN[Number(word[1])] >> (5 - WORD_BITS.indexOf(word[2]))) & 1) === 1;
   }
   const at: Record<string, [number, number]> = {
-    CLK: [60, 520], nclk: [60, 600], q0: [200, 520], q1: [200, 580],
-    nop1: [820, 100], addm: [820, 160], A0: [980, 60], A1: [980, 120], A2: [980, 180], A3: [980, 240],
-    B0: [980, 300], B1: [980, 360], B2: [980, 420], B3: [980, 480], zero: [980, 540],
-    add: [1140, 200], acc: [1320, 200], shown: [1500, 200], hex: [1680, 200],
-    nz0: [820, 600], nz1: [820, 660], nz: [980, 630], nop0: [820, 720], cond: [980, 720], take: [1140, 720], ntake: [1300, 720],
-    inc1: [380, 600], k0: [1460, 560], k1: [1460, 620], j0: [1460, 680], j1: [1460, 740], n0: [1620, 560], n1: [1620, 620],
-    p0: [1780, 560], p1: [1780, 660], PC0: [1960, 560], PC1: [1960, 620], JUMP: [1460, 800],
+    CLK: [700, 60], nclk: [700, 140], p0: [820, 60], p1: [820, 160],
+    PC0: [960, 60], PC1: [960, 120], JUMP: [960, 180],
+    q0: [700, 260], q1: [700, 320], inc1: [820, 300],
+    k0: [960, 260], k1: [960, 320], j0: [960, 380], j1: [960, 440], n0: [1080, 260], n1: [1080, 320],
+    nz0: [700, 500], nz1: [700, 560], nz: [820, 530], nop0: [700, 620], cond: [820, 620], take: [960, 620], ntake: [1080, 620],
+    nop1: [1180, 60], addm: [1180, 120], zero: [1280, 540],
+    add: [1400, 200], acc: [1580, 200], shown: [1400, 440], hex: [1580, 440],
   };
-  for (let a = 0; a < 4; a++) {
-    WORD_BITS.forEach((k, j) => {
-      at[`s${a}${k}`] = [60 + j * 70, 60 + a * 60];
-      at[`m${a}${k}`] = [600 + j * 90, 60 + a * 60];
-    });
-    at[`w${a}`] = [490, 60 + a * 60];
-  }
+  for (let i = 0; i < 4; i++) Object.assign(at, { [`A${i}`]: [1280, 60 + i * 60], [`B${i}`]: [1280, 300 + i * 60] });
+  // The program memory: a block for each bit, its four switches (one for each word) beside the multiplexer that reads them.
   WORD_BITS.forEach((k, j) => {
-    for (let a = 1; a < 4; a++) at[`r${k}${a}`] = [600 + j * 90, 300 + a * 60];
+    const [x, y] = [60 + (j % 2) * 320, 60 + Math.floor(j / 2) * 250];
+    for (let a = 0; a < 4; a++) at[`s${a}${k}`] = [x, y + a * 60];
+    at[`r${k}`] = [x + 120, y + 40];
   });
-  // The program memory is spread out so that a wire can pass between two gates: the rest moves to the right.
-  for (const [id, spot] of Object.entries(at)) if (!/^([smw]\d|r(o1|o0|d\d)\d)/.test(id) && spot[0] >= 800) spot[0] += 380;
   place(def, at);
   return def;
 })();
-
 
 /**
  * Operations of the computer with memory (the first three bits of a word; the other four are a number, which is also a
@@ -378,97 +365,178 @@ const PROGRAM_RAM = [word('load', 3), word('store', 0), word('add', 4), word('st
  */
 /** The bits of a word of the program, from the first. */
 const BITS = ['o2', 'o1', 'o0', 'd3', 'd2', 'd1', 'd0'];
+
+// Eight words into one: three select bits choose the input. Used to read a bit of the program memory.
+const mux8 = chip('ex-mux-8', 'Multiplexor 8 a 1', [
+  ...[0, 1, 2, 3, 4, 5, 6, 7].map((i): [string, BuiltinType] => [`I${i}`, 'switch']),
+  ['S0', 'switch'],
+  ['S1', 'switch'],
+  ['S2', 'switch'],
+  ['lo', 'chip:ex-mux-4', 'I0', 'I1', 'I2', 'I3', 'S0', 'S1'],
+  ['hi', 'chip:ex-mux-4', 'I4', 'I5', 'I6', 'I7', 'S0', 'S1'],
+  ['n2', 'not', 'S2'],
+  ['a', 'and', 'lo', 'n2'],
+  ['b', 'and', 'hi', 'S2'],
+  ['o', 'or', 'a', 'b'],
+  ['Y', 'led', 'o'],
+]);
+place(mux8, {
+  I0: [40, 40], I1: [40, 100], I2: [40, 160], I3: [40, 220], I4: [40, 280], I5: [40, 340], I6: [40, 400], I7: [40, 460],
+  S0: [40, 540], S1: [40, 600], S2: [40, 660],
+  lo: [300, 80], hi: [300, 340], n2: [300, 640], a: [540, 120], b: [540, 380], o: [700, 260], Y: [840, 270],
+});
+
+// The counter of the computer with memory: it adds one, or loads an address when the jump is taken, when the clock falls.
+const pc3 = chip('ex-cpu-pc', 'Contador con salto', [
+  ['nclk', 'switch'],
+  ['take', 'switch'],
+  ['d0', 'switch'],
+  ['d1', 'switch'],
+  ['d2', 'switch'],
+  ['ntake', 'not', 'take'],
+  ['inc0', 'not', 'p0'],
+  ['inc1', 'xor', 'p1', 'p0'],
+  ['c1', 'and', 'p1', 'p0'],
+  ['inc2', 'xor', 'p2', 'c1'],
+  ...[0, 1, 2].flatMap((i): [string, BuiltinType | `chip:${string}`, ...Ref[]][] => [
+    [`j${i}`, 'and', 'take', `d${i}`],
+    [`k${i}`, 'and', 'ntake', `inc${i}`],
+    [`n${i}`, 'or', `j${i}`, `k${i}`],
+    [`p${i}`, 'chip:ex-d-flip-flop', `n${i}`, 'nclk'],
+  ]),
+  ['PC0', 'led', 'p0'],
+  ['PC1', 'led', 'p1'],
+  ['PC2', 'led', 'p2'],
+]);
+place(pc3, {
+  nclk: [40, 560], take: [40, 40], d0: [40, 140], d1: [40, 240], d2: [40, 340], ntake: [160, 40],
+  inc0: [160, 440], inc1: [160, 500], c1: [160, 580], inc2: [300, 580],
+  j0: [340, 60], k0: [340, 120], n0: [480, 90], p0: [620, 70],
+  j1: [340, 200], k1: [340, 260], n1: [480, 230], p1: [620, 210],
+  j2: [340, 340], k2: [340, 400], n2: [480, 370], p2: [620, 350],
+  PC0: [800, 90], PC1: [800, 230], PC2: [800, 370],
+});
+
+// What the computer with memory does with each operation: which of the numbers is added, whether the accumulator is kept,
+// whether the word is stored (and which word of the RAM takes the clock) and whether the jump is taken.
+const control = chip('ex-cpu-control', 'Unidad de control', [
+  ['o2', 'switch'],
+  ['o1', 'switch'],
+  ['o0', 'switch'],
+  ['A0', 'switch'],
+  ['A1', 'switch'],
+  ['A2', 'switch'],
+  ['A3', 'switch'],
+  ['d0', 'switch'],
+  ['d1', 'switch'],
+  ['CLK', 'switch'],
+  ['no2', 'not', 'o2'],
+  ['no1', 'not', 'o1'],
+  ['no0', 'not', 'o0'],
+  // Everything but LOAD keeps the accumulator.
+  ['k0', 'or', 'o2', 'o1'],
+  ['kp', 'or', 'k0', 'o0'],
+  // A number is added by LOAD and ADD; a word of RAM by ADDM; STORE is 010.
+  ['im', 'and', 'no2', 'no1'],
+  ['m0', 'and', 'no2', 'o1'],
+  ['me', 'and', 'm0', 'o0'],
+  ['st', 'and', 'm0', 'no0'],
+  ['nz0', 'or', 'A0', 'A1'],
+  ['nz1', 'or', 'A2', 'A3'],
+  ['nz', 'or', 'nz0', 'nz1'],
+  ['cond', 'or', 'no0', 'nz'],
+  ['tk', 'and', 'o2', 'cond'],
+  // The RAM word that is stored takes the clock.
+  ['nd0', 'not', 'd0'],
+  ['nd1', 'not', 'd1'],
+  ...[0, 1, 2, 3].flatMap((i): [string, BuiltinType, ...Ref[]][] => [
+    [`sel${i}`, 'and', i & 1 ? 'd0' : 'nd0', i & 2 ? 'd1' : 'nd1'],
+    [`we${i}`, 'and', `sel${i}`, 'st'],
+    [`w${i}`, 'and', `we${i}`, 'CLK'],
+  ]),
+  ['keep', 'led', 'kp'],
+  ['imm', 'led', 'im'],
+  ['mem', 'led', 'me'],
+  ['store', 'led', 'st'],
+  ['take', 'led', 'tk'],
+  ...[0, 1, 2, 3].map((i): [string, BuiltinType, ...Ref[]] => [`G${i}`, 'led', `w${i}`]),
+]);
+place(control, {
+  o2: [40, 40], o1: [40, 140], o0: [40, 240], A0: [40, 360], A1: [40, 420], A2: [40, 480], A3: [40, 540], d0: [40, 640], d1: [40, 700], CLK: [40, 800],
+  no2: [180, 40], no1: [180, 100], no0: [180, 160], k0: [320, 40], kp: [460, 40], im: [320, 100], m0: [320, 160], me: [460, 160], st: [460, 220],
+  nz0: [180, 360], nz1: [180, 420], nz: [320, 390], cond: [460, 360], tk: [600, 360], nd0: [180, 640], nd1: [180, 700],
+  sel0: [320, 580], sel1: [320, 640], sel2: [320, 700], sel3: [320, 760], we0: [460, 580], we1: [460, 640], we2: [460, 700], we3: [460, 760],
+  w0: [600, 580], w1: [600, 640], w2: [600, 700], w3: [600, 760],
+  keep: [740, 40], imm: [740, 100], mem: [740, 160], store: [740, 220], take: [740, 360], G0: [740, 580], G1: [740, 640], G2: [740, 700], G3: [740, 760],
+});
+
+// What goes into the adder: the accumulator (unless LOAD) and a number or a word of RAM (or nothing).
+const operands = chip('ex-cpu-operands', 'Operandos', [
+  ...[0, 1, 2, 3].map((i): [string, BuiltinType] => [`acc${i}`, 'switch']),
+  ['keep', 'switch'],
+  ...[0, 1, 2, 3].map((i): [string, BuiltinType] => [`d${i}`, 'switch']),
+  ['imm', 'switch'],
+  ...[0, 1, 2, 3].map((i): [string, BuiltinType] => [`ram${i}`, 'switch']),
+  ['mem', 'switch'],
+  ...[0, 1, 2, 3].flatMap((b): [string, BuiltinType, ...Ref[]][] => [
+    [`a${b}`, 'and', `acc${b}`, 'keep'],
+    [`i${b}`, 'and', `d${b}`, 'imm'],
+    [`m${b}`, 'and', `ram${b}`, 'mem'],
+    [`b${b}`, 'or', `i${b}`, `m${b}`],
+  ]),
+  ...[0, 1, 2, 3].map((b): [string, BuiltinType, ...Ref[]] => [`A${b}`, 'led', `a${b}`]),
+  ...[0, 1, 2, 3].map((b): [string, BuiltinType, ...Ref[]] => [`B${b}`, 'led', `b${b}`]),
+]);
+
+place(operands, {
+  acc0: [40, 40], acc1: [40, 100], acc2: [40, 160], acc3: [40, 220], keep: [40, 300],
+  d0: [40, 400], d1: [40, 460], d2: [40, 520], d3: [40, 580], imm: [40, 660],
+  ram0: [40, 760], ram1: [40, 820], ram2: [40, 880], ram3: [40, 940], mem: [40, 1020],
+  a0: [200, 40], a1: [200, 100], a2: [200, 160], a3: [200, 220],
+  i0: [200, 400], i1: [200, 460], i2: [200, 520], i3: [200, 580],
+  m0: [200, 760], m1: [200, 820], m2: [200, 880], m3: [200, 940],
+  b0: [340, 400], b1: [340, 460], b2: [340, 520], b3: [340, 580],
+  A0: [480, 40], A1: [480, 100], A2: [480, 160], A3: [480, 220],
+  B0: [480, 400], B1: [480, 460], B2: [480, 520], B3: [480, 580],
+});
+
 const cpuRam = (() => {
   const parts: [string, BuiltinType | `chip:${string}`, ...Ref[]][] = [['CLK', 'clock'], ['nclk', 'not', 'CLK']];
-  // The program: a switch for each bit of each word. The counter is decoded into eight lines (one for each word) and each
-  // bit that is read is the OR of the eight words, each one through an AND with its line.
+  // The program: a switch for each bit of each word, and a multiplexer for each bit of the word that is read: the eight
+  // switches of that bit go in and the counter chooses which one comes out.
   for (let a = 0; a < 8; a++) for (const k of BITS) parts.push([`s${a}${k}`, 'switch']);
-  for (let i = 0; i < 3; i++) parts.push([`pn${i}`, 'not', `p${i}`]);
-  for (let a = 0; a < 8; a++) {
-    const bit = (i: number) => (((a >> i) & 1) === 1 ? `p${i}` : `pn${i}`);
-    parts.push([`l${a}`, 'and', bit(0), bit(1)], [`w${a}`, 'and', `l${a}`, bit(2)]);
-    for (const k of BITS) parts.push([`m${a}${k}`, 'and', `w${a}`, `s${a}${k}`]);
-  }
-  for (const k of BITS) {
-    parts.push([`r${k}1`, 'or', `m0${k}`, `m1${k}`]);
-    for (let a = 2; a < 8; a++) parts.push([`r${k}${a}`, 'or', `r${k}${a - 1}`, `m${a}${k}`]);
-  }
-  const o2 = 'ro27', o1 = 'ro17', o0 = 'ro07';
-  const d = [0, 1, 2, 3].map((i) => `rd${i}7`); // d[i] is data bit i
+  for (const k of BITS) parts.push([`r${k}`, 'chip:ex-mux-8', ...[0, 1, 2, 3, 4, 5, 6, 7].map((a) => `s${a}${k}`), ['pc', 0], ['pc', 1], ['pc', 2]]);
+  const d = [0, 1, 2, 3].map((i) => `rd${i}`); // d[i] is data bit i
   parts.push(
-    ['no2', 'not', o2], ['no1', 'not', o1], ['no0', 'not', o0],
-    // Everything but LOAD keeps the accumulator.
-    ['keep0', 'or', o2, o1], ['keep', 'or', 'keep0', o0],
-    // A number is added by LOAD and ADD; a word of RAM by ADDM.
-    ['imm', 'and', 'no2', 'no1'],
-    ['m0', 'and', 'no2', o1], ['mem', 'and', 'm0', o0],
-    ['st0', 'and', 'no2', o1], ['store', 'and', 'st0', 'no0'],
-    ['nz0', 'or', ['acc', 0], ['acc', 1]], ['nz1', 'or', ['acc', 2], ['acc', 3]], ['nz', 'or', 'nz0', 'nz1'],
-    ['cond', 'or', 'no0', 'nz'], ['take', 'and', o2, 'cond'], ['ntake', 'not', 'take'],
+    ['pc', 'chip:ex-cpu-pc', 'nclk', ['ctl', 4], d[0], d[1], d[2]],
+    ['ctl', 'chip:ex-cpu-control', 'ro2', 'ro1', 'ro0', ['acc', 0], ['acc', 1], ['acc', 2], ['acc', 3], d[0], d[1], 'CLK'],
   );
   // The RAM: a register for each word, which takes the accumulator when the clock rises and the word is the one stored.
-  const slot = (i: number) => [i & 1 ? d[0] : 'nd0', i & 2 ? d[1] : 'nd1'] as Ref[];
-  parts.push(['nd0', 'not', d[0]], ['nd1', 'not', d[1]]);
-  for (let i = 0; i < 4; i++) {
-    parts.push([`sel${i}`, 'and', ...slot(i)], [`we${i}`, 'and', `sel${i}`, 'store'], [`g${i}`, 'and', `we${i}`, 'CLK']);
-    parts.push([`ram${i}`, 'chip:ex-register-4', ['acc', 0], ['acc', 1], ['acc', 2], ['acc', 3], `g${i}`]);
-  }
+  for (let i = 0; i < 4; i++) parts.push([`ram${i}`, 'chip:ex-register-4', ['acc', 0], ['acc', 1], ['acc', 2], ['acc', 3], ['ctl', 5 + i]]);
   // The word read: a multiplexer for each bit of the four words.
   for (let b = 0; b < 4; b++) parts.push([`rm${b}`, 'chip:ex-mux-4', ['ram0', b], ['ram1', b], ['ram2', b], ['ram3', b], d[0], d[1]]);
-  // The adder: the accumulator (unless LOAD) plus a number or a word of RAM (or nothing).
-  for (let b = 0; b < 4; b++) {
-    parts.push([`A${b}`, 'and', ['acc', b], 'keep'], [`I${b}`, 'and', d[b], 'imm'], [`M${b}`, 'and', `rm${b}`, 'mem'], [`B${b}`, 'or', `I${b}`, `M${b}`]);
-  }
   parts.push(
+    ['ops', 'chip:ex-cpu-operands', ['acc', 0], ['acc', 1], ['acc', 2], ['acc', 3], ['ctl', 0], d[0], d[1], d[2], d[3], ['ctl', 1], 'rm0', 'rm1', 'rm2', 'rm3', ['ctl', 2]],
     ['zero', 'low'],
-    ['add', 'chip:ex-adder-4', 'A0', 'A1', 'A2', 'A3', 'B0', 'B1', 'B2', 'B3', 'zero'],
+    ['add', 'chip:ex-adder-4', ['ops', 0], ['ops', 1], ['ops', 2], ['ops', 3], ['ops', 4], ['ops', 5], ['ops', 6], ['ops', 7], 'zero'],
     ['acc', 'chip:ex-register-4', ['add', 0], ['add', 1], ['add', 2], ['add', 3], 'CLK'],
     ['shown', 'chip:ex-register-4', ['acc', 0], ['acc', 1], ['acc', 2], ['acc', 3], 'nclk'],
     ['hex', 'hex', ['shown', 3], ['shown', 2], ['shown', 1], ['shown', 0]],
   );
   for (let i = 0; i < 4; i++) parts.push([`hexm${i}`, 'hex', ['ram' + i, 3], ['ram' + i, 2], ['ram' + i, 1], ['ram' + i, 0]]);
-  // The next address: the counter plus one, or the three low bits of the word when the jump is taken.
-  parts.push(
-    ['inc0', 'not', 'p0'], ['inc1', 'xor', 'p1', 'p0'], ['c1', 'and', 'p1', 'p0'], ['inc2', 'xor', 'p2', 'c1'],
-  );
-  for (let i = 0; i < 3; i++) {
-    parts.push([`j${i}`, 'and', 'take', d[i]], [`k${i}`, 'and', 'ntake', `inc${i}`], [`n${i}`, 'or', `j${i}`, `k${i}`]);
-    parts.push([`p${i}`, 'chip:ex-d-flip-flop', `n${i}`, 'nclk']);
-  }
-  parts.push(['PC0', 'led', 'p0'], ['PC1', 'led', 'p1'], ['PC2', 'led', 'p2'], ['JUMP', 'led', 'take'], ['STORE', 'led', 'store']);
+  parts.push(['PC0', 'led', ['pc', 0]], ['PC1', 'led', ['pc', 1]], ['PC2', 'led', ['pc', 2]], ['JUMP', 'led', ['ctl', 4]], ['STORE', 'led', ['ctl', 3]]);
   const def = chip('ex-cpu-ram', 'Computador con memoria', parts);
   const at: Record<string, [number, number]> = {
-    CLK: [60, 60], nclk: [60, 140], PC0: [60, 240], PC1: [60, 300], PC2: [60, 360], JUMP: [60, 420], STORE: [60, 480],
-    p0: [200, 60], p1: [200, 160], p2: [200, 260], 
-    inc0: [200, 400], inc1: [200, 460], c1: [200, 520], inc2: [320, 520],
-    no2: [700, 60], no1: [700, 120], no0: [700, 180],
-    keep0: [820, 60], imm: [820, 120], m0: [820, 180], st0: [820, 240], keep: [940, 60], mem: [940, 180], store: [940, 240],
-    nz0: [700, 320], nz1: [700, 380], nz: [820, 350], cond: [940, 320], take: [1060, 320], ntake: [1180, 320],
-    nd0: [700, 460], nd1: [700, 520],
-    zero: [2020, 320], add: [2020, 60], acc: [2200, 60], shown: [2380, 60], hex: [2580, 60],
+    CLK: [1000, 640], nclk: [1000, 720], pc: [1000, 780], PC0: [1180, 760], PC1: [1180, 820], PC2: [1180, 880], JUMP: [1180, 940], STORE: [1180, 1000],
+    ctl: [1300, 780],
+    zero: [2020, 520], ops: [1860, 60], add: [1860, 440], acc: [1860, 700], shown: [1860, 900], hex: [2040, 900],
   };
-  for (let i = 0; i < 4; i++) {
-    Object.assign(at, { [`sel${i}`]: [820, 460 + i * 60], [`we${i}`]: [940, 460 + i * 60], [`g${i}`]: [1060, 460 + i * 60], [`ram${i}`]: [1200, 440 + i * 160], [`hexm${i}`]: [1420, 440 + i * 160] });
-    Object.assign(at, { [`rm${i}`]: [1500, 60 + i * 180], [`I${i}`]: [1760, 60 + i * 180], [`M${i}`]: [1760, 120 + i * 180], [`B${i}`]: [1880, 60 + i * 180], [`A${i}`]: [1880, 120 + i * 180] });
-  }
-  for (let i = 0; i < 3; i++) Object.assign(at, { [`j${i}`]: [420, 700 + i * 60], [`k${i}`]: [540, 700 + i * 60], [`n${i}`]: [660, 700 + i * 60] });
-  // The processor below, the program memory above it; the right half of the processor (the multiplexers, the adder and the
-  // accumulator) goes beside the memory instead, so that the whole fits a screen with a shape closer to its own.
-  for (const spot of Object.values(at)) {
-    if (spot[0] >= 1500) Object.assign(spot, [spot[0] + 160, spot[1]]);
-    else spot[1] += 1100;
-  }
-  for (let a = 0; a < 8; a++) {
-    at[`l${a}`] = [600, 60 + a * 60];
-    at[`w${a}`] = [720, 60 + a * 60];
-    BITS.forEach((k, j) => {
-      at[`s${a}${k}`] = [60 + j * 70, 60 + a * 60];
-      at[`m${a}${k}`] = [860 + j * 90, 60 + a * 60];
-    });
-  }
-  for (let i = 0; i < 3; i++) at[`pn${i}`] = [600, 600 + i * 60];
+  for (let i = 0; i < 4; i++) Object.assign(at, { [`ram${i}`]: [1300, 60 + i * 170], [`hexm${i}`]: [1480, 60 + i * 170], [`rm${i}`]: [1600, 60 + i * 190] });
+  // The program memory: a block for each bit, its eight switches (one for each word) beside the multiplexer that reads them.
   BITS.forEach((k, j) => {
-    for (let a = 1; a < 8; a++) at[`r${k}${a}`] = [860 + j * 90, 560 + a * 60];
+    const [x, y] = [60 + (j % 4) * 300, 60 + Math.floor(j / 4) * 500];
+    for (let a = 0; a < 8; a++) at[`s${a}${k}`] = [x, y + a * 60];
+    at[`r${k}`] = [x + 120, y + 110];
   });
   place(def, at);
   // The factory program, in the switches.
@@ -1148,6 +1216,7 @@ export const EXAMPLES: ChipDef[] = [
   register4,
   shift4,
   counter4,
+  mux8,
   waves,
   ring,
   programMemory,
@@ -1163,6 +1232,9 @@ export const EXAMPLES: ChipDef[] = [
   tinySpiLink,
   tinyI2cLink,
   tinySerial,
+  pc3,
+  control,
+  operands,
   picoBlink,
   binary,
   echo,

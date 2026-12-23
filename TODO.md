@@ -2,8 +2,6 @@
 
 ## Gates
 
-- [ ] Three big examples still open below 50 % in a laptop-sized window: the computer with memory (`ex-cpu-ram`, about 30 %, 450 wires in 2700 × 2100 px), the one with jumps (about 40 %) and, with its callouts, the program memory (`ex-rom-8`, 55 %). Their notes now sit in a gap of the circuit; only a more compact layout of the circuits themselves would raise them
-
 ## Project
 
 
@@ -31,4 +29,3 @@ Everyone hosts it on their own machine, so it has to be easy to install and open
 
 Left over from the last round of work: each one can be fixed without a design decision.
 
-- [ ] The notes of every annotated example take a lot of room at the top: check the zoom at which each example opens and shrink the ones below 50 %
