@@ -548,10 +548,10 @@ export class Attiny85 implements Mcu {
     // A register write keeps the count where it was, even if the prescaler or the top changes with it.
     const watch = (address: number, after?: (value: number) => void) => {
       cpu.writeHooks[address] = (value) => {
-        const before = this.ticks();
+        const before = this.count();
         cpu.data[address] = value;
         after?.(value);
-        if (prescale()) this.origin = Math.round(cpu.cycles - before * prescale());
+        if (prescale()) this.align(before, prescale());
         this.plan();
         return true;
       };
@@ -559,7 +559,7 @@ export class Attiny85 implements Mcu {
     for (const address of [T1.TCCR1, T1.GTCCR, T1.OCR1A, T1.OCR1B, T1.OCR1C]) watch(address);
     cpu.writeHooks[T1.TCNT1] = (value) => {
       cpu.data[T1.TCNT1] = value;
-      this.origin = cpu.cycles - value * (prescale() || 1);
+      this.align(value, prescale() || 1);
       this.plan();
       return true;
     };
@@ -634,14 +634,12 @@ export class Attiny85 implements Mcu {
     return data[T1.TCCR1] & 0xc0 || data[T1.GTCCR] & 0x40 ? data[T1.OCR1C] : 0xff;
   }
 
-  /** The count with the part of a step that has gone by since the last one, so that a change of the prescaler keeps the phase. */
-  private ticks(): number {
-    const { data } = this.cpu;
-    const code = data[T1.TCCR1] & 15;
-    if (!code) return data[T1.TCNT1];
-    const prescale = 1 << (code - 1);
-    const period = (this.top() + 1) * prescale;
-    return ((((this.cpu.cycles - this.origin) % period) + period) % period) / prescale;
+  /**
+   * Makes the count `value` now, with the steps going on at the beats of the prescaler, which runs free from the start: the
+   * next step comes when the cycle count reaches a multiple of the prescaler, not a whole prescaler step after the write.
+   */
+  private align(value: number, prescale: number): void {
+    this.origin = Math.floor(this.cpu.cycles / prescale) * prescale - value * prescale;
   }
 
   /** The value of TCNT1 now: the cycles since the count was at zero, in steps of the prescaler, up to the top. */

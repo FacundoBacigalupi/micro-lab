@@ -270,3 +270,17 @@ describe('ATtiny85 serial port in software', () => {
     expect(chip.serial).toBe('');
   });
 });
+
+describe('ATtiny85 timer 1 prescaler', () => {
+  it('goes on counting at the beats of the prescaler after TCNT1 is written', () => {
+    // An empty program (nops) keeps the processor running.
+    const chip = new Attiny85([], 0);
+    const cpu = (chip as unknown as { cpu: { cycles: number; writeData(address: number, value: number): void; readData(address: number): number } }).cpu;
+    cpu.writeData(0x50, 15); // TCCR1: prescaler CK/16384
+    chip.run(2); // 16000 cycles: 384 before the next beat of the prescaler
+    cpu.writeData(0x4f, 10);
+    expect(cpu.readData(0x4f)).toBe(10);
+    chip.run(2.06); // a whole step would take until 32384 cycles, but the beat is only 384 away
+    expect(cpu.readData(0x4f)).toBe(11);
+  });
+});
