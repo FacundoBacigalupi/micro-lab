@@ -84,8 +84,12 @@ const CHANNELS = [
  * with the clock strobed by software. Registers: USICR 0x2D (USIWM1:0 are bits 5:4, USICS1:0 bits 3:2, USICLK bit 1, USITC
  * bit 0), USISR 0x2E (flags USISIF, USIOIF and USIPF in bits 7:5, the 4-bit counter in bits 3:0) and USIDR 0x2F.
  * SDA is PB0 and SCL is PB2. In three-wire mode (USIWM = 1, SPI) DI is PB0, DO is PB1 and USCK is PB2.
+ *
+ * Checked against the datasheet DS40002196 (ATtiny25/45/85, document 2586Q-AVR-08/2013, chapter 15, pages 108 to 118) and the
+ * application notes AVR307 (4300A-AVR-10/03, half-duplex UART) and AVR310 (2561B-AVR-09/04, TWI master), see Docs/usage.md. Where
+ * the documents say nothing the code follows what avr8js and the usual libraries expect, and the comments say so.
  */
-const USI = { USICR: 0x2d, USISR: 0x2e, USIDR: 0x2f };
+const USI = { USICR: 0x2d, USISR: 0x2e, USIDR: 0x2f, USIBR: 0x30 };
 /**
  * USI interrupts: the start condition (USISIF, enabled by USISIE) and the counter overflow (USIOIF, enabled by USIOIE), vectors 14 and
  * 15 (the 14th and 15th after reset). Unlike the timers' flags, these two are only cleared by writing a one to them (`constant`: the
@@ -360,6 +364,8 @@ export class Attiny85 implements Mcu {
       const pins = cpu.data[portB.PIN];
       return this.usiOn() ? (pins & ~(SDA | SCL)) | (this.sda ? SDA : 0) | (this.scl ? SCL : 0) : pins;
     };
+    // USIBR is read only: it takes a copy of USIDR when the counter overflows.
+    cpu.writeHooks[USI.USIBR] = () => true;
     cpu.writeHooks[USI.USIDR] = (value) => {
       cpu.data[USI.USIDR] = value;
       this.updateLatch();
@@ -373,7 +379,8 @@ export class Attiny85 implements Mcu {
       cpu.data[USI.USICR] = value & ~3;
       this.strobeCounts = (value & 2) !== 0;
       for (const interrupt of USI_INTERRUPTS) cpu.updateInterruptEnable(interrupt, value);
-      // Changing the mode is not an edge on the lines.
+      // Changing the mode is not an edge on the lines, and with an internal clock source the output latch is open from then on.
+      this.updateLatch();
       const level = this.usiOn() ? this.lines() : { sda: this.pinIn(0), scl: this.pinIn(2) };
       this.sda = level.sda;
       this.scl = level.scl;
@@ -398,21 +405,32 @@ export class Attiny85 implements Mcu {
     if (cpu.data[interrupt.enableRegister] & interrupt.enableMask) cpu.queueInterrupt(interrupt);
   }
 
-  /** The 4-bit counter takes a step; going from 15 to 0 raises USIOIF and the next byte starts. */
+  /**
+   * The 4-bit counter takes a step; going from 15 to 0 raises USIOIF (datasheet section 15.5.3, page 116: "at the transition from 15 to 0")
+   * and the next byte starts. Section 15.5.2 (page 116): "The content of the USI Data Register is loaded to the USI Buffer Register when
+   * the transfer has been completed", which is what USIBR (0x30 in the data space) holds from then on.
+   */
   private countUsi(): void {
     const { cpu } = this;
     const count = ((cpu.data[USI.USISR] & 0x0f) + 1) & 0x0f;
     cpu.data[USI.USISR] = (cpu.data[USI.USISR] & 0xf0) | count;
     if (count === 0) {
       this.firstEdge = true;
+      cpu.data[USI.USIBR] = cpu.data[USI.USIDR];
       this.raiseUsi(USI_OVF);
     }
   }
 
-  /** The output latch is transparent while the clock is low (high if the register samples on the falling edge), so DO and SDA show the top bit then. */
+  /**
+   * The output latch between the top bit of USIDR and DO or SDA. Datasheet DS40002196 (ATtiny25/45/85, rev. 2586Q), section 15.5.1 (page 115):
+   * "The latch is open (transparent) during the first half of a serial clock cycle when an external clock source is selected (USICS1 = 1)
+   * and constantly open when an internal clock source is used (USICS1 = 0)." So with an external clock it is open while the clock is low
+   * (high if the register samples on the falling edge, USICS0 = 1), and with the software strobe or timer 0 it always follows the register.
+   */
   private updateLatch(): void {
-    const falling = ((this.cpu.data[USI.USICR] >> 2) & 3) === 3;
-    if (falling ? this.scl === 1 : this.scl === 0) this.latch = (this.cpu.data[USI.USIDR] >> 7) & 1;
+    const source = (this.cpu.data[USI.USICR] >> 2) & 3;
+    const open = source & 2 ? (source === 3 ? this.scl === 1 : this.scl === 0) : true;
+    if (open) this.latch = (this.cpu.data[USI.USIDR] >> 7) & 1;
   }
 
   /** A step of the shift register and the counter at once: the software strobe, the compare match of timer 0 without a pin. */
@@ -420,34 +438,41 @@ export class Attiny85 implements Mcu {
     this.shiftIn();
     this.latch = (this.cpu.data[USI.USIDR] >> 7) & 1;
     this.countUsi();
+    // DO may have changed without any pin being written: a software serial line sent with the shift register is read here.
+    this.watchSerial();
   }
 
-  /** An edge on the clock pin: the shift register samples on the one the program chose and the counter counts them all (unless USITC does). */
+  /**
+   * An edge on the clock pin. Datasheet section 15.5.3 (page 115), USISIF: "When three-wire mode or output disable mode has been
+   * selected any edge on the SCK pin will set the flag", whatever the clock source. With an external source (USICS1 = 1, Table 15-2 on
+   * page 118) the shift register samples on the edge the program chose and the counter counts both edges, unless USICLK = 1 makes
+   * the USITC strobe the counter's clock. With the software strobe or timer 0 (USICS1 = 0) the pin is not a clock at all.
+   */
   private clockEdge(rising: boolean): void {
     const source = (this.cpu.data[USI.USICR] >> 2) & 3;
     if (this.firstEdge) {
       this.idle = rising ? 0 : 1;
       this.firstEdge = false;
     }
+    if (!this.usiOn()) this.raiseUsi(USI_START);
     if (source & 2) {
-      // Without the two-wire mode, any edge of an external clock raises USISIF.
-      if (!this.usiOn() && !this.strobeCounts) this.raiseUsi(USI_START);
       if (rising === !(source & 1)) this.shiftIn();
       if (!this.strobeCounts) this.countUsi();
-    } else if (source === 1) {
-      // Timer 0 clocks the registers, and in the two modes with a pin its compare match is the edge of USCK.
-      if (rising) this.shiftIn();
-      this.countUsi();
     }
     // The port pins are plain pins in mode 0: the register does not drive them.
     if (this.usiOn() || this.spiOn()) this.updateLatch();
   }
 
-  /** The compare match of timer 0 (source 01): without a pin each one is a step; with SCL or USCK it toggles that pin. */
+  /**
+   * The compare match of timer 0 (USICS1:0 = 01, whatever USICLK is: Table 15-2, page 118): each one clocks the shift register and the
+   * counter once, in every wire mode, which is how the half-duplex UART of application note AVR307 (section "USI Counter", USICS1:0 = 01)
+   * takes one bit per timer event. Nothing in the datasheet or the notes says that USCK toggles by itself then (the pin only moves with
+   * USITC or PORTB; a report in the Arduino forum, thread "ATtiny85 USI in Two-wire mode with Timer0", has SCL staying low), and the
+   * output latch is transparent, so DO or SDA shows the new top bit at once.
+   */
   private compareMatch(): void {
     if (((this.cpu.data[USI.USICR] >> 2) & 3) !== 1) return;
-    if (((this.cpu.data[USI.USICR] >> 4) & 3) === 0) this.shiftAndCount();
-    else this.cpu.writeData(portB.PIN, SCL);
+    this.shiftAndCount();
     this.wake();
   }
 

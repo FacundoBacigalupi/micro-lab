@@ -196,6 +196,68 @@ describe.skipIf(!hasCompiler())('ATtiny85 SPI mode through the USI', () => {
   }, 180000);
 });
 
+describe('ATtiny85 USI registers against the datasheet (DS40002196, chapter 15)', () => {
+  type Cpu = { writeData(address: number, value: number): void; readData(address: number): number; data: Uint8Array };
+  const make = () => {
+    const chip = new Attiny85([], 0);
+    return { chip, cpu: (chip as unknown as { cpu: Cpu }).cpu };
+  };
+  const [USICR, USISR, USIDR, USIBR, DDRB, PORTB] = [0x2d, 0x2e, 0x2f, 0x30, 0x37, 0x38];
+
+  it('copies USIDR to USIBR when the counter overflows, and USIBR cannot be written (section 15.5.2)', () => {
+    const { cpu } = make();
+    cpu.writeData(USIDR, 0xa5);
+    cpu.writeData(USISR, 0x0f);
+    // The software strobe (USICS1:0 = 00, USICLK = 1) shifts the register and counts: 15 -> 0 is the overflow.
+    cpu.writeData(USICR, 0x02);
+    expect(cpu.readData(USISR) & 0x4f).toBe(0x40);
+    expect(cpu.readData(USIBR)).toBe(cpu.readData(USIDR));
+    cpu.writeData(USIBR, 0x11);
+    expect(cpu.readData(USIBR)).toBe(cpu.readData(USIDR));
+  });
+
+  it('sets USISIF on any edge of USCK in three-wire mode, even with a software clock (section 15.5.3)', () => {
+    const { cpu } = make();
+    cpu.writeData(PORTB, 0x04);
+    cpu.writeData(DDRB, 0x06);
+    cpu.writeData(USICR, 0x10); // three-wire mode, no clock source
+    cpu.writeData(USISR, 0x80);
+    expect(cpu.readData(USISR) & 0x80).toBe(0);
+    cpu.writeData(USICR, 0x11); // USITC toggles USCK
+    expect(cpu.readData(USISR) & 0x80).toBe(0x80);
+    // Writing a one clears it.
+    cpu.writeData(USISR, 0x80);
+    expect(cpu.readData(USISR) & 0x80).toBe(0);
+  });
+
+  it('does not take the edges of USCK as the clock when timer 0 is the source (Table 15-2)', () => {
+    const { cpu } = make();
+    cpu.writeData(PORTB, 0x04);
+    cpu.writeData(DDRB, 0x06);
+    cpu.writeData(USIDR, 0x01);
+    cpu.writeData(USICR, 0x14); // three-wire mode, USICS1:0 = 01
+    cpu.writeData(USICR, 0x15); // USITC: two edges would have shifted and counted in the old model
+    cpu.writeData(USICR, 0x15);
+    expect(cpu.readData(USIDR)).toBe(0x01);
+    expect(cpu.readData(USISR) & 0x0f).toBe(0);
+  });
+
+  it('keeps the output latch open for an internal clock, whatever the level of USCK (section 15.5.1)', () => {
+    const { chip, cpu } = make();
+    cpu.writeData(DDRB, 0x06);
+    cpu.writeData(PORTB, 0x04); // USCK high
+    cpu.writeData(USICR, 0x10); // three-wire mode, software strobe
+    cpu.writeData(USIDR, 0x00);
+    expect(chip.drive(1, null)).toBe(0);
+    cpu.writeData(USIDR, 0x80);
+    expect(chip.drive(1, null)).toBe(1);
+    // With an external clock the latch is only open while the clock is low (USICS0 = 0): USCK is high, so DO keeps its bit.
+    cpu.writeData(USICR, 0x18);
+    cpu.writeData(USIDR, 0x00);
+    expect(chip.drive(1, null)).toBe(1);
+  });
+});
+
 describe('ATtiny85 SPI answers before the first edge', () => {
   it('shows the first bit of what the memory will answer, and the memory can tell its answer without taking a byte', () => {
     const memory = new Eeprom25();
@@ -320,9 +382,10 @@ describe('ATtiny85 timer 1 prescaler', () => {
 });
 
 describe.skipIf(!hasCompiler())('ATtiny85 USI as a half-duplex UART, in the style of application note AVR307', () => {
-  // The USI shifts a byte out of DO (PB1) with the compare matches of timer 0 as its clock: in three-wire mode each match toggles USCK,
-  // the register shifts on the rising edge and the counter counts both edges, so a match is half a bit and 16 of them are 8 bits.
-  // The frame (start, 8 data bits, stop) is sent as two such bytes: the overflow interrupt loads the second one.
+  // The USI shifts a byte out of DO (PB1) with the compare matches of timer 0 as its clock (USICS1:0 = 01, as in AVR307, and Table 15-2 of
+  // the datasheet): each match shifts the register and counts once, so a match is one bit and 8 of them (the counter starts at 8) are a byte.
+  // USCK does not move: the clock is internal. The frame (start, 8 data bits, stop) is sent as two such bytes: the overflow interrupt
+  // loads the second one.
   const sketch = (baud: number, ticks: number) => `
     volatile byte stage = 0;
     volatile byte second;
@@ -332,12 +395,12 @@ describe.skipIf(!hasCompiler())('ATtiny85 USI as a half-duplex UART, in the styl
       second = (data & 0x80) | 0x7F;                // d7, then the stop bit and idle, all high
       stage = 1;
       USIDR = first;
-      USISR = (1 << USIOIF);                        // the counter starts at 0: 16 edges to the overflow
+      USISR = (1 << USIOIF) | 8;                    // the counter starts at 8: eight shifts to the overflow
       TCNT0 = 0;
       TCCR0B = (1 << CS01);                         // 8 MHz / 8
     }
     ISR(USI_OVF_vect) {
-      USISR = (1 << USIOIF);
+      USISR = (1 << USIOIF) | 8;
       if (stage == 1) { USIDR = second; stage = 2; }
       else { TCCR0B = 0; stage = 0; }
     }
@@ -346,7 +409,7 @@ describe.skipIf(!hasCompiler())('ATtiny85 USI as a half-duplex UART, in the styl
       PORTB |= (1 << PB1) | (1 << PB0);             // DO idles high; DI has its pull-up
       USIDR = 0xFF;
       TCCR0A = (1 << WGM01);                        // compare match A clears the count
-      OCR0A = ${ticks};                             // half a bit: ${baud} baud
+      OCR0A = ${ticks};                             // one bit: ${baud} baud
       USICR = (1 << USIWM0) | (1 << USICS0) | (1 << USIOIE);
     }
     void loop() {
@@ -372,7 +435,7 @@ describe.skipIf(!hasCompiler())('ATtiny85 USI as a half-duplex UART, in the styl
     return { text, stopsHigh };
   };
 
-  for (const [baud, ticks] of [[9600, 51], [4800, 103]] as const) {
+  for (const [baud, ticks] of [[9600, 103], [4800, 207]] as const) {
     it(`sends a frame on DO at ${baud} baud and the page reads it back`, async () => {
       const program = await build(sketch(baud, ticks));
       if (!program) return;
@@ -380,14 +443,26 @@ describe.skipIf(!hasCompiler())('ATtiny85 USI as a half-duplex UART, in the styl
         parts: [
           { id: 'u', type: 'attiny85', x: 0, y: 0, program: 'custom', code: program },
           { id: 'l', type: 'led', x: 0, y: 0 },
+          { id: 'k', type: 'led', x: 0, y: 0 },
         ],
-        wires: [{ id: 'w', from: { part: 'u', pin: 1 }, to: { part: 'l', pin: 0 } }],
+        wires: [
+          { id: 'w', from: { part: 'u', pin: 1 }, to: { part: 'l', pin: 0 } },
+          { id: 'c', from: { part: 'u', pin: 2 }, to: { part: 'k', pin: 0 } },
+        ],
       }, () => undefined);
       const edges = [{ time: 0, level: 1 }];
+      let clockLevel = sim.pin('k', 'i', 0);
+      let clockEdges = 0;
       sim.advance(40, () => {
         const level = sim.pin('l', 'i', 0);
         if (level !== edges.at(-1)!.level) edges.push({ time: sim.time, level });
+        if (sim.pin('k', 'i', 0) !== clockLevel) {
+          clockLevel = sim.pin('k', 'i', 0);
+          clockEdges++;
+        }
       });
+      // The compare match is an internal clock: USCK (PB2, an output here) stays where the program left it.
+      expect(clockEdges).toBe(0);
       const frames = decode(edges, 1 / (baud / 1000));
       expect(frames.text.slice(0, 6)).toBe('OK!OK!');
       expect(frames.stopsHigh).toBe(true);
