@@ -84,7 +84,7 @@ export function pinsOf(part: Part, resolve: ChipResolver): Pins {
     case 'thermo':
       return { inputs: ['SDA', 'SCL', 'T'], outputs: [] };
     case 'oledspi':
-      return { inputs: ['CS', 'SCK', 'SI', 'DC'], outputs: [] };
+      return { inputs: ['CS', 'SCK', 'SI', 'DC', 'RES'], outputs: [] };
     case 'eeprom':
       return { inputs: ['CS', 'SCK', 'SI'], outputs: ['SO'] };
     case 'matrix':

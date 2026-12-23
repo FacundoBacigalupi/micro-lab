@@ -49,7 +49,8 @@ export function size(part: Part): { w: number; h: number } {
   if (part.type === 'matrix') return { w: 200, h: 160 };
   if (part.type === 'servo') return { w: 100, h: 100 };
   if (part.type === 'buzzer') return { w: 100, h: 80 };
-  if (part.type === 'oled' || part.type === 'oledspi') return { w: 300, h: part.rows === 32 ? 106 : part.rows === 48 ? 138 : 170 };
+  // The SPI screen has five pins (the fifth is RES), which need room below the picture of the shortest one.
+  if (part.type === 'oled' || part.type === 'oledspi') return { w: 300, h: Math.max(part.rows === 32 ? 106 : part.rows === 48 ? 138 : 170, part.type === 'oledspi' ? 146 : 0) };
   if (part.type === 'eeprom') return { w: 200, h: 120 };
   if (part.type === 'thermo') return { w: 180, h: 120 };
   if (part.type === 'rtc') return { w: 180, h: 90 };

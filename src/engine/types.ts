@@ -29,8 +29,8 @@ export interface Part {
   freq?: number;
   /** Rows of an OLED screen: 64 (the default), 32 or 48 (the 64 by 48 module). */
   rows?: number;
-  /** The controller of an OLED screen: the SSD1306 by default, or the SH1106 (132 columns of memory, page mode only). */
-  controller?: 'sh1106';
+  /** The controller of an OLED screen: the SSD1306 by default, or the SH1106 (132 columns of memory, page mode only), the SSD1309 or the SSD1305. */
+  controller?: 'sh1106' | 'ssd1309' | 'ssd1305';
   /** Size of a frame. */
   w?: number;
   h?: number;

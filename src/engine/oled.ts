@@ -10,8 +10,13 @@ const SCROLL_FRAMES = [5, 64, 128, 256, 3, 4, 25, 2];
 /** An SH1106 keeps 132 columns of memory and shows the 128 from the third one, so a program that writes from column 0 is shifted. */
 const SH1106_WIDTH = 132;
 const SH1106_SKIP = 2;
+/** The SSD1305 keeps 132 columns of memory too, and the usual modules show the 128 from the fifth one. */
+const SSD1305_SKIP = 4;
 /** The 64 by 48 module shows the middle 64 columns of the memory. */
 const SMALL_SKIP = 32;
+
+/** The controllers that are emulated: the SSD1306 and the ones that differ from it in the commands or the memory. */
+export type OledController = 'ssd1306' | 'sh1106' | 'ssd1309' | 'ssd1305';
 
 /** The heights of the screens that exist: 32 and 48 (which is 64 wide) next to the usual 64. */
 export const oledRows = (rows?: number): 32 | 48 | 64 => (rows === 32 || rows === 48 ? rows : 64);
@@ -27,8 +32,12 @@ export class Oled implements I2cDevice {
   readonly rows: number;
   /** Columns the screen shows. */
   readonly width: number;
-  /** The SH1106 only has the page addressing mode, no scrolling commands and 132 columns of memory. */
-  readonly controller: 'ssd1306' | 'sh1106';
+  /**
+   * The SH1106 only has the page addressing mode, no scrolling commands and 132 columns of memory. The SSD1309 is an SSD1306 with a
+   * command lock (0xFD) and no charge pump. The SSD1305 has 132 columns and some commands more (brightness of the color banks,
+   * the look-up table, fade and blink, dimming and the area color), which this emulation takes and ignores.
+   */
+  readonly controller: OledController;
   /** Columns of memory in a page. */
   private readonly stride: number;
   private readonly pageCount: number;
@@ -55,6 +64,10 @@ export class Oled implements I2cDevice {
   /** Simulated time in ms, so that a scroll can run by itself; without it the scroll does not move. */
   timeOf?: () => number;
   private column = 0;
+  /** The column before a read-modify-write sequence (0xE0), which the end command (0xEE) goes back to; the SH1106 has them. */
+  private rmw: number | null = null;
+  /** The SSD1309 ignores every command but 0xFD while it is locked. */
+  private locked = false;
   private page = 0;
   private columns: [number, number] = [0, WIDTH - 1];
   private pages: [number, number];
@@ -65,11 +78,11 @@ export class Oled implements I2cDevice {
   private pending: number[] = [];
   private needed = 0;
   private opcode = 0;
-  constructor(rows = 64, controller: 'ssd1306' | 'sh1106' = 'ssd1306') {
+  constructor(rows = 64, controller: OledController = 'ssd1306') {
     this.rows = oledRows(rows);
     this.width = this.rows === 48 ? 64 : WIDTH;
     this.controller = controller;
-    this.stride = controller === 'sh1106' ? SH1106_WIDTH : WIDTH;
+    this.stride = controller === 'sh1106' || controller === 'ssd1305' ? SH1106_WIDTH : WIDTH;
     this.pageCount = this.rows / 8;
     this.memory = new Uint8Array(this.stride * this.pageCount);
     this.scrollRows = this.rows;
@@ -87,6 +100,33 @@ export class Oled implements I2cDevice {
   private steps(): number {
     if (!this.scrolling || !this.scroll || !this.timeOf) return 0;
     return Math.max(0, Math.floor((this.timeOf() - this.scrollSince) / (this.scroll.frames * FRAME_MS)));
+  }
+
+  /** Puts the registers back as they are after a reset (the screen is off), keeping what is in the memory. */
+  reset(): void {
+    this.on = false;
+    this.inverse = false;
+    this.allOn = false;
+    this.flipX = false;
+    this.flipY = false;
+    this.mode = 2;
+    this.contrast = 0x7f;
+    this.startLine = 0;
+    this.offset = 0;
+    this.scroll = null;
+    this.scrolling = false;
+    this.fixedRows = 0;
+    this.scrollRows = this.rows;
+    this.column = 0;
+    this.page = 0;
+    this.columns = [0, WIDTH - 1];
+    this.pages = [0, this.pageCount - 1];
+    this.state = 'control';
+    this.single = false;
+    this.needed = 0;
+    this.rmw = null;
+    this.locked = false;
+    this.edits++;
   }
 
   /** A command byte, as the SPI version of the chip takes it while its DC pin is low. */
@@ -151,8 +191,13 @@ export class Oled implements I2cDevice {
       if (--this.needed === 0) this.finish(this.opcode, this.pending);
       return;
     }
-    // Commands that carry arguments. The SH1106 has no addressing modes and no scrolling: those bytes take no arguments there.
+    if (this.locked && byte !== 0xfd) return;
+    // Commands that carry arguments. The SH1106 has no addressing modes and no scrolling: those bytes take no arguments there,
+    // but it has the DC-DC control (0xAD, one argument). The SSD1309 has the command lock and the SSD1305 the extra ones listed above.
     const args = new Map<number, number>([[0x20, 1], [0x21, 2], [0x22, 2], [0x81, 1], [0x8d, 1], [0xd3, 1], [0xd5, 1], [0xd9, 1], [0xda, 1], [0xdb, 1], [0xa8, 1], [0x26, 6], [0x27, 6], [0x29, 5], [0x2a, 5], [0xa3, 2]]);
+    if (this.controller === 'sh1106') args.set(0xad, 1);
+    if (this.controller === 'ssd1309') args.set(0xfd, 1);
+    if (this.controller === 'ssd1305') for (const [code, count] of [[0x82, 1], [0x91, 4], [0x23, 1], [0xab, 5], [0xd8, 1]]) args.set(code, count);
     const count = this.controller === 'sh1106' && [0x20, 0x21, 0x22, 0x26, 0x27, 0x29, 0x2a, 0xa3].includes(byte) ? undefined : args.get(byte);
     if (count) {
       this.opcode = byte;
@@ -169,7 +214,12 @@ export class Oled implements I2cDevice {
     else if (byte === 0xa4 || byte === 0xa5) this.allOn = byte === 0xa5;
     else if (byte === 0xa0 || byte === 0xa1) this.flipX = byte === 0xa1;
     else if (byte === 0xc0 || byte === 0xc8) this.flipY = byte === 0xc8;
-    else if (byte === 0x2e) this.scrolling = false;
+    else if (this.controller === 'sh1106' && byte === 0xe0) this.rmw = this.column;
+    else if (this.controller === 'sh1106' && byte === 0xee) {
+      // The end of a read-modify-write puts the column back where the sequence began.
+      if (this.rmw !== null) this.column = this.rmw;
+      this.rmw = null;
+    } else if (byte === 0x2e) this.scrolling = false;
     else if (byte === 0x2f) {
       this.scrolling = this.scroll !== null;
       this.scrollSince = this.timeOf?.() ?? 0;
@@ -181,6 +231,7 @@ export class Oled implements I2cDevice {
     const [a, b] = args;
     if (opcode === 0x20) this.mode = a & 3;
     else if (opcode === 0xd3) this.offset = a & 63;
+    else if (opcode === 0xfd) this.locked = a === 0x16;
     else if (opcode === 0xa3) {
       this.fixedRows = Math.min(a & 63, this.rows);
       this.scrollRows = Math.max(1, Math.min(b & 127, this.rows - this.fixedRows));
@@ -213,7 +264,7 @@ export class Oled implements I2cDevice {
     if (!this.on) return rows;
     const steps = this.steps();
     const scroll = this.scrolling ? this.scroll : null;
-    const skip = this.controller === 'sh1106' ? SH1106_SKIP : this.width < WIDTH ? SMALL_SKIP : 0;
+    const skip = this.controller === 'sh1106' ? SH1106_SKIP : this.controller === 'ssd1305' ? SSD1305_SKIP : this.width < WIDTH ? SMALL_SKIP : 0;
     for (let column = 0; column < this.width; column++) {
       for (let row = 0; row < this.rows; row++) {
         // A vertical scroll moves the rows of its area up, and those that leave at the top come back at the bottom.
@@ -224,10 +275,11 @@ export class Oled implements I2cDevice {
         // The display offset puts the start line lower on the screen; the start line moves the picture up. Both wrap around.
         const source = (((shown - this.offset + this.startLine) % this.rows) + this.rows) % this.rows;
         // A horizontal scroll moves the pages it covers sideways, and what leaves one side comes back on the other.
-        let from = column;
+        let from = column + skip;
         const page = source >> 3;
-        if (scroll && page >= scroll.first && page <= scroll.last) from = (column + (scroll.right ? -steps : steps) + this.width * (Math.ceil(steps / this.width) + 1)) % this.width;
-        const lit = this.allOn || ((this.memory[page * this.stride + from + skip] >> (source & 7)) & 1) === 1;
+        // The memory has 128 columns whatever the module shows (the 64 wide one shows the middle of them), and the scroll wraps over all of them.
+        if (scroll && page >= scroll.first && page <= scroll.last) from = (((from + (scroll.right ? -steps : steps)) % WIDTH) + WIDTH) % WIDTH;
+        const lit = this.allOn || ((this.memory[page * this.stride + from] >> (source & 7)) & 1) === 1;
         if (lit === this.inverse && !this.allOn) continue;
         // The usual modules are wired so that the image is upright with both flips on, which is what libraries send.
         const x = this.flipX ? column : this.width - 1 - column;
@@ -250,18 +302,23 @@ export class OledSpi implements SpiDevice {
   readonly modes = [0, 3];
   private cs = 1;
   private dc = 0;
+  /** The reset pin (active low); with nothing wired to it the screen is never held in reset. */
+  private res = 1;
 
-  constructor(rows = 64, controller: 'ssd1306' | 'sh1106' = 'ssd1306') {
+  constructor(rows = 64, controller: OledController = 'ssd1306') {
     this.screen = new Oled(rows, controller);
   }
 
-  step([cs, , , dc]: number[]): void {
+  step([cs, , , dc, res = 1]: number[]): void {
+    // A low level on RES resets the controller; it listens again when the pin goes back up.
+    if (!res && this.res) this.screen.reset();
+    this.res = res;
     this.cs = cs;
     this.dc = dc;
   }
 
   selected(): boolean {
-    return this.cs === 0;
+    return this.cs === 0 && this.res === 1;
   }
 
   transfer(byte: number): number {

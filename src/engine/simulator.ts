@@ -102,7 +102,7 @@ export class Simulator {
   private devices = new Map<string, { inputs: number[]; device: Device; /** Signal of the output pin of a device that has one. */ output?: number; /** The board and SPI bus it answers on. */ spi?: { board: Board; bus: number } }>();
   private pendingBoards: { path: string; part: Part }[] = [];
   private onEvent?: () => void;
-  private pendingDevices: { path: string; type: keyof typeof DEVICES; pins: number; rows?: number; controller?: 'sh1106' }[] = [];
+  private pendingDevices: { path: string; type: keyof typeof DEVICES; pins: number; rows?: number; controller?: Part['controller'] }[] = [];
   /** Potentiometer signal -> its level, 0 to 1023. */
   private levels = new Map<number, number>();
   /** Signal 0 is the constant low used by unconnected inputs. */
@@ -695,7 +695,8 @@ export class Simulator {
     for (const { inputs, device } of this.devices.values()) {
       // The sensor reads a voltage, not a level: a knob wired to its pin T gives it the whole range.
       if (device instanceof Thermometer) device.level = this.levels.get(inputs[2]) ?? this.values[inputs[2]] * 1023;
-      device.step(inputs.map((signal) => this.values[signal]), this.time);
+      // The reset pin of an SPI screen is active low: with no wire on it the screen is not in reset.
+      device.step(inputs.map((signal, index) => (device instanceof OledSpi && index === 4 && !signal ? 1 : this.values[signal])), this.time);
     }
   }
 

@@ -58,7 +58,7 @@ const BUILT_IN: Extension[] = [
     name: 'extPico',
     description: 'extPicoText',
     parts: ['pico'],
-    examples: [{ id: 'pico', title: 'picoExamples', ids: ['pico-blink', 'pico-fade', 'pico-oled', 'pico-thermo', 'pico-rtc', 'pico-eeprom'] }],
+    examples: [{ id: 'pico', title: 'picoExamples', ids: ['pico-blink', 'pico-fade', 'pico-oled', 'pico-oled-spi', 'pico-thermo', 'pico-rtc', 'pico-eeprom'] }],
   },
   {
     id: 'attiny',

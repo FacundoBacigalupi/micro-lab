@@ -980,6 +980,18 @@ const picoOled = sketch(
   ]),
 );
 
+const picoOledSpi = sketch(
+  'pico-oled-spi',
+  chip('ex-pico-oled-spi', 'Raspberry Pi Pico: pantalla OLED por SPI', [
+    ['u', 'pico'],
+    // CS on GP17, SCK on GP18, MOSI on GP19, DC on GP20 and RES on GP21.
+    ['d', 'oledspi', ['u', 17], ['u', 18], ['u', 19], ['u', 20], ['u', 21]],
+    ['sck', 'probe', ['u', 18]],
+    ['mosi', 'probe', ['u', 19]],
+    ['dc', 'probe', ['u', 20]],
+  ]),
+);
+
 const mux4 = chip('ex-mux-4', 'Multiplexor 4 a 1', [
   ['I0', 'switch'],
   ['I1', 'switch'],
@@ -1176,6 +1188,7 @@ export const EXAMPLES: ChipDef[] = [
   picoEeprom,
   picoFade,
   picoOled,
+  picoOledSpi,
   picoThermo,
   picoClock,
 ];

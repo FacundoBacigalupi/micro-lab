@@ -12,7 +12,7 @@ import { pinsOf } from '../src/engine/parts';
 import { Eeprom25 } from '../src/engine/eeprom';
 import { i2cBits, i2cWaveform } from '../src/engine/i2c';
 import { waveform } from '../src/engine/spi';
-import { Oled } from '../src/engine/oled';
+import { Oled, OledSpi } from '../src/engine/oled';
 import { I2cBus } from '../src/engine/i2c';
 import { RealTimeClock } from '../src/engine/rtc';
 import { Thermometer } from '../src/engine/thermo';
@@ -1866,6 +1866,59 @@ describe('OLED screen', () => {
     expect(moving).not.toEqual(still);
     expect(lit(moving)).toBe(lit(still));
   }, 120000);
+  it('scrolls the 64×48 module over the 128 columns of its memory, not over the 64 it shows', () => {
+    let now = 0;
+    const oled = new Oled(48);
+    oled.timeOf = () => now;
+    send(oled, [0x00, 0xaf, 0xa1, 0xc8]);
+    // One dot at column 100 of the memory, which the module does not show (it shows columns 32 to 95).
+    send(oled, [0x00, 0xb0, 0x04, 0x16]);
+    send(oled, [0x40, 0b1]);
+    expect(oled.bitmap().some((byte) => byte !== 0)).toBe(false);
+    // Left, one column at each step of 5 frames: after 5 steps it is at column 95 of the memory, the last one on the screen.
+    send(oled, [0x00, 0x27, 0, 0, 0, 5, 0, 0xff, 0x2f]);
+    now = 5 * 48.5;
+    expect(pixel(oled, 63, 0)).toBe(1);
+    // What leaves on the left of the memory comes back on its right: after 150 steps the dot is at column 78, which is x = 46.
+    now = 150.5 * 5 * (1000 / 104);
+    expect(pixel(oled, 46, 0)).toBe(1);
+  });
+  it('goes back to the column where a read-modify-write began, and takes the DC-DC argument, on the SH1106', () => {
+    const oled = new Oled(64, 'sh1106');
+    send(oled, [0x00, 0xaf, 0xa1, 0xc8, 0xb0, 0x02, 0x10]);
+    // DC-DC control with its argument (0x8B): the argument must not be taken for a command (0x0B would move the column).
+    send(oled, [0x00, 0xad, 0x0b]);
+    send(oled, [0x00, 0xe0]);
+    send(oled, [0x40, 0b1, 0b1, 0b1]);
+    send(oled, [0x00, 0xee]);
+    send(oled, [0x40, 0b11]);
+    // The three bytes of the sequence were written at columns 2 to 4 of memory (0 to 2 on the screen), and the next one went back to column 2.
+    expect([pixel(oled, 0, 0), pixel(oled, 1, 0), pixel(oled, 2, 0)]).toEqual([1, 1, 1]);
+    expect(pixel(oled, 0, 1)).toBe(1);
+    expect(pixel(oled, 1, 1)).toBe(0);
+  });
+  it('ignores every command but the unlock while an SSD1309 is locked', () => {
+    const oled = new Oled(64, 'ssd1309');
+    send(oled, [0x00, 0xaf, 0xa1, 0xc8, 0xb0, 0x00, 0x10]);
+    send(oled, [0x00, 0xfd, 0x16]);
+    // Locked: the picture goes in at the column where it was, and the command to move the column does nothing.
+    send(oled, [0x00, 0x05]);
+    send(oled, [0x40, 0b1]);
+    expect(pixel(oled, 0, 0)).toBe(1);
+    send(oled, [0x00, 0xfd, 0x12, 0xb0, 0x05, 0x10]);
+    send(oled, [0x40, 0b1]);
+    expect(pixel(oled, 5, 0)).toBe(1);
+    expect(pixel(oled, 1, 0)).toBe(0);
+  });
+  it('shows the memory of an SSD1305 from its fifth column and takes the arguments of its extra commands', () => {
+    const oled = new Oled(64, 'ssd1305');
+    send(oled, [0x00, 0xaf, 0xa1, 0xc8, 0xb0, 0x04, 0x10]);
+    // Brightness of the banks, the look-up table and the area color, each with its arguments.
+    send(oled, [0x00, 0x82, 0x7f, 0x91, 0x3f, 0x3f, 0x3f, 0x3f, 0xd8, 0x00]);
+    send(oled, [0x40, 0b1]);
+    expect(pixel(oled, 0, 0)).toBe(1);
+    expect(oled.bitmap().length).toBe(64 * 16);
+  });
   it('scrolls up and sideways at once, with a vertical area', () => {
     let now = 0;
     const oled = new Oled();
@@ -2026,6 +2079,33 @@ describe('OLED on SPI', () => {
     const bits = sim.screen('d')!.bits;
     const lit = [...bits].reduce((n, byte) => n + byte.toString(2).replace(/0/g, '').length, 0);
     expect(lit).toBeGreaterThan(200);
+  });
+  it('shows what the Pico draws through SPI, with a pulse on RES first', { timeout: 120_000 }, () => {
+    const example = EXAMPLES.find((e) => e.id === 'ex-pico-oled-spi')!;
+    const sim = new Simulator(example.circuit, () => undefined);
+    // The sketch pulses RES (GP21) low at the start: the screen was reset, and then it listens.
+    let low = 0;
+    sim.advance(1500, () => {
+      if (!sim.pin('u', 'o', 21)) low++;
+    });
+    expect(low).toBeGreaterThan(0);
+    const lit = [...sim.screen('d')!.bits].reduce((n, byte) => n + byte.toString(2).replace(/0/g, '').length, 0);
+    expect(lit).toBeGreaterThan(200);
+  });
+  it('resets when RES goes low, listens only while it is high, and takes an unwired RES as high', () => {
+    const screen = new OledSpi();
+    // Nothing wired to RES: the level list has only four, as before there was a pin.
+    screen.step([0, 0, 0, 0]);
+    expect(screen.selected()).toBe(true);
+    screen.screen.sendCommand(0xaf);
+    screen.screen.sendCommand(0xa7);
+    expect(screen.screen.bitmap().length).toBe(64 * 16);
+    // RES low: the controller goes back to its defaults (display off, not inverted) and does not listen.
+    screen.step([0, 0, 0, 0, 0]);
+    expect(screen.selected()).toBe(false);
+    screen.step([0, 0, 0, 0, 1]);
+    expect(screen.selected()).toBe(true);
+    expect([...screen.screen.bitmap()].every((byte) => byte === 0)).toBe(true);
   });
 });
 
