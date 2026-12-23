@@ -612,7 +612,8 @@ describe('Pico fast path against the full decoder', () => {
     const at = (n: number) => FLASH + n * 2;
     const fn = [t.memImm(0x6000, 1, 7, 7), t.movs(2, 9), t.subi8(2, 1), t.bcc(1, RAM + 0x406, RAM + 0x404), t.memImm(0x6800, 0, 6, 3), t.bx(14), t.nop(), t.nop()];
     const patched = (t.memImm(0x6000, 1, 7, 7) | (t.movs(2, 3) << 16)) >>> 0;
-    const build = (patchAt: number | null) =>
+    // `last` patches the last halfword of the function (its `bx lr`) with a store of a halfword, which is where the range of decoded code ends.
+    const build = (patchAt: number | null, last = false) =>
       peripheralImage((code, pc) => {
         const poolSlots: number[] = [];
         const load = (rt: number) => {
@@ -631,18 +632,20 @@ describe('Pico fast path against the full decoder', () => {
           code.push(t.cmpi(2, patchAt));
           code.push(t.bcc(1, pc(), pc() + 2 + 4));
           load(0);
-          code.push(t.memImm(0x6000, 0, 4, 0));
+          code.push(last ? t.memImm(0x8000, 0, 4, 5) : t.memImm(0x6000, 0, 4, 0));
         }
         code.push(t.b(pc(), top));
         if (code.length % 2) code.push(t.nop());
         const pool = code.length;
-        const words32 = [fn[0] | (fn[1] << 16), fn[2] | (fn[3] << 16), fn[4] | (fn[5] << 16), fn[6] | (fn[7] << 16), patched];
+        const words32 = [fn[0] | (fn[1] << 16), fn[2] | (fn[3] << 16), fn[4] | (fn[5] << 16), fn[6] | (fn[7] << 16), last ? t.bx(3) : patched];
         words32.forEach((w) => code.push(w & 0xffff, (w >>> 16) & 0xffff));
         poolSlots.forEach((slot, n) => (code[slot] = t.ldrLit(0, (at(pool + n * 2) - ((at(slot) + 4) & ~3)) >> 2)));
       });
     for (const [name, program, actions] of [
       ['a store of the program', build(50), {}],
       ['a write from outside', build(null), { 1: (chip: Inner) => chip.chip.writeUint32(RAM + 0x400, patched) }],
+      // The store lands on the very last halfword of the decoded code: the end of the range counts.
+      ['a store to the last halfword', build(50, true), {}],
     ] as const) {
       const slices = slicesOf(21, 0.5);
       const results = (['full', 'table', 'blocks'] as const).map((way) => run(program, way, slices, actions));
@@ -653,5 +656,50 @@ describe('Pico fast path against the full decoder', () => {
       expect(results[2].blocks).toBeGreaterThan(0);
       expect(results[2].slow).toBeLessThan(200);
     }
+  });
+  it('drops the blocks made before the first code in the RAM was seen, which have no checks for stores to it', { timeout: 300_000 }, () => {
+    // A loop that stores a word to a place in the RAM is reached often enough to be compiled while the only code is in the flash. Then a function
+    // in the RAM runs for the first time, and afterwards the same loop is pointed at the function and overwrites it with nops. The compiled
+    // loop must have been thrown away when the code in the RAM was first decoded, or it never notices that it wrote code.
+    const code: number[] = [];
+    const pc = () => FLASH + code.length * 2;
+    const pool = [RAM + 0x400, RAM + 0x600, 0xbf00bf00, (t.movs(3, 7) | (t.adds(0, 0, 3) << 16)) >>> 0, (t.bx(14) | (t.nop() << 16)) >>> 0, RAM + 0x401];
+    const loads: [number, number, number][] = [];
+    const lit = (rt: number, n: number) => {
+      loads.push([code.length, rt, n]);
+      code.push(0);
+    };
+    lit(4, 0);
+    lit(1, 1);
+    lit(5, 2);
+    lit(7, 5);
+    lit(0, 3);
+    code.push(t.memImm(0x6000, 0, 4, 0));
+    lit(0, 4);
+    code.push(t.memImm(0x6000, 0, 4, 1), t.movs(0, 0));
+    const outer = pc();
+    // The inner loop is reached 30 times before the function is called, which is more than it takes to be compiled.
+    code.push(t.movs(2, 30));
+    const again = pc();
+    // The jump to the next halfword makes the loop start where a jump lands, as a compiled block only does (the first store is made inside it).
+    code.push(t.movs(6, 0), t.b(pc() + 2, pc() + 4));
+    const loop = pc();
+    code.push(t.memImm(0x6000, 5, 1, 0), t.addi8(6, 1), t.cmpi(6, 4));
+    code.push(t.bcc(1, pc(), loop));
+    code.push(t.subi8(2, 1), t.bcc(1, pc() + 2, again));
+    code.push(t.movs(3, 0), t.blx(7), t.hi(2, 1, 4));
+    code.push(t.b(pc(), outer));
+    if (code.length % 2) code.push(t.nop());
+    const base = code.length;
+    pool.forEach((word) => code.push(word & 0xffff, word >>> 16));
+    loads.forEach(([slot, rt, n]) => (code[slot] = t.ldrLit(rt, (FLASH + (base + n * 2) * 2 - ((FLASH + slot * 2 + 4) & ~3)) >> 2)));
+    const program = words(code);
+    const slices = slicesOf(33, 0.4);
+    const results = (['full', 'table', 'blocks'] as const).map((way) => run(program, way, slices));
+    expect(same(results[1])).toEqual(same(results[0]));
+    expect(same(results[2])).toEqual(same(results[0]));
+    // The function ran with its first instruction in place once, and then only as the nops that replaced it: R3 stayed 0 and R0 is the 7 of the first call.
+    expect(results[0].registers[0]).toBe(7);
+    expect(results[2].blocks).toBeGreaterThan(0);
   });
 });
