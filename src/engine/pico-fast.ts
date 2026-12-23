@@ -12,6 +12,12 @@ export interface SimClock {
   createAlarm(callback: () => void): { schedule(deltaNanos: number): void };
 }
 
+/** What the chip keeps for a peripheral that the program reaches by a word access. */
+interface Page {
+  readUint32(offset: number): number;
+  writeUint32Atomic(offset: number, value: number, atomicType: number): void;
+}
+
 /** How many times the program reaches a place by a jump before it is compiled into a block. */
 const HOT = 24;
 
@@ -60,6 +66,8 @@ export class PicoFast {
   private readonly env: BlockEnv;
   /** How many bytes of the flash from its start the tables cover: the program, and nothing else is ever run here. */
   private readonly bytes: number;
+  /** The peripheral of each 16 KB page of the 0x4... addresses, found once (null where there is none). */
+  private readonly pages: (Page | null | undefined)[] = new Array(0x10000).fill(undefined);
 
   constructor(
     private readonly chip: RP2040,
@@ -129,30 +137,54 @@ export class PicoFast {
    * `kind` is 1 to 3 for a store of a word, halfword or byte, and 4 to 8 for a load of a word, halfword, byte, signed byte and signed halfword.
    */
   private io(address: number, value: number, kind: number, spent: number): number {
-    const { chip, clock, state } = this;
+    const { clock, state } = this;
     const cycleNanos = this.cycleNanos;
     clock.tick((state[4] + spent) * cycleNanos);
     state[4] = -spent;
-    let result = 0;
-    if (address >>> 28 === 0xd) {
-      // The SIO takes no extra cycle.
-      state[5] = 1;
-      if (kind <= 3) this.write32(address, value);
-      else result = chip.readUint32(address);
-    } else {
-      state[5] = kind <= 3 ? 5 : 4;
-      const word = kind === 1 || kind === 4;
-      const half = kind === 2 || kind === 5 || kind === 8;
-      if (kind <= 3) {
-        if (word) this.write32(address, value);
-        else if (half) this.write16(address, value);
-        else this.write8(address, value);
-      } else result = word ? chip.readUint32(address) : half ? chip.readUint16(address) : chip.readUint8(address);
-    }
-    state[3] = (Math.min(this.end, clock.nextAlarm ? clock.nextAlarm.nanos : Infinity) - clock.nanos) / this.cycleNanos + spent;
+    // The SIO takes no extra cycle, the peripherals three or four.
+    state[5] = address >>> 28 === 0xd ? 1 : kind <= 3 ? 5 : 4;
+    const result = this.access(address, value, kind);
+    const alarm = clock.nextAlarm;
+    state[3] = (Math.min(this.end, alarm ? alarm.nanos : Infinity) - clock.nanos) / this.cycleNanos + spent;
     state[2] = 1;
     if (this.core.interruptsUpdated || this.cycleNanos !== cycleNanos) state[6] = 1;
     return result;
+  }
+
+  /**
+   * The access itself: the chip's own code, but a word goes straight to the SIO or to the peripheral that owns the page (the chip finds it
+   * in a table of far apart numbers, which is the slowest part of an access), as the chip does after its own checks.
+   */
+  private access(address: number, value: number, kind: number): number {
+    const { chip } = this;
+    if (kind === 1 || kind === 4) {
+      if (address >>> 28 === 0xd) {
+        const offset = address - 0xd0000000;
+        if (kind === 1) {
+          this.chip.sio.writeUint32(offset, value);
+          return 0;
+        }
+        return this.chip.sio.readUint32(offset);
+      }
+      const page = (address >>> 14) & 0xffff;
+      let peripheral = this.pages[page];
+      if (peripheral === undefined) peripheral = this.pages[page] = (chip as unknown as { findPeripheral(address: number): Page | undefined }).findPeripheral(address) ?? null;
+      if (peripheral !== null) {
+        if (kind === 4) return peripheral.readUint32(address & 0x3fff);
+        peripheral.writeUint32Atomic(address & 0xfff, value, (address & 0x3000) >> 12);
+        return 0;
+      }
+      if (kind === 1) this.write32(address, value);
+      else return chip.readUint32(address);
+      return 0;
+    }
+    const half = kind === 2 || kind === 5 || kind === 8;
+    if (kind <= 3) {
+      if (half) this.write16(address, value);
+      else this.write8(address, value);
+      return 0;
+    }
+    return half ? chip.readUint16(address) : chip.readUint8(address);
   }
 
   /** Makes the block that starts at `index`; when it is not worth it, the place is marked so that it is not tried again. */
@@ -900,13 +932,9 @@ export class PicoFast {
           clock.tick(cycles * cycleNanos);
           cycles = 0;
           ran = true;
-          const { chip } = this;
           ok = true;
-          if (store) {
-            if (word) this.write32(address, r[reg]);
-            else if (half) this.write16(address, r[reg]);
-            else this.write8(address, r[reg]);
-          } else value = word ? chip.readUint32(address) : half ? chip.readUint16(address) : chip.readUint8(address);
+          if (store) this.access(address, r[reg], memKind);
+          else value = this.access(address, 0, memKind);
           extra = region === 0xd ? 0 : store ? 4 : 3;
           cycleNanos = this.cycleNanos;
           budget = (Math.min(end, clock.nextAlarm ? clock.nextAlarm.nanos : Infinity) - clock.nanos) / cycleNanos;
