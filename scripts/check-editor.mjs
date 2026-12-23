@@ -252,6 +252,11 @@ log((await ev(`document.querySelectorAll('#scene .part').length`)) !== mainParts
     const moved = await ev(`(()=>{const m=/translate\\(([-\\d.]+) ([-\\d.]+)\\)/.exec(document.querySelector('#scene [data-part="${shown}"]').getAttribute('transform'));return m?[+m[1],+m[2]]:null})()`);
     log(!!moved && `translate(${moved[0]} ${moved[1]})` !== startAt, 'and the press went on as a drag of that part (' + startAt + ' to ' + moved + ')');
     log((await ev(`JSON.stringify(document.querySelector('#scene').getBoundingClientRect())`)) !== null && boxBefore !== null, 'the board is still there');
+    // A right click on the empty second pane makes that tab the main one and opens the board menu there.
+    const box = JSON.parse(await ev(`JSON.stringify(document.querySelector('#board2').getBoundingClientRect())`));
+    await click(box.x + 8, box.y + box.height - 8, 'right');
+    await wait(300);
+    log((await ev(`document.querySelectorAll('.menu-item').length`)) > 0, 'a right click in the second pane opens the board menu on that tab');
   }
 }
 

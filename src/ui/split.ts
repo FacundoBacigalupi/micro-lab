@@ -24,7 +24,7 @@ const KEY = 'micro-lab.split';
 
 /**
  * A second pane beside the board, with another tab in it: it runs live, so two circuits can be watched side by side.
- * Switches and buttons work in it, and the view can be moved and zoomed; pressing a part or a pin there makes it the main one in place (the panes swap) and the press goes on as an edit there.
+ * Switches and buttons work in it, and the view can be moved and zoomed; pressing a part, a pin or a wire there, Shift+press or a right click makes it the main one in place (the panes swap) and the press goes on as an edit there.
  */
 export class Split {
   on = localStorage.getItem(KEY) === '1';
@@ -47,6 +47,7 @@ export class Split {
   flipped = false;
 
   constructor(private readonly host: SplitHost) {
+    this.svg.addEventListener('contextmenu', (e) => e.preventDefault());
     this.svg.addEventListener('pointerdown', (e) => this.down(e));
     this.svg.addEventListener('pointermove', (e) => this.move(e));
     this.svg.addEventListener('pointerup', (e) => this.up(e));
@@ -183,7 +184,7 @@ export class Split {
       const points = paths.get(w.id);
       if (!points) return '';
       const d = 'M' + points.map((p) => `${p.x} ${p.y}`).join(' L');
-      return `<g class="wire ${level(w.from.part, w.from.pin) ? 'high' : ''}"><path class="line" d="${d}"/></g>`;
+      return `<g data-pane-wire="${escapeHtml(w.id)}" class="wire ${level(w.from.part, w.from.pin) ? 'high' : ''}"><path class="grab" d="${d}"/><path class="line" d="${d}"/></g>`;
     };
     const part = (p: Part) =>
       `<g data-part="${escapeHtml(p.id)}" class="part" transform="translate(${p.x} ${p.y})">${drawPart(p, (side, i) => sim.pin(p.id, side, i), this.host.extra(sim, p))}</g>`;
@@ -217,7 +218,10 @@ export class Split {
     const id = (event.target as Element).closest<SVGElement>('[data-part]')?.dataset.part;
     const part = id ? circuit.parts.find((p) => p.id === id) : undefined;
     // Anything but a switch or a button is edited: the tab takes the place of the main board and gets this press.
-    if (part && part.type !== 'switch' && part.type !== 'button' && event.button === 0 && this.target) return this.takeOver(event);
+    // So is a wire, a press with Shift (a box selection) and a right click anywhere (the menus).
+    const onWire = !!(event.target as Element).closest('[data-pane-wire]');
+    const edits = (!!part && part.type !== 'switch' && part.type !== 'button') || onWire || event.shiftKey || event.button === 2;
+    if (edits && (event.button === 0 || event.button === 2) && this.target) return this.takeOver(event);
     this.svg.setPointerCapture(event.pointerId);
     if (part?.type === 'button') {
       sim.setSource(part.id, true);

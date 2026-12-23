@@ -39,7 +39,6 @@ Everyone hosts it on their own machine, so it has to be easy to install and open
 
 ## Signal
 
-- [ ] Delay in wires: analog pins of boards and the I²C lines (SDA, SCL) are still not delayed
 - [ ] The pulse along a wire is redrawn about 20 times a second (it looks choppy) and only for wires on the main board: smooth it (draw the pulses apart from the board) and show it in the second pane too
 - [ ] Pulses of wires that change level and come back between two redraws are lost (the changes are coalesced); count the edges of each wire instead of comparing levels
 
@@ -52,7 +51,6 @@ Everyone hosts it on their own machine, so it has to be easy to install and open
 
 ## Editor comfort
 
-- [ ] Editor in the second pane: it takes over the main board on the first press on a part, but wires, notes, the box selection and the menus still need the press to start on a part or the «Edit this one» button
 
 ## Known limitations to fix
 
