@@ -126,6 +126,8 @@ export interface Extra {
   clock?: string;
   /** Degrees a temperature sensor reports. */
   temp?: number;
+  /** What a chip says about its emulator while it is not running: still loading, or it could not be loaded. */
+  chip?: 'loading' | 'failed';
   /** Frequency a buzzer sounds at, in Hz. */
   pitch?: number;
   /** 0 to 1, for a light driven with PWM. */
@@ -150,6 +152,7 @@ export function drawPart(part: Part, level: (side: 'i' | 'o', index: number) => 
       svg += `<circle class="pin ${high ? 'high' : ''}" cx="${p.x}" cy="${p.y}" r="5" data-side="io" data-pin="${index}"/>`;
     };
     for (let i = 0; i < slotCount(mcu); i++) pin(i);
+    if (extra.chip) svg += `<text class="value" x="${w / 2}" y="${h / 2}" text-anchor="middle">${t(extra.chip === 'loading' ? 'chipLoading' : 'chipFailed')}</text>`;
     return svg;
   } else if (isBox(part)) {
     svg += `<rect class="body chip" width="${w}" height="${h}" rx="6"/>`;

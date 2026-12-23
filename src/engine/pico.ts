@@ -41,6 +41,7 @@ class LazyPico implements Mcu {
   private readonly spi = new Map<number, SpiDevice[]>();
   private readonly spiWatch = new Map<number, boolean>();
   private sent = '';
+  private failed = false;
   onChange: (time: number) => void = () => {};
   onLines?: (time: number) => void;
 
@@ -63,7 +64,15 @@ class LazyPico implements Mcu {
       this.inner = chip;
       chip.run(this.now);
       this.onChange(chip.time);
+    }).catch(() => {
+      // The emulator did not arrive (no network, a blocked file): the chip stays idle and says so.
+      this.failed = true;
+      this.onChange(this.now);
     });
+  }
+
+  get status(): 'loading' | 'failed' | undefined {
+    return this.inner ? undefined : this.failed ? 'failed' : 'loading';
   }
 
   get time(): number {
@@ -85,7 +94,9 @@ class LazyPico implements Mcu {
     this.inner?.setAnalog(pin, level);
   }
   drive(pin: number, external: number | null): number {
-    return this.inner ? this.inner.drive(pin, external) : (external ?? 0);
+    if (this.inner) return this.inner.drive(pin, external);
+    // With no chip yet nothing drives the pins: an I²C line idles high (its pull-up), and every other pin is as wired.
+    return external ?? (PICO.i2c!.some((bus) => bus.sda.pin === pin || bus.scl.pin === pin) ? 1 : 0);
   }
   analogOutput(pin: number): number | null {
     return this.inner ? this.inner.analogOutput(pin) : null;

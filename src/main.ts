@@ -774,6 +774,7 @@ function extraOf(part: Part, s: Simulator = sim, path: string = pathOf(part.id),
   if (part.type === 'oled' || part.type === 'oledspi') return { bits: s.screen(path)?.bits, contrast: s.screen(path)?.contrast };
   if (part.type === 'thermo') return { temp: s.temperature(path) };
   if (part.type === 'rtc') return { clock: s.clockText(path) };
+  if (modelOf(part.type)) return { chip: s.chipStatus(path) };
   const trace = glow.trace(part.id);
   // Only the lights of the board itself are recorded; a switch shows at once.
   if (main && part.type === 'led' && !readOnly() && running && trace.length > 2) return { brightness: duty(trace, s.time, GLOW_WINDOW) };

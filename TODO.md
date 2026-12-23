@@ -34,7 +34,6 @@ Everyone hosts it on their own machine, so it has to be easy to install and open
 
 Left over from the last round of work: each one can be fixed without a design decision.
 
-- [ ] The Pico chip sits idle until its emulator arrives (a moment after the first Pico appears) and does not show that it is loading; show it, and keep the idle chip from answering I²C or SPI as if nobody were there
 - [ ] Only the selection of the active tab is remembered between visits; keep one per tab
 - [ ] The OLED on SPI only has an Arduino example: add one for the Pico, and a reset pin (RES)
 - [ ] Not seen in a browser yet: the sensor of the Pico, the clock at midnight (Uno and Pico) and the single dots of the OLED

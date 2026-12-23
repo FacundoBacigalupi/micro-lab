@@ -712,6 +712,11 @@ export class Simulator {
     return screen instanceof Oled ? { bits: screen.bitmap(), version: screen.version, contrast: screen.contrast } : undefined;
   }
 
+  /** `loading` while the emulator of the chip at a path is still being fetched, `failed` if it never came; nothing once it runs. */
+  chipStatus(path: string): 'loading' | 'failed' | undefined {
+    return this.boards.find((b) => b.path === path)?.arduino.status;
+  }
+
   /** The time (hh:mm:ss) that the clock at a path shows. */
   clockText(path: string): string | undefined {
     const device = this.devices.get(path)?.device;
@@ -862,13 +867,13 @@ export class Simulator {
     return this.boards.find((b) => b.path === path)?.arduino.serial ?? '';
   }
 
-  /** Current level of a pin, e.g. `pin('g1', 'o', 0)`. */
   /** How many times the level of a pin changed since the simulation was made (it only grows). */
   flips(path: string, side: 'i' | 'o', index: number): number {
     const signal = this.pins.get(`${path}:${side}${index}`);
     return signal === undefined ? 0 : (this.changes[signal] ?? 0);
   }
 
+  /** Current level of a pin, e.g. `pin('g1', 'o', 0)`. */
   pin(path: string, side: 'i' | 'o', index: number): number {
     const signal = this.pins.get(`${path}:${side}${index}`);
     return signal === undefined ? 0 : this.values[signal];

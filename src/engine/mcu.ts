@@ -22,6 +22,8 @@ export interface Mcu {
   onChange: (time: number) => void;
   /** Only the lines of a bus moved (I²C or SPI): the circuit may look at just those pins, which is much cheaper than `onChange`. */
   onLines?: (time: number) => void;
+  /** `loading` while the emulator itself is still being fetched (the chip sits idle), `failed` if it could not be; absent when it runs. */
+  readonly status?: 'loading' | 'failed';
   run(until: number): void;
   send(text: string): void;
   /** Puts a level from 0 to 1023 (0 to 5 V) on an analog pin. */
