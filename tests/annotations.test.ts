@@ -50,6 +50,16 @@ describe('annotated examples', () => {
       }
     }
   });
+  it('leave a gap between the parts of every example', () => {
+    const bad: string[] = [];
+    for (const def of EXAMPLES) {
+      const solid = def.circuit.parts.filter((p) => p.type !== 'frame' && p.type !== 'note');
+      solid.forEach((a, i) => {
+        for (const b of solid.slice(i + 1)) if (overlap(box(a), { x: box(b).x - 10, y: box(b).y - 4, w: box(b).w + 20, h: box(b).h + 8 })) bad.push(`${def.id}: ${a.id} and ${b.id}`);
+      });
+    }
+    expect(bad).toEqual([]);
+  });
   it('draw an arrow for every note that points', () => {
     for (const def of EXAMPLES) for (const note of def.circuit.parts.filter((p) => p.target)) expect(draw.arrowPath(note, def.circuit.parts), `${def.id}: ${note.id}`).not.toBeNull();
   });

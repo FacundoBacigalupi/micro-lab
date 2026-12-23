@@ -6,6 +6,9 @@ import type { BuiltinType, ChipDef, Circuit, Part } from './types';
 /** `'part'` or `['part', outputPin]`. */
 type Ref = string | [string, number];
 
+/** How tall the parts that are taller than a gate are, so that the automatic layout leaves room for them. */
+const TALL: Partial<Record<BuiltinType, number>> = { arduino: 280, oled: 170, oledspi: 170, eeprom: 120, thermo: 120, rtc: 90, lcd: 160, matrix: 160, servo: 100, buzzer: 80, hex: 100, seg7: 150 };
+
 /**
  * Small builder for the built-in library: list the parts with what feeds each
  * input, and the layout is computed from the depth of every part.
@@ -32,7 +35,7 @@ export function chip(id: string, name: string, parts: [string, BuiltinType | `ch
   for (const [key, type, ...refs] of parts) {
     const column = type === 'led' || type === 'hex' || type === 'probe' ? last : depth.get(key)!;
     const y = bottoms.get(column) ?? 40;
-    bottoms.set(column, y + Math.max(60, type === 'arduino' ? 280 : refs.length * 20 + 20) + 40);
+    bottoms.set(column, y + Math.max(60, (TALL as Record<string, number | undefined>)[type] ?? 0, refs.length * 20 + 20) + 40);
     const part: Part = { id: key, type, x: 60 + column * 180, y };
     if (type === 'switch' || type === 'button' || type === 'led' || type === 'clock' || type === 'probe' || type === 'pot') part.label = key;
     circuit.parts.push(part);
@@ -442,10 +445,10 @@ const cpuRam = (() => {
     keep0: [820, 60], imm: [820, 120], m0: [820, 180], st0: [820, 240], keep: [940, 60], mem: [940, 180], store: [940, 240],
     nz0: [700, 320], nz1: [700, 380], nz: [820, 350], cond: [940, 320], take: [1060, 320], ntake: [1180, 320],
     nd0: [700, 460], nd1: [700, 520],
-    zero: [2020, 320], add: [2020, 60], acc: [2200, 60], shown: [2380, 60], hex: [2540, 60],
+    zero: [2020, 320], add: [2020, 60], acc: [2200, 60], shown: [2380, 60], hex: [2580, 60],
   };
   for (let i = 0; i < 4; i++) {
-    Object.assign(at, { [`sel${i}`]: [820, 460 + i * 60], [`we${i}`]: [940, 460 + i * 60], [`g${i}`]: [1060, 460 + i * 60], [`ram${i}`]: [1200, 440 + i * 160], [`hexm${i}`]: [1340, 440 + i * 160] });
+    Object.assign(at, { [`sel${i}`]: [820, 460 + i * 60], [`we${i}`]: [940, 460 + i * 60], [`g${i}`]: [1060, 460 + i * 60], [`ram${i}`]: [1200, 440 + i * 160], [`hexm${i}`]: [1420, 440 + i * 160] });
     Object.assign(at, { [`rm${i}`]: [1500, 60 + i * 180], [`I${i}`]: [1760, 60 + i * 180], [`M${i}`]: [1760, 120 + i * 180], [`B${i}`]: [1880, 60 + i * 180], [`A${i}`]: [1880, 120 + i * 180] });
   }
   for (let i = 0; i < 3; i++) Object.assign(at, { [`j${i}`]: [420, 700 + i * 60], [`k${i}`]: [540, 700 + i * 60], [`n${i}`]: [660, 700 + i * 60] });
@@ -1088,7 +1091,7 @@ place(alu4, {
   ...rows(200, { A: [60, 140], B: [60, 220], u: [340, 140], Y: [640, 160] }),
 });
 place(register4, { CLK: [60, 500], ...rows(120, { D: [60, 40], f: [260, 40], Q: [480, 40] }) });
-place(counter4, { CLK: [60, 40], hex: [640, 200], ...rows(140, { f: [240, 40], Q: [480, 60] }) });
+place(counter4, { CLK: [60, 40], nclk: [60, 140], hex: [640, 200], ...rows(140, { f: [240, 40], Q: [480, 60] }) });
 place(waves, {
   CLK: [60, 40],
   f0: [240, 40],
