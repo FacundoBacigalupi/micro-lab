@@ -77,3 +77,9 @@ Left over from the last round of work: each one can be fixed without a design de
 - [ ] Not seen in a browser yet: the sensor of the Pico, the clock at midnight (Uno and Pico) and the single dots of the OLED
 - [ ] Keyboard navigation of the side panel (arrow keys through the folders and parts, Enter to place one)
 - [ ] The step «CPU» of the list above: the notes of every annotated example take a lot of room at the top; check the zoom at which each example opens and shrink the ones below 50 %
+- [ ] The clocks of the examples (counters, registers, waves, the CPU) all follow the default 1 Hz since each clock got its own frequency: give each example a frequency that suits it and check that its notes do not name a rate that is no longer true
+- [ ] The SPI bus still wakes and recomputes the whole circuit on every clock edge (the I²C bus looks only at its two pins through `onLines`): do the same for SCK, MOSI and SO
+- [ ] The I²C bus is fixed at 100 kHz and the devices cannot stretch the clock: take the speed from the controller (`Wire.setClock`, TWBR) and let a device hold SCL low
+- [ ] The DS1307 has no date (registers 3 to 6 are plain memory and the day does not change at midnight) and no control register or square-wave pin; the LM75 has only register 0 (no configuration, no limits)
+- [ ] At ×10 a busy board (the Pico, a heavy Uno sketch) cannot keep up with the page: measure it, and either lower the speed shown as available for a circuit with a board or run the boards in smaller steps
+- [ ] `npm run dev` dies with exit code 127 when Vite restarts itself after a file used by its config changes (seen when engine files are edited under a background task): find what the config imports from `src/engine` and stop it from restarting
