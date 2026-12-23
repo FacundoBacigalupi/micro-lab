@@ -1868,6 +1868,32 @@ describe('OLED screen', () => {
     expect(second).not.toEqual(first);
     expect(Math.abs(lit(second) - lit(first))).toBeLessThanOrEqual(1);
   }, 120000);
+  it('plays Breakout: the paddle follows the buttons, the ball breaks bricks and a missed ball costs a life', () => {
+    const example = EXAMPLES.find((e) => e.id === 'ex-breakout')!;
+    const sim = new Simulator(structuredClone(example.circuit), () => undefined);
+    const bits = () => [...sim.screen('d')!.bits];
+    const lit = (b: number[]) => b.reduce((sum, byte) => sum + byte.toString(2).replace(/0/g, '').length, 0);
+    const row = (b: number[], y: number) => b.slice(y * 16, y * 16 + 16).join();
+    sim.advance(1500);
+    const start = bits();
+    // 5 rows of 16 bricks of 7 by 3 dots, a paddle of 20 by 2 and the ball of 2 by 2.
+    expect(lit(start)).toBe(80 * 21 + 40 + 4);
+    expect([1, 2, 3].map((n) => sim.pin(`L${n}`, 'i', 0))).toEqual([1, 1, 1]);
+    sim.setSource('RIGHT', true);
+    sim.advance(300);
+    sim.setSource('RIGHT', false);
+    sim.advance(100);
+    expect(row(bits(), 60)).not.toBe(row(start, 60));
+    // The ball goes up from the middle and breaks a brick before it comes back.
+    sim.setSource('LAUNCH', true);
+    sim.advance(100);
+    sim.setSource('LAUNCH', false);
+    sim.advance(1800);
+    expect(lit(bits())).toBeLessThan(80 * 21 + 40 + 4);
+    // Nobody moves the paddle, so the ball is missed sooner or later: one light goes out.
+    sim.advance(3000);
+    expect([1, 2, 3].map((n) => sim.pin(`L${n}`, 'i', 0))).toEqual([1, 1, 0]);
+  }, 120000);
   it('draws the single dots on the small 128×32 screen', () => {
     const example = EXAMPLES.find((e) => e.id === 'ex-oled-small')!;
     const sim = new Simulator(example.circuit, () => undefined);

@@ -19,9 +19,6 @@
 - [ ] ATtiny85 USI: with timer 0 as the clock (`USICS0`) and a pin mode, each compare match toggles USCK and the register shifts on the rising edge (with no pin each match is a full step, as in the application note AVR307); the datasheet is vague here, so check it against a real chip or the AVR307 sketch
 - [ ] Uno pins 0 and 1: the serial frame on D1 is tested with a hand-made program only; check it with a real sketch and `Serial.print`
 
-## Learning and showing off
-
-- [ ] A mega build that shows what the page can do and gives ideas (Doom itself will not fit an ATmega328P, so something in that spirit)
 
 ## Running it locally
 

@@ -756,6 +756,26 @@ const oledPixels = sketch(
   ]),
 );
 
+const breakout = sketch(
+  'breakout',
+  chip('ex-breakout', 'Arduino: consola de juegos (Breakout)', [
+    ['LEFT', 'button'],
+    ['RIGHT', 'button'],
+    ['LAUNCH', 'button'],
+    // The buttons go to D2, D3 and D4: inputs 0 to 2 of the board.
+    ['u', 'arduino', 'LEFT', 'RIGHT', 'LAUNCH'],
+    ['d', 'oled', ['u', 16], ['u', 17]],
+    ['buzz', 'buzzer', ['u', 0]],
+    // The level in binary on D9 to D12, the highest bit first, and a light for each life on D5, D6 and D7.
+    ['lvl', 'hex', ['u', 4], ['u', 3], ['u', 2], ['u', 1]],
+    ['L1', 'led', ['u', 9]],
+    ['L2', 'led', ['u', 10]],
+    ['L3', 'led', ['u', 11]],
+    ['sda', 'probe', ['u', 16]],
+    ['scl', 'probe', ['u', 17]],
+  ]),
+);
+
 const oledSmall = sketch(
   'oled-small',
   chip('ex-oled-small', 'Arduino: pantalla OLED chica (128×32)', [
@@ -845,6 +865,8 @@ const picoEeprom = sketch(
 );
 
 // Room between the memory and the probes, so that the frames around them do not touch.
+// The screen beside the board, the buzzer, the level and the lives below it, in a row.
+place(breakout, { LEFT: [60, 80], RIGHT: [60, 180], LAUNCH: [60, 280], u: [260, 60], d: [620, 60], sda: [980, 60], scl: [980, 140], buzz: [620, 290], lvl: [800, 280], L1: [620, 440], L2: [720, 440], L3: [820, 440] });
 place(screenOledSpi, { d: [420, 100], sck: [860, 80], mosi: [860, 180], dc: [860, 280] });
 place(memoryEeprom, { sck: [500, 260], mosi: [500, 360], miso: [500, 460] });
 place(tinySpi, { u: [260, 100], PB4: [60, 160], m: [560, 100], sck: [560, 340], mosi: [560, 420], miso: [560, 500] });
@@ -1112,6 +1134,7 @@ export const EXAMPLES: ChipDef[] = [
   display7,
   screenOled,
   oledPixels,
+  breakout,
   oledSmall,
   oledTiny,
   oledSh1106,

@@ -321,6 +321,15 @@ export const CALLOUTS: Record<string, Callout[]> = {
     c('u:A5', 'A5 es SCL: el reloj de I²C.', 'A5 is SCL: the I²C clock.', 'right'),
     c('D13', 'Se prende cuando hace 30 grados o más.', 'It turns on at 30 degrees or more.', 'top'),
   ],
+  'ex-breakout': [
+    c('LEFT', 'Botón IZQUIERDA (D2): mientras lo mantenés apretado la paleta va hacia la izquierda.', 'LEFT button (D2): while you hold it the paddle moves to the left.', 'top'),
+    c('RIGHT', 'Botón DERECHA (D3): mueve la paleta hacia la derecha.', 'RIGHT button (D3): it moves the paddle to the right.', 'left'),
+    c('LAUNCH', 'Botón LANZAR (D4): suelta la pelota, que espera sobre la paleta.', 'LAUNCH button (D4): it releases the ball, which waits on the paddle.', 'bottom'),
+    c('d', 'La pantalla OLED de 128×64: 80 ladrillos, la paleta y la pelota. Se dibuja con puntos sueltos, como en el ejemplo de los puntos.', 'The 128×64 OLED: 80 bricks, the paddle and the ball. It is drawn with single dots, as in the dots example.', 'top'),
+    c('buzz', 'El buzzer (D8): un tono corto en cada rebote y uno grave cuando se pierde una vida.', 'The buzzer (D8): a short tone at every bounce and a low one when a life is lost.', 'bottom'),
+    c('lvl', 'El nivel, en binario, en D9 a D12. Al romper todos los ladrillos sube y la pelota va más rápido.', 'The level, in binary, on D9 to D12. When every brick is gone it goes up and the ball gets faster.', 'top'),
+    c('L1', 'Una luz por vida (D5, D6 y D7): al fallar la pelota se apaga una; sin vidas el juego espera LANZAR para empezar de nuevo.', 'A light for each life (D5, D6 and D7): when the ball is missed one goes out; with none left the game waits for LAUNCH to start over.', 'right'),
+  ],
   'ex-oled-pixels': [
     c('u:A4', 'A4 es SDA: por aquí van la dirección 0x3C, el comando de posición y el byte con el punto.', 'A4 is SDA: the address 0x3C, the position command and the byte with the dot travel here.', 'right'),
     c('u:A5', 'A5 es SCL: el reloj de I²C.', 'A5 is SCL: the I²C clock.', 'right'),
