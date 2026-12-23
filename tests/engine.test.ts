@@ -1944,10 +1944,10 @@ describe('OLED screen', () => {
     const oled = new Oled(64, 'ssd1309');
     send(oled, [0x00, 0xaf, 0xa1, 0xc8, 0xb0, 0x00, 0x10]);
     send(oled, [0x00, 0xfd, 0x16]);
-    // Locked: the picture goes in at the column where it was, and the command to move the column does nothing.
+    // Locked (SSD1309 datasheet, Table 9-1 note 1 and section 10.22): commands and memory access are both refused.
     send(oled, [0x00, 0x05]);
     send(oled, [0x40, 0b1]);
-    expect(pixel(oled, 0, 0)).toBe(1);
+    expect(pixel(oled, 0, 0)).toBe(0);
     send(oled, [0x00, 0xfd, 0x12, 0xb0, 0x05, 0x10]);
     send(oled, [0x40, 0b1]);
     expect(pixel(oled, 5, 0)).toBe(1);
@@ -1981,6 +1981,80 @@ describe('OLED screen', () => {
     // The top row went up out of the screen and came back at the bottom, one column to the right.
     expect(pixel(oled, 1, 63)).toBe(1);
     expect(pixel(oled, 0, 0)).toBe(0);
+  });
+  it('takes the argument bytes of the SSD1305 commands as the datasheet counts them (rev. 2.1, Table 9-1)', () => {
+    const oled = new Oled(64, 'ssd1305');
+    // The contrast resets to 80h there (7Fh on the SSD1306).
+    expect(oled.contrast).toBe(0x80);
+    expect(new Oled().contrast).toBe(0x7f);
+    send(oled, [0x00, 0xac, 0xa1, 0xc8, 0xb0, 0x04, 0x10]);
+    send(oled, [0x40, 0b1]);
+    // 0xAC is the display on in dim mode.
+    expect(pixel(oled, 0, 0)).toBe(1);
+    // The dim mode setting (0xAB) has three bytes, the bank colors (0x92, 0x93) four: the inverse command after them still works.
+    send(oled, [0x00, 0xab, 0x00, 0x80, 0x80, 0x92, 1, 2, 3, 4, 0x93, 1, 2, 3, 4, 0xad, 0x8e, 0xa7]);
+    expect(pixel(oled, 0, 0)).toBe(0);
+    expect(pixel(oled, 1, 0)).toBe(1);
+  });
+  it('takes the GPIO command (0xDC) of the SSD1309 with one argument', () => {
+    const oled = new Oled(64, 'ssd1309');
+    send(oled, [0x00, 0xaf, 0xa1, 0xc8, 0xdc, 0x00, 0xa7]);
+    send(oled, [0x40, 0b1]);
+    expect(pixel(oled, 0, 0)).toBe(0);
+    expect(pixel(oled, 1, 0)).toBe(1);
+  });
+  it('scrolls an SSD1305 sideways by the number of columns the command says, with its four bytes and its own speed table', () => {
+    let now = 0;
+    const oled = new Oled(64, 'ssd1305');
+    oled.timeOf = () => now;
+    send(oled, [0x00, 0xaf, 0xa1, 0xc8, 0xb0, 0x04, 0x10]);
+    send(oled, [0x40, 0b1]);
+    // Right, 2 columns a step, pages 0 to 7, interval code 000b = 6 frames; the activate command comes right after the fourth byte.
+    send(oled, [0x00, 0x26, 2, 0, 0, 7, 0x2f]);
+    now = 6 * (1000 / 104) * 1.1;
+    expect(pixel(oled, 2, 0)).toBe(1);
+    expect(pixel(oled, 0, 0)).toBe(0);
+    // The scroll runs over the 132 columns of the memory, not 128: after 66 steps of 2 columns it is back where it started.
+    now = 66 * 6 * (1000 / 104) * 1.01;
+    expect(pixel(oled, 0, 0)).toBe(1);
+  });
+  it('has the scroll speeds of each controller (SSD1306: code 100b is 3 frames, SSD1309: 2 frames)', () => {
+    const run = (controller: 'ssd1306' | 'ssd1309') => {
+      let now = 0;
+      const oled = new Oled(64, controller);
+      oled.timeOf = () => now;
+      send(oled, [0x00, 0xaf, 0xa1, 0xc8]);
+      send(oled, [0x40, 0b1]);
+      send(oled, [0x00, 0x26, 0, 0, 4, 7, ...(controller === 'ssd1309' ? [0, 0, 127] : [0, 0xff]), 0x2f]);
+      now = 2.5 * (1000 / 104);
+      return pixel(oled, 1, 0);
+    };
+    expect(run('ssd1306')).toBe(0);
+    expect(run('ssd1309')).toBe(1);
+  });
+  it('scrolls only the column window of an SSD1309 and moves the memory with the content scroll (0x2C and 0x2D)', () => {
+    let now = 0;
+    const oled = new Oled(64, 'ssd1309');
+    oled.timeOf = () => now;
+    send(oled, [0x00, 0xaf, 0xa1, 0xc8]);
+    // Columns 0 to 3 hold 1, 2, 4, 8 and column 10 holds 1.
+    send(oled, [0x40, 1, 2, 4, 8, 0, 0, 0, 0, 0, 0, 1]);
+    // Right, one frame a step, window of columns 0 to 3.
+    send(oled, [0x00, 0x26, 0, 0, 7, 7, 0, 0, 3, 0x2f]);
+    now = 1.2 * (1000 / 104);
+    expect(pixel(oled, 1, 0)).toBe(1);
+    expect(pixel(oled, 10, 0)).toBe(1);
+    expect(pixel(oled, 0, 3)).toBe(1);
+    // Four steps bring the window back, and the column outside never moved.
+    now = 4.2 * (1000 / 104);
+    expect(pixel(oled, 0, 0)).toBe(1);
+    send(oled, [0x00, 0x2e]);
+    // The content scroll moves the memory itself one column to the left in the window: column 0 now holds what column 1 did.
+    send(oled, [0x00, 0x2d, 0, 0, 1, 7, 0, 0, 3]);
+    expect(pixel(oled, 0, 0)).toBe(0);
+    expect(pixel(oled, 0, 1)).toBe(1);
+    expect(pixel(oled, 2, 3)).toBe(1);
+    expect(pixel(oled, 10, 0)).toBe(1);
   });
   it('has a 128×32 version with half the rows: the picture wraps at 32 and the other pages are ignored', () => {
     const oled = new Oled(32);

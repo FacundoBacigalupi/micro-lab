@@ -4,8 +4,18 @@ import type { SpiDevice } from './spi';
 const WIDTH = 128;
 /** The chip refreshes about 104 times a second; the scroll commands count their steps in these frames. */
 const FRAME_MS = 1000 / 104;
-/** Frames between two steps of a scroll, by the code the command carries. */
-const SCROLL_FRAMES = [5, 64, 128, 256, 3, 4, 25, 2];
+/**
+ * Frames between two steps of a scroll, by the 3-bit code the command carries. The tables differ between controllers:
+ * - SSD1306 (rev. 1.1, Apr 2008, Table 9-1, page 28, and section 10.2.1): 5, 64, 128, 256, 3, 4, 25, 2.
+ * - SSD1309 (rev. 1.1, Jul 2011, Table 9-2, page 28): 5, 64, 128, 256, 2, 3, 4, 1.
+ * - SSD1305 (rev. 2.1, Mar 2011, Table 9-1, page 36, and section 10.2.1): 6, 32, 64, 128, 3, 4, 2, and 111b is invalid (taken as 6 here).
+ */
+const SCROLL_FRAMES: Record<string, number[]> = {
+  ssd1306: [5, 64, 128, 256, 3, 4, 25, 2],
+  sh1106: [5, 64, 128, 256, 3, 4, 25, 2],
+  ssd1309: [5, 64, 128, 256, 2, 3, 4, 1],
+  ssd1305: [6, 32, 64, 128, 3, 4, 2, 6],
+};
 
 /** An SH1106 keeps 132 columns of memory and shows the 128 from the third one, so a program that writes from column 0 is shifted. */
 const SH1106_WIDTH = 132;
@@ -33,9 +43,12 @@ export class Oled implements I2cDevice {
   /** Columns the screen shows. */
   readonly width: number;
   /**
-   * The SH1106 only has the page addressing mode, no scrolling commands and 132 columns of memory. The SSD1309 is an SSD1306 with a
-   * command lock (0xFD) and no charge pump. The SSD1305 has 132 columns and some commands more (brightness of the color banks,
-   * the look-up table, fade and blink, dimming and the area color), which this emulation takes and ignores.
+   * The SH1106 only has the page addressing mode, no scrolling commands and 132 columns of memory. The SSD1309 (datasheet rev. 1.1)
+   * is an SSD1306 with a command lock (0xFD, section 10.22), a GPIO command (0xDC), scrolls with a column window and a content
+   * scroll (0x2C/0x2D, section 10.28), other scroll speeds, and no charge pump command in its table. The SSD1305 (rev. 2.1) has 132
+   * columns, a 4-argument horizontal scroll that moves 1 to 4 columns a step, its own scroll speeds, the color banks (0x82, 0x91 to
+   * 0x93, 0xAB, 0xAD, 0xD8, which this emulation takes and ignores), dim mode (0xAC), read-modify-write, a contrast that resets to
+   * 0x80, and neither a charge pump nor fade and blink commands in its table.
    */
   readonly controller: OledController;
   /** Columns of memory in a page. */
@@ -50,12 +63,12 @@ export class Oled implements I2cDevice {
   private flipY = false;
   private mode = 2;
   /** The brightness set with command 0x81 (0 to 255), and the memory row shown at the top (command 0x40 to 0x7F). */
-  contrast = 0x7f;
+  contrast: number;
   private startLine = 0;
   /** The display offset (command 0xD3): the row of the screen where the start line is shown. */
   private offset = 0;
   /** A scroll that was set up with commands 0x26 to 0x2A; it only runs between 0x2F and 0x2E. */
-  private scroll: { right: boolean; first: number; last: number; frames: number; vertical: number } | null = null;
+  private scroll: { right: boolean; first: number; last: number; frames: number; vertical: number; step: number; from: number; to: number } | null = null;
   private scrolling = false;
   private scrollSince = 0;
   /** Rows kept still at the top, and rows that scroll vertically (command 0xA3). */
@@ -82,6 +95,8 @@ export class Oled implements I2cDevice {
     this.rows = oledRows(rows);
     this.width = this.rows === 48 ? 64 : WIDTH;
     this.controller = controller;
+    // RESET = 7Fh on the SSD1306 and SSD1309, 80h on the SSD1305.
+    this.contrast = controller === 'ssd1305' ? 0x80 : 0x7f;
     this.stride = controller === 'sh1106' || controller === 'ssd1305' ? SH1106_WIDTH : WIDTH;
     this.pageCount = this.rows / 8;
     this.columns = [0, this.stride - 1];
@@ -111,7 +126,7 @@ export class Oled implements I2cDevice {
     this.flipX = false;
     this.flipY = false;
     this.mode = 2;
-    this.contrast = 0x7f;
+    this.contrast = this.controller === 'ssd1305' ? 0x80 : 0x7f;
     this.startLine = 0;
     this.offset = 0;
     this.scroll = null;
@@ -165,6 +180,8 @@ export class Oled implements I2cDevice {
   }
 
   private data(byte: number): void {
+    // SSD1309 datasheet, note (1) of Table 9-1 (page 27): a locked interface "prohibits all commands and memory access except the FDh command".
+    if (this.locked) return;
     // A page the screen does not have is ignored, as the smaller modules do.
     if (this.page < this.pageCount && this.column < this.stride) this.memory[this.page * this.stride + this.column] = byte;
     this.edits++;
@@ -193,12 +210,24 @@ export class Oled implements I2cDevice {
       return;
     }
     if (this.locked && byte !== 0xfd) return;
-    // Commands that carry arguments. The SH1106 has no addressing modes and no scrolling: those bytes take no arguments there,
-    // but it has the DC-DC control (0xAD, one argument). The SSD1309 has the command lock and the SSD1305 the extra ones listed above.
+    // Commands that carry arguments, from the command tables of the datasheets (SSD1306 rev. 1.1 Table 9-1, SSD1309 rev. 1.1 Tables 9-1 to
+    // 9-5, SSD1305 rev. 2.1 Table 9-1). The SH1106 has no addressing modes and no scrolling: those bytes take no arguments there, but it has
+    // the DC-DC control (0xAD, one argument). 0x8D (charge pump) is in the SSD1306 table only; the SSD1309 and SSD1305 tables do not have it,
+    // yet it keeps its argument there because the usual SSD1306 libraries send it to modules with those chips and they work (this is not
+    // in the datasheets).
     const args = new Map<number, number>([[0x20, 1], [0x21, 2], [0x22, 2], [0x81, 1], [0x8d, 1], [0xd3, 1], [0xd5, 1], [0xd9, 1], [0xda, 1], [0xdb, 1], [0xa8, 1], [0x26, 6], [0x27, 6], [0x29, 5], [0x2a, 5], [0xa3, 2]]);
     if (this.controller === 'sh1106') args.set(0xad, 1);
-    if (this.controller === 'ssd1309') args.set(0xfd, 1);
-    if (this.controller === 'ssd1305') for (const [code, count] of [[0x82, 1], [0x91, 4], [0x23, 1], [0xab, 5], [0xd8, 1]]) args.set(code, count);
+    if (this.controller === 'ssd1309') {
+      // The two scroll setups and the content scroll carry seven bytes, with the first and last column of the window (section 10.23 to 10.28);
+      // 0xFD is the command lock (section 10.22) and 0xDC sets the GPIO pin (Table 9-4, page 33).
+      for (const [code, count] of [[0xfd, 1], [0xdc, 1], [0x26, 7], [0x27, 7], [0x29, 7], [0x2a, 7], [0x2c, 7], [0x2d, 7]]) args.set(code, count);
+    }
+    if (this.controller === 'ssd1305') {
+      // Table 9-1 (pages 32 to 37): the horizontal scroll has four bytes (columns per step, start page, speed, end page), the others are the
+      // brightness of the color banks (0x82), the look-up table (0x91), the bank colors (0x92, 0x93), the dim mode setting (0xAB, three bytes),
+      // the master configuration (0xAD) and the area color mode (0xD8).
+      for (const [code, count] of [[0x26, 4], [0x27, 4], [0x82, 1], [0x91, 4], [0x92, 4], [0x93, 4], [0xab, 3], [0xad, 1], [0xd8, 1]]) args.set(code, count);
+    }
     const count = this.controller === 'sh1106' && [0x20, 0x21, 0x22, 0x26, 0x27, 0x29, 0x2a, 0xa3].includes(byte) ? undefined : args.get(byte);
     if (count) {
       this.opcode = byte;
@@ -210,13 +239,14 @@ export class Oled implements I2cDevice {
     else if (byte >= 0xb0 && byte <= 0xb7) this.page = byte & 7;
     else if (byte <= 0x0f) this.column = (this.column & 0xf0) | byte;
     else if (byte >= 0x10 && byte <= 0x1f) this.column = (this.column & 0x0f) | ((byte & 0x0f) << 4);
-    else if (byte === 0xae || byte === 0xaf) this.on = byte === 0xaf;
+    // The SSD1305 also has 0xAC, the display on in dim mode (section 10.1.19).
+    else if (byte === 0xae || byte === 0xaf || (this.controller === 'ssd1305' && byte === 0xac)) this.on = byte !== 0xae;
     else if (byte === 0xa6 || byte === 0xa7) this.inverse = byte === 0xa7;
     else if (byte === 0xa4 || byte === 0xa5) this.allOn = byte === 0xa5;
     else if (byte === 0xa0 || byte === 0xa1) this.flipX = byte === 0xa1;
     else if (byte === 0xc0 || byte === 0xc8) this.flipY = byte === 0xc8;
-    else if (this.controller === 'sh1106' && byte === 0xe0) this.rmw = this.column;
-    else if (this.controller === 'sh1106' && byte === 0xee) {
+    else if ((this.controller === 'sh1106' || this.controller === 'ssd1305') && byte === 0xe0) this.rmw = this.column;
+    else if ((this.controller === 'sh1106' || this.controller === 'ssd1305') && byte === 0xee) {
       // The end of a read-modify-write puts the column back where the sequence began.
       if (this.rmw !== null) this.column = this.rmw;
       this.rmw = null;
@@ -232,19 +262,41 @@ export class Oled implements I2cDevice {
     const [a, b] = args;
     if (opcode === 0x20) this.mode = a & 3;
     else if (opcode === 0xd3) this.offset = a & 63;
-    else if (opcode === 0xfd) this.locked = a === 0x16;
+    // Section 10.22: FDh 16h (A[2] = 1) locks the interface, FDh 12h (A[2] = 0) unlocks it.
+    else if (opcode === 0xfd) this.locked = (a & 4) !== 0;
     else if (opcode === 0xa3) {
       this.fixedRows = Math.min(a & 63, this.rows);
       this.scrollRows = Math.max(1, Math.min(b & 127, this.rows - this.fixedRows));
+    } else if (opcode === 0x2c || opcode === 0x2d) {
+      // SSD1309 content scroll: the memory itself moves one column within the window (section 10.28). The datasheet does not say what the
+      // column that is left behind holds; the program writes it afterwards in its examples, so it keeps what it had here.
+      const [, first, , last, , from, to] = args;
+      for (let page = first & 7; page <= (last & 7) && page < this.pageCount; page++) {
+        const row = this.memory.subarray(page * this.stride, (page + 1) * this.stride);
+        const start = Math.min(from & 0x7f, this.stride - 1);
+        const end = Math.min(to & 0x7f, this.stride - 1);
+        if (end <= start) continue;
+        if (opcode === 0x2d) row.copyWithin(start, start + 1, end + 1);
+        else row.copyWithin(start + 1, start, end);
+      }
     } else if (opcode === 0x26 || opcode === 0x27 || opcode === 0x29 || opcode === 0x2a) {
-      // Dummy byte, start page, interval, end page; then 0x00 and 0xFF (horizontal) or the rows to move up at each step.
+      // The first byte is a dummy (SSD1306, SSD1309; on the SSD1309 only its bit 0 is the column offset of 0x29/0x2A) or, on the SSD1305,
+      // the number of columns a step moves; then the start page, the interval, the end page. The SSD1306 follows with 0x00 and 0xFF
+      // (horizontal) or the rows to move up at each step (vertical); the SSD1309 with the rows (vertical only), then the first and last
+      // column of the window (bytes F and G of Table 9-2).
       const vertical = opcode === 0x29 || opcode === 0x2a;
+      const step = this.controller === 'ssd1305' ? ((args[0] & 7) <= 4 ? args[0] & 7 : 0) : this.controller === 'ssd1309' && vertical ? args[0] & 1 : 1;
+      const window: [number, number] =
+        this.controller === 'ssd1309' ? [Math.min(args[5] & 0x7f, WIDTH - 1), Math.min(args[6] & 0x7f, WIDTH - 1)] : [0, this.stride - 1];
       this.scroll = {
         right: opcode === 0x26 || opcode === 0x29,
         first: args[1] & 7,
         last: args[3] & 7,
-        frames: SCROLL_FRAMES[args[2] & 7],
+        frames: SCROLL_FRAMES[this.controller][args[2] & 7],
         vertical: vertical ? args[4] & 63 : 0,
+        step,
+        from: window[0],
+        to: Math.max(window[0], window[1]),
       };
       // Setting a scroll up stops the one that was running.
       this.scrolling = false;
@@ -278,8 +330,13 @@ export class Oled implements I2cDevice {
         // A horizontal scroll moves the pages it covers sideways, and what leaves one side comes back on the other.
         let from = column + skip;
         const page = source >> 3;
-        // The memory has 128 columns whatever the module shows (the 64 wide one shows the middle of them), and the scroll wraps over all of them.
-        if (scroll && page >= scroll.first && page <= scroll.last) from = (((from + (scroll.right ? -steps : steps)) % WIDTH) + WIDTH) % WIDTH;
+        // The memory has 128 columns whatever the module shows (the 64 wide one shows the middle of them), and the scroll wraps over all of them
+        // (132 on the SSD1305, whose horizontal scroll "is designed for 132 columns", and the window of the SSD1309).
+        if (scroll && scroll.step && page >= scroll.first && page <= scroll.last && from >= scroll.from && from <= scroll.to) {
+          const length = scroll.to - scroll.from + 1;
+          const moved = (from - scroll.from + (scroll.right ? -steps : steps) * scroll.step) % length;
+          from = scroll.from + ((moved + length) % length);
+        }
         const lit = this.allOn || ((this.memory[page * this.stride + from] >> (source & 7)) & 1) === 1;
         if (lit === this.inverse && !this.allOn) continue;
         // The usual modules are wired so that the image is upright with both flips on, which is what libraries send.
