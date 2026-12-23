@@ -17,6 +17,8 @@ interface SimClock {
 
 const FLASH_START = 0x10000000;
 const RAM_START = 0x20000000;
+/** The kind of access of the loads and stores with a register offset, by bits 11-9 of the instruction. */
+const MEMORY_KINDS = [1, 2, 3, 7, 4, 5, 6, 8];
 
 /**
  * An emulated Raspberry Pi Pico (RP2040, ARM Cortex-M0+, 125 MHz at first and then the system clock the program sets). The program is the flash image
@@ -34,7 +36,8 @@ export class Pico implements Mcu {
   fast = true;
   /** The length of one cycle of the system clock: 8 ns at 125 MHz at first, and whatever the program sets (the usual sketch asks for 200 MHz). */
   private cycleNanos: number;
-  private readonly burstState: { registers: Uint32Array; flash16: Uint16Array; ram: DataView; flash: DataView };
+  /** The registers and the memory the fast path reads and writes, as typed arrays over the chip's own buffers (little-endian host; the accesses it makes are aligned). */
+  private readonly burstState: { registers: Uint32Array; flash16: Uint16Array; flash32: Uint32Array; ram8: Uint8Array; ram16: Uint16Array; ram32: Uint32Array; ram: DataView; flash: DataView };
 
   constructor(
     program: number[],
@@ -47,7 +50,17 @@ export class Pico implements Mcu {
     this.clock = this.chip.clock as unknown as SimClock;
     this.cycleNanos = 1e9 / this.chip.clkSys;
     this.chip.addClockListener((hz) => (this.cycleNanos = 1e9 / hz));
-    this.burstState = { registers: this.chip.core.registers, flash16: this.chip.flash16, ram: this.chip.sramView, flash: this.chip.flashView };
+    const { sram, flash: flashBytes } = this.chip;
+    this.burstState = {
+      registers: this.chip.core.registers,
+      flash16: this.chip.flash16,
+      flash32: new Uint32Array(flashBytes.buffer, flashBytes.byteOffset, flashBytes.byteLength >> 2),
+      ram8: sram,
+      ram16: new Uint16Array(sram.buffer, sram.byteOffset, sram.byteLength >> 1),
+      ram32: new Uint32Array(sram.buffer, sram.byteOffset, sram.byteLength >> 2),
+      ram: this.chip.sramView,
+      flash: this.chip.flashView,
+    };
     const flash = this.chip.flash;
     program.forEach((word, i) => {
       if (i * 4 + 3 < flash.length) new DataView(flash.buffer, flash.byteOffset).setUint32(i * 4, word >>> 0, true);
@@ -189,21 +202,6 @@ export class Pico implements Mcu {
     return a >= FLASH_START && a - FLASH_START + 3 < flash.byteLength ? flash.getUint32(a - FLASH_START, true) : -1;
   }
 
-  private read16(a: number): number {
-    a >>>= 0;
-    if (a & 1) return -1;
-    const { ram, flash } = this.burstState;
-    if (a >= RAM_START) return a - RAM_START + 1 < ram.byteLength ? ram.getUint16(a - RAM_START, true) : -1;
-    return a >= FLASH_START && a - FLASH_START + 1 < flash.byteLength ? flash.getUint16(a - FLASH_START, true) : -1;
-  }
-
-  private read8(a: number): number {
-    a >>>= 0;
-    const { ram, flash } = this.burstState;
-    if (a >= RAM_START) return a - RAM_START < ram.byteLength ? ram.getUint8(a - RAM_START) : -1;
-    return a >= FLASH_START && a - FLASH_START < flash.byteLength ? flash.getUint8(a - FLASH_START) : -1;
-  }
-
   /** Stores only go to the RAM here: the flash, the peripherals and the SIO have effects of their own. Returns whether it was done. */
   private write(a: number, size: 1 | 2 | 4, value: number): boolean {
     a >>>= 0;
@@ -229,17 +227,22 @@ export class Pico implements Mcu {
       addUpdateFlags(a: number, b: number, carry?: number): number;
       substractUpdateFlags(a: number, b: number, borrow?: number): number;
     };
-    const { registers: r, flash16 } = this.burstState;
+    const { registers: r, flash16, flash32, ram8, ram16, ram32 } = this.burstState;
     const clock = this.clock;
-    const origin = clock.nanos;
     const limit = Math.min(end, clock.nextAlarm ? clock.nextAlarm.nanos : Infinity);
+    // The instructions run while the time is before the limit: counted in cycles, so the loop does no multiplication.
+    let budget = (limit - clock.nanos) / this.cycleNanos;
     let cycles = 0;
-    while (!core.interruptsUpdated && origin + cycles * this.cycleNanos < limit) {
+    while (!core.interruptsUpdated && cycles < budget) {
       const pc = r[15];
       // Only the flash is fetched here; anywhere else (RAM, the boot ROM) goes the long way.
       if (pc < FLASH_START || (pc & 1) !== 0 || pc - FLASH_START >= flash16.length * 2) break;
       const op = flash16[(pc - FLASH_START) >> 1];
       let extra = 0;
+      // The loads and stores are done once after the switch: the code of the switch stays smaller.
+      let memKind = 0; // 1..3: store word, halfword, byte; 4..8: load word, halfword, byte, signed byte, signed halfword
+      let memAddress = 0;
+      let memReg = 0;
       switch (op >> 11) {
         case 0b00000: {
           // LSLS Rd, Rm, #imm5
@@ -418,7 +421,16 @@ export class Pico implements Mcu {
           const rm = (op >> 3) & 0xf;
           const rdn = ((op & 0x80) >> 4) | (op & 7);
           const kind = (op >> 8) & 3;
-          if (kind === 3 || rm === 15 || rdn === 15) return this.finishBurst(cycles);
+          if (kind === 3) {
+            // BX Rm and BLX Rm (bit 7 set: with the link). Not the program counter, and not an exception return (0xfffffff9 and the like).
+            const target = r[(op >> 3) & 0xf];
+            if (((op >> 3) & 0xf) === 15 || target >>> 28 === 0xf || (op & 7) !== 0) return this.finishBurst(cycles);
+            if (op & 0x80) r[14] = (pc + 2) | 1;
+            r[15] = target & ~1;
+            cycles += 2;
+            continue;
+          }
+          if (rm === 15 || rdn === 15) return this.finishBurst(cycles);
           if (kind === 0) {
             const result = r[rdn] + r[rm];
             r[rdn] = rdn === 13 ? result & ~0x3 : result;
@@ -426,106 +438,59 @@ export class Pico implements Mcu {
           else r[rdn] = rdn === 13 ? r[rm] & ~3 : r[rm];
           break;
         }
-        case 0b01001: {
+        case 0b01001:
           // LDR Rt, [pc, #imm8]
-          const value = this.read32(((pc + 4) & 0xfffffffc) + ((op & 0xff) << 2));
-          if (value < 0) return this.finishBurst(cycles);
-          r[(op >> 8) & 7] = value;
-          extra = 1;
+          memKind = 4;
+          memAddress = ((pc + 4) & 0xfffffffc) + ((op & 0xff) << 2);
+          memReg = (op >> 8) & 7;
           break;
-        }
         case 0b01010:
-        case 0b01011: {
-          // Loads and stores with a register offset.
-          const address = r[(op >> 3) & 7] + r[(op >> 6) & 7];
-          const rt = op & 7;
-          let value: number;
-          switch ((op >> 9) & 7) {
-            case 0:
-              if (!this.write(address, 4, r[rt])) return this.finishBurst(cycles);
-              break;
-            case 1:
-              if (!this.write(address, 2, r[rt])) return this.finishBurst(cycles);
-              break;
-            case 2:
-              if (!this.write(address, 1, r[rt])) return this.finishBurst(cycles);
-              break;
-            case 3:
-              value = this.read8(address);
-              if (value < 0) return this.finishBurst(cycles);
-              r[rt] = (value << 24) >> 24;
-              break;
-            case 4:
-              value = this.read32(address);
-              if (value < 0) return this.finishBurst(cycles);
-              r[rt] = value;
-              break;
-            case 5:
-              value = this.read16(address);
-              if (value < 0) return this.finishBurst(cycles);
-              r[rt] = value;
-              break;
-            case 6:
-              value = this.read8(address);
-              if (value < 0) return this.finishBurst(cycles);
-              r[rt] = value;
-              break;
-            default:
-              value = this.read16(address);
-              if (value < 0) return this.finishBurst(cycles);
-              r[rt] = (value << 16) >> 16;
-          }
-          extra = 1;
+        case 0b01011:
+          // Loads and stores with a register offset: store word, halfword, byte, load signed byte, word, halfword, byte, signed halfword.
+          memKind = MEMORY_KINDS[(op >> 9) & 7];
+          memAddress = r[(op >> 3) & 7] + r[(op >> 6) & 7];
+          memReg = op & 7;
           break;
-        }
         case 0b01100: // STR Rt, [Rn, #imm5 * 4]
-          if (!this.write(r[(op >> 3) & 7] + (((op >> 6) & 0x1f) << 2), 4, r[op & 7])) return this.finishBurst(cycles);
-          extra = 1;
+          memKind = 1;
+          memAddress = r[(op >> 3) & 7] + (((op >> 6) & 0x1f) << 2);
+          memReg = op & 7;
           break;
-        case 0b01101: {
-          // LDR Rt, [Rn, #imm5 * 4]
-          const value = this.read32(r[(op >> 3) & 7] + (((op >> 6) & 0x1f) << 2));
-          if (value < 0) return this.finishBurst(cycles);
-          r[op & 7] = value;
-          extra = 1;
+        case 0b01101: // LDR Rt, [Rn, #imm5 * 4]
+          memKind = 4;
+          memAddress = r[(op >> 3) & 7] + (((op >> 6) & 0x1f) << 2);
+          memReg = op & 7;
           break;
-        }
         case 0b01110: // STRB Rt, [Rn, #imm5]
-          if (!this.write(r[(op >> 3) & 7] + ((op >> 6) & 0x1f), 1, r[op & 7])) return this.finishBurst(cycles);
-          extra = 1;
+          memKind = 3;
+          memAddress = r[(op >> 3) & 7] + ((op >> 6) & 0x1f);
+          memReg = op & 7;
           break;
-        case 0b01111: {
-          // LDRB Rt, [Rn, #imm5]
-          const value = this.read8(r[(op >> 3) & 7] + ((op >> 6) & 0x1f));
-          if (value < 0) return this.finishBurst(cycles);
-          r[op & 7] = value;
-          extra = 1;
+        case 0b01111: // LDRB Rt, [Rn, #imm5]
+          memKind = 6;
+          memAddress = r[(op >> 3) & 7] + ((op >> 6) & 0x1f);
+          memReg = op & 7;
           break;
-        }
         case 0b10000: // STRH Rt, [Rn, #imm5 * 2]
-          if (!this.write(r[(op >> 3) & 7] + (((op >> 6) & 0x1f) << 1), 2, r[op & 7])) return this.finishBurst(cycles);
-          extra = 1;
+          memKind = 2;
+          memAddress = r[(op >> 3) & 7] + (((op >> 6) & 0x1f) << 1);
+          memReg = op & 7;
           break;
-        case 0b10001: {
-          // LDRH Rt, [Rn, #imm5 * 2]
-          const value = this.read16(r[(op >> 3) & 7] + (((op >> 6) & 0x1f) << 1));
-          if (value < 0) return this.finishBurst(cycles);
-          r[op & 7] = value;
-          extra = 1;
+        case 0b10001: // LDRH Rt, [Rn, #imm5 * 2]
+          memKind = 5;
+          memAddress = r[(op >> 3) & 7] + (((op >> 6) & 0x1f) << 1);
+          memReg = op & 7;
           break;
-        }
         case 0b10010: // STR Rt, [sp, #imm8 * 4]
-          if (!this.write(r[13] + ((op & 0xff) << 2), 4, r[(op >> 8) & 7])) return this.finishBurst(cycles);
-          extra = 1;
+          memKind = 1;
+          memAddress = r[13] + ((op & 0xff) << 2);
+          memReg = (op >> 8) & 7;
           break;
-        case 0b10011: {
-          // LDR Rt, [sp, #imm8 * 4]
-          const value = this.read32(r[13] + ((op & 0xff) << 2));
-          if (value < 0) return this.finishBurst(cycles);
-          r[(op >> 8) & 7] = value;
-          extra = 1;
+        case 0b10011: // LDR Rt, [sp, #imm8 * 4]
+          memKind = 4;
+          memAddress = r[13] + ((op & 0xff) << 2);
+          memReg = (op >> 8) & 7;
           break;
-        }
         case 0b10100: // ADR Rd, label
           r[(op >> 8) & 7] = (pc & 0xfffffffc) + 4 + ((op & 0xff) << 2);
           break;
@@ -557,7 +522,7 @@ export class Pico implements Mcu {
             r[13] = start & ~0x3;
             extra = count;
           } else if (op >> 9 === 0b1011110 && !(op & 0x100)) {
-            // POP {registers} (the one that pops the program counter changes the flow: the long way).
+            // POP {registers}.
             const low = op & 0xff;
             let address = r[13];
             let count = 0;
@@ -571,6 +536,25 @@ export class Pico implements Mcu {
             }
             r[13] = address & ~0x3;
             extra = count;
+          } else if (op >> 9 === 0b1011110) {
+            // POP {registers, PC}: a return. Not an exception return (the value is 0xfffffff9 and the like).
+            const low = op & 0xff;
+            let address = r[13];
+            let count = 0;
+            for (let i = 0; i < 8; i++) {
+              if (!(low & (1 << i))) continue;
+              const value = this.read32(address);
+              if (value < 0) return this.finishBurst(cycles);
+              r[i] = value;
+              address += 4;
+              count++;
+            }
+            const target = this.read32(address);
+            if (target < 0 || target >>> 28 === 0xf) return this.finishBurst(cycles);
+            r[13] = (address + 4) & ~0x3;
+            r[15] = target & ~1;
+            cycles += 3 + count;
+            continue;
           } else if (op === 0xbf00) {
             // NOP
           } else return this.finishBurst(cycles);
@@ -591,8 +575,68 @@ export class Pico implements Mcu {
           r[15] = pc + 4 + (((op & 0x7ff) << 21) >> 20);
           cycles += 2;
           continue;
+        case 0b11110: {
+          // BL: a 32-bit instruction; the second halfword is next to this one.
+          const index = ((pc - FLASH_START) >> 1) + 1;
+          const op2 = index < flash16.length ? flash16[index] : 0;
+          if (op2 >> 14 !== 0b11 || !(op2 & 0x1000)) return this.finishBurst(cycles);
+          const s = (op >> 10) & 1;
+          const i1 = 1 - (s ^ ((op2 >> 13) & 1));
+          const i2 = 1 - (s ^ ((op2 >> 11) & 1));
+          const offset = ((s ? 0xff : 0) << 24) | (i1 << 23) | (i2 << 22) | ((op & 0x3ff) << 12) | ((op2 & 0x7ff) << 1);
+          r[14] = (pc + 4) | 1;
+          r[15] = pc + 4 + offset;
+          cycles += 3;
+          continue;
+        }
         default:
           return this.finishBurst(cycles);
+      }
+      if (memKind !== 0) {
+        const a = memAddress >>> 0;
+        const region = a >>> 28;
+        const store = memKind <= 3;
+        const word = memKind === 1 || memKind === 4;
+        const half = memKind === 2 || memKind === 5 || memKind === 8;
+        let value = 0;
+        let ok = false;
+        if (region === 2) {
+          // The RAM.
+          const i = a - RAM_START;
+          if (word ? !(i & 3) && i + 4 <= ram8.length : half ? !(i & 1) && i + 2 <= ram8.length : i < ram8.length) {
+            ok = true;
+            if (store) {
+              if (word) ram32[i >>> 2] = r[memReg];
+              else if (half) ram16[i >>> 1] = r[memReg];
+              else ram8[i] = r[memReg];
+            } else value = word ? ram32[i >>> 2] : half ? ram16[i >>> 1] : ram8[i];
+          }
+          extra = 1;
+        } else if (region === 1 && !store) {
+          // The flash (read only here).
+          const i = a - FLASH_START;
+          if (word ? !(i & 3) && i + 4 <= flash16.length * 2 : half ? !(i & 1) && i + 2 <= flash16.length * 2 : i < flash16.length * 2) {
+            ok = true;
+            value = word ? flash32[i >>> 2] : half ? flash16[i >>> 1] : (flash16[i >>> 1] >> ((i & 1) * 8)) & 0xff;
+          }
+          extra = 1;
+        } else if ((region === 0xd || region === 0x4) && (word ? !(a & 3) : half ? !(a & 1) : true)) {
+          // The SIO and the peripherals: the chip's own code does the access, at the time the instruction starts, so the clock is brought up to it first
+          // (then the budget starts again, as the access may set an alarm or an interrupt). The SIO takes no extra cycle, the peripherals three or four.
+          this.clock.tick(cycles * this.cycleNanos);
+          cycles = 0;
+          const { chip } = this;
+          ok = true;
+          if (store) {
+            if (word) chip.writeUint32(a, r[memReg]);
+            else if (half) chip.writeUint16(a, r[memReg]);
+            else chip.writeUint8(a, r[memReg]);
+          } else value = word ? chip.readUint32(a) : half ? chip.readUint16(a) : chip.readUint8(a);
+          extra = region === 0xd ? 0 : store ? 4 : 3;
+          budget = (Math.min(end, clock.nextAlarm ? clock.nextAlarm.nanos : Infinity) - clock.nanos) / this.cycleNanos;
+        }
+        if (!ok) return this.finishBurst(cycles);
+        if (!store) r[memReg] = memKind === 7 ? (value << 24) >> 24 : memKind === 8 ? (value << 16) >> 16 : value;
       }
       r[15] = pc + 2;
       cycles += 1 + extra;
