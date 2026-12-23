@@ -174,6 +174,20 @@ export class PicoFast {
   }
 
   /**
+   * Whether the full decoder must look at the interrupts before the next instruction. The core raises its flag whenever something may have
+   * changed (the mask, an interrupt that became pending, the enable bits), and most of the time, as at the end of a critical section, nothing
+   * is waiting to be taken: then the check the core would make finds nothing and only lowers the flag, which is done here, so that the
+   * instruction after it does not have to take the long way.
+   */
+  private interruptDue(): boolean {
+    const core = this.core;
+    if (!core.interruptsUpdated) return false;
+    if (core.pendingNMI || core.pendingSVCall || core.pendingPendSV || core.pendingSystick || (core.pendingInterrupts & core.enabledInterrupts) !== 0) return true;
+    core.interruptsUpdated = false;
+    return false;
+  }
+
+  /**
    * An access to the SIO or a peripheral for a block: the clock is brought up to the time the instruction starts (the cycles pending before
    * the block, `state[4]`, and `spent` in it), and the chip's own code does the access. The block goes on after it unless `state[6]` says
    * it must stop (an interrupt is waiting, the clock changed, or the program was written); `state[3]` is how many cycles from the start of
@@ -196,7 +210,7 @@ export class PicoFast {
     const next = clock.nextAlarm;
     state[3] = (Math.min(this.end, next !== null ? next.nanos : Infinity) - clock.nanos) / this.cycleNanos + spent;
     state[2] = 1;
-    if (this.core.interruptsUpdated || this.cycleNanos !== cycleNanos) state[6] = 1;
+    if (this.interruptDue() || this.cycleNanos !== cycleNanos) state[6] = 1;
     return result;
   }
 
@@ -469,7 +483,7 @@ export class PicoFast {
    */
   run(end: number): boolean {
     const { core, clock, r, ins, imm, flash16, flash32, ram8, ram16, ram32, bytes, blocks, heat, state, ramBase } = this;
-    if (core.interruptsUpdated) return false;
+    if (this.interruptDue()) return false;
     this.end = end;
     state[6] = 0;
     // The program can change the clock with an access to a peripheral, so this is read again after each one.
@@ -522,11 +536,11 @@ export class PicoFast {
               cycles = used + state[4];
               cycleNanos = this.cycleNanos;
               budget = (Math.min(end, clock.nextAlarm ? clock.nextAlarm.nanos : Infinity) - clock.nanos) / cycleNanos;
-              if (core.interruptsUpdated) break;
+              if (this.interruptDue()) break;
             } else {
               cycles += used;
               // A block that unmasks the interrupts (CPSIE, MSR PRIMASK) ends there: the full decoder takes the interrupt that is waiting.
-              if (core.interruptsUpdated) break;
+              if (this.interruptDue()) break;
             }
             continue;
           }
@@ -1049,7 +1063,7 @@ export class PicoFast {
           cycles += 1 + extra;
           fresh = true;
           // An interrupt that the access raised is taken before the next instruction, by the full decoder.
-          if (core.interruptsUpdated) break;
+          if (this.interruptDue()) break;
           continue;
         }
         if (!ok) break;

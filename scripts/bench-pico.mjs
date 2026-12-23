@@ -124,9 +124,9 @@ for (let round = 0; round < rounds; round++) {
     }
   }
 }
-console.log(`median of ${rounds} rounds, ${measureCpu} CPU ms each after ${warmCpu} of warm-up (x1 is real time):`);
+console.log(`median (and best) of ${rounds} rounds, ${measureCpu} CPU ms each after ${warmCpu} of warm-up (x1 is real time):`);
 for (const [program, byName] of Object.entries(results)) {
-  const line = Object.entries(byName).map(([name, list]) => `${name} x${median(list).toFixed(2)}`);
-  if (byName.old) line.push(`ratio ${(median(byName.new) / median(byName.old)).toFixed(2)}`);
+  const line = Object.entries(byName).map(([name, list]) => `${name} x${median(list).toFixed(2)} (best x${Math.max(...list).toFixed(2)})`);
+  if (byName.old) line.push(`ratio ${(median(byName.new) / median(byName.old)).toFixed(2)} (best ${(Math.max(...byName.new) / Math.max(...byName.old)).toFixed(2)})`);
   console.log(`${program.padEnd(14)} ${line.join('   ')}`);
 }
