@@ -2,7 +2,7 @@
 
 An extension is a pack that adds a list to the «Examples» of the side panel. Today it carries **circuits**: the chips you built, ready for someone else to place or open. It is a plain `.json` file with no code in it, so installing one cannot run anything on your machine.
 
-New kinds of parts, or another microcontroller, need code and are not possible from a file yet (see the [TODO](../TODO.md)).
+That is the kind of extension you can share as a file. New kinds of parts, another microcontroller or another compiler need code: everyone runs this app on their own machine, so you add them to your own copy, as described in [Extensions with code](#extensions-with-code-for-your-own-copy) at the end. The hosted preview on GitHub Pages has no server and no compiler, so those extensions only exist on a machine that runs the app.
 
 ## Make one in five steps
 
@@ -50,3 +50,48 @@ You can write one by hand, but exporting is easier: it is the same format.
 ## Keeping them somewhere
 
 Installed extensions live in the browser, like the rest of what you save (key `micro-lab.user-extensions`). Another browser or another machine needs the file again.
+
+## Extensions with code, for your own copy
+
+Nobody installs code from a file: you change your own copy of the app (a clone or a fork), and you share your changes as a branch, a fork or a patch. The app is plain TypeScript and Vite, with no framework: `npm run dev` shows what you change at once and `npm test` and `npm run build` check it. Read [architecture](architecture.md) and [development](development.md) first. The three things you may want to add, from the smallest to the largest, are a part, a microcontroller and a way to compile for it.
+
+### 1. A new part
+
+A part is «something with pins». The simplest ones only listen to their input pins and show something, as the buzzer does. Follow `buzzer` through the code:
+
+1. **The model** (`src/engine/buzzer.ts`): a class with `step(inputs: number[], time: number)`, called whenever the pins it listens to change (`time` is simulated time in ms), and any method the drawing needs (`pitch(now)`). It must not use the DOM or browser timers: anything that changes by itself is computed from `time`, because time is simulated and moves only through `Simulator.advance`.
+2. **Its pins** (`src/engine/parts.ts`): add a `case` to the function that lists the inputs and outputs of each type (`{ inputs: ['SIG'], outputs: [] }`). Inputs are wired from a signal into the part and outputs go the other way. Wires store the **index** of the pin, so once circuits use your part never reorder or remove its pins; new ones go at the end.
+3. **Its type** (`src/engine/types.ts`, `BuiltinType`) and the list `BUILTINS` in `src/ui/draw.ts`.
+4. **The simulator** (`src/engine/simulator.ts`): add the class to `DEVICES`, to the `Device` type and to the list of types handled in `build`. From then on the simulator creates one for each part, calls `step` and keeps it alive when the circuit is edited.
+5. **The drawing** (`src/ui/draw.ts`): its size, where each pin sits (on multiples of 10 px, the router needs it), and its SVG. A part that shows its state asks for it in `main.ts` (search for `part.type === 'buzzer'`).
+6. **Names and extension**: the name of the type in both languages in `src/ui/i18n.ts` (the key is the type), and its type in the `parts` list of an extension in `src/ui/extensions.ts` (or a new entry, with its own name and description in `i18n.ts`), so that the person can turn it on or off.
+7. **An example and a test**: see «Adding an example» in [development](development.md). The test builds a `Simulator` with your part and checks what it did.
+
+Parts that **talk on a bus** (I²C, SPI) do not read their pins: the microcontroller emulator delivers the bytes. Implement `I2cDevice` (`src/engine/i2c.ts`) or `SpiDevice` (`src/engine/spi.ts`) and look at `thermo.ts` (I²C) and `eeprom.ts` (SPI), and at `attachBuses` in the simulator, which hands the devices wired to the bus pins of a chip to its emulator.
+
+### 2. A new microcontroller
+
+A chip is an emulator plus a description (`McuModel` in `src/engine/mcu.ts`). The emulator can be anything that runs a program in steps: this app uses `avr8js` for the AVR chips and `rp2040js` for the Pico. A third runtime dependency has to be justified (the project keeps them to two); if the emulator you want is not on npm, put it under `src/engine/` instead.
+
+1. **The emulator**, an object that follows `Mcu`: `run(until)` advances to a simulated instant, `drive(pin, external)` says what level the chip puts on a pin given what the circuit puts on it, `setAnalog`, `send` and `serial`, and `onChange` is called when a pin moves so that the circuit follows it at that instant. `src/engine/attiny.ts` is the shortest complete case.
+2. **The model**: its digital and analog pins, where each is drawn (`place`) and its name, its bus pins (`i2c`, `spi`), its built-in programs and a default sketch. The lists of pins are what the saved wires point to by index: choose them carefully and never change them afterwards.
+3. Add the model to `MODELS` in `src/engine/models.ts`, its type to `BuiltinType`, `BUILTINS` and `extensions.ts`, and its drawing as for any part.
+4. **Tests**: first with small hand-assembled programs (see `ATTINY_PROGRAMS`), one test for each behaviour, and then with a compiled sketch, if you have a compiler.
+
+### 3. A compiler for it
+
+Compiling is the only thing that needs a server: `server/compile.ts` answers `POST /api/compile` and `POST /api/core` on the machine that runs the app (it listens only on this machine, because it runs input through a program: keep it that way). The page sends the source and the type of the chip, the server asks `modelOf(type)` for the target and returns `{ hex }` (Intel hex, `image: 'hex'`) or `{ bin }` (a flash image in base64, `image: 'bin'`) or `{ error }`.
+
+- **A chip that `arduino-cli` can build.** Set its `fqbn` in the model (`arduino-cli board listall` shows them). If it needs a board package that is not part of Arduino's own list, add it to `CORES` in `scripts/cores.mjs`: the title, the core (`vendor:arch`), the address of its package index, a note saying who publishes it and a size. The page then asks before installing it, saying what it is, the address it adds and the folder it goes to, and the server installs it only after the person says yes (`/api/core`); `npm run core -- <type>` does the same from a terminal. Never install anything without that question.
+- **Libraries** a sketch needs are installed with `arduino-cli lib install <name>`; add them to the step in `scripts/start.mjs` that offers them.
+- **Another compiler** (a C toolchain, `cc65`, a Rust target, `platformio`…). Add a branch to `compile` in `server/compile.ts` that runs it on the source in a temporary folder (as the function does for `arduino-cli`: write the file, run with a timeout, read the output, remove the folder) and returns the same `{ hex }`, `{ bin }` or `{ error }`; send it only to the models that ask for it (a new field in `McuModel` such as `compiler: 'cc65'`). The error text must be the compiler's own, with the temporary paths taken out, as the existing code does. If the program is not installed, answer with a message that says what to install and how, and add an offer like `CORES` has, so that the page can ask. `start.mjs` should offer it the same way and remember a «no».
+- **No compiler at all.** A chip can run only programs that come with the app (built-in programs, `.hex` files the person loads, or sketches compiled beforehand with `npm run sketches`, which write `src/engine/sketches.json`): the examples then work with no server, as they do on the hosted preview.
+
+### 4. Connecting it all
+
+The order that keeps every step testable: part or chip first (with tests and an example that uses a program that needs no compiler), then the compiler. Before sharing it:
+
+1. `npm test` and `npm run build` pass, and you tried the change in a browser (`npm run dev`; `npm run check:editor` drives the editor in headless Edge).
+2. Every text is in both languages, the example explains itself (`NOTES`, `CALLOUTS`) and the docs and `TODO.md` say what it does and what it does not.
+3. Circuits saved by other people still load: do not reorder pins or rename types.
+4. Share it as a branch or a fork of the repository, or as a patch (`git format-patch`). Whoever wants it pulls the changes into their own copy, runs `npm start` and finds the part or chip under «View → Extensions».

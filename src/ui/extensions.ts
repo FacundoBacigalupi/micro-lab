@@ -19,7 +19,6 @@ export interface Extension {
   /** Cannot be turned off: the program is not much without it. */
   core?: boolean;
   /** Not available yet; listed to show where the program is going. */
-  planned?: boolean;
   parts: BuiltinType[];
   /** Built-in examples, in lists with a title; the ids are the ones in the examples, without the `ex-`. */
   examples: { id: string; title: Key | string; ids: string[] }[];
@@ -40,7 +39,7 @@ const BUILT_IN: Extension[] = [
     examples: [
       { id: 'math', title: 'arithmetic', ids: ['half-adder', 'full-adder', 'adder-4', 'mux-4', 'decoder-2', 'alu-bit', 'alu-4'] },
       { id: 'memory', title: 'memory', ids: ['sr-latch', 'd-latch', 'd-flip-flop', 'register-4', 'shift-4', 'ram-4', 'counter-4', 'waves'] },
-      { id: 'computer', title: 'computer', ids: ['rom-8', 'cpu', 'cpu-jump'] },
+      { id: 'computer', title: 'computer', ids: ['rom-8', 'cpu', 'cpu-jump', 'rom-ram', 'cpu-ram'] },
       { id: 'timing', title: 'timing', ids: ['ring'] },
     ],
   },
@@ -61,7 +60,6 @@ const BUILT_IN: Extension[] = [
     parts: ['pico'],
     examples: [{ id: 'pico', title: 'picoExamples', ids: ['pico-blink', 'pico-fade', 'pico-oled', 'pico-thermo', 'pico-rtc', 'pico-eeprom'] }],
   },
-  { id: 'esp32', name: 'extEsp32', description: 'extEsp32Text', planned: true, parts: [], examples: [] },
   {
     id: 'attiny',
     name: 'extAttiny',
@@ -89,7 +87,7 @@ const KEY = 'micro-lab.extensions-off';
 /** The ones turned off, so that an extension added later starts turned on. */
 const off = new Set<string>(JSON.parse(localStorage.getItem(KEY) ?? '[]') as string[]);
 
-export const isOn = (extension: Extension): boolean => !extension.planned && (extension.core || !off.has(extension.id));
+export const isOn = (extension: Extension): boolean => (extension.core || !off.has(extension.id));
 
 export function toggle(id: string): void {
   if (!off.delete(id)) off.add(id);
@@ -170,7 +168,7 @@ export function openExtensions(changed: () => void): void {
         const title = document.createElement('strong');
         title.textContent = extName(extension);
         const badge = document.createElement('small');
-        badge.textContent = extension.planned ? t('extPlanned') : extension.core ? t('extCore') : extension.custom ? t('extFromFile') : isOn(extension) ? t('extEnabled') : '';
+        badge.textContent = extension.core ? t('extCore') : extension.custom ? t('extFromFile') : isOn(extension) ? t('extEnabled') : '';
         const about = document.createElement('p');
         about.textContent = extAbout(extension);
         const contents = document.createElement('p');
@@ -180,8 +178,8 @@ export function openExtensions(changed: () => void): void {
         info.append(title, badge, about, contents);
         const button = document.createElement('button');
         button.textContent = isOn(extension) ? t('extOff') : t('extOn');
-        button.disabled = !!extension.planned || !!extension.core;
-        button.hidden = !!extension.planned || !!extension.core;
+        button.disabled = !!extension.core;
+        button.hidden = !!extension.core;
         button.addEventListener('click', () => {
           toggle(extension.id);
           changed();

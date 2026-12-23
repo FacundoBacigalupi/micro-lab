@@ -53,7 +53,7 @@ Everyone hosts it on their own machine, so it has to be easy to install and open
 
 ## Editor comfort
 
-- [ ] Edit in both panes at once (the second pane is for watching and trying switches only)
+- [ ] Editor in the second pane: it takes over the main board on the first press on a part, but wires, notes, the box selection and the menus still need the press to start on a part or the «Edit this one» button
 
 ## Known limitations to fix
 
