@@ -7,7 +7,7 @@ import type { BuiltinType, ChipDef, Circuit, Part } from './types';
 type Ref = string | [string, number];
 
 /** How tall the parts that are taller than a gate are, so that the automatic layout leaves room for them. */
-const TALL: Partial<Record<BuiltinType, number>> = { arduino: 280, oled: 170, oledspi: 170, eeprom: 120, thermo: 120, shift595: 220, stepper: 130, ranger: 110, oled1327: 310, rtc: 90, lcd: 160, matrix: 160, servo: 100, buzzer: 80, hex: 100, seg7: 150 };
+const TALL: Partial<Record<BuiltinType, number>> = { arduino: 280, oled: 170, oledspi: 170, eeprom: 120, thermo: 120, shift595: 220, stepper: 130, ranger: 110, encoder: 120, oled1327: 310, rtc: 90, lcd: 160, matrix: 160, servo: 100, buzzer: 80, hex: 100, seg7: 150 };
 
 /**
  * Small builder for the built-in library: list the parts with what feeds each
@@ -953,6 +953,18 @@ const distance = sketch(
   [{ id: 'echo-wire', from: { part: 'r', pin: 0 }, to: { part: 'u', pin: 7 } }],
 );
 
+const knobTurn = sketch(
+  'encoder',
+  chip('ex-encoder', 'Arduino: encoder rotativo', [
+    ['e', 'encoder'],
+    // A, B and SW go to D2, D3 and D4 (the first three inputs of the board).
+    ['u', 'arduino', ['e', 0], ['e', 1], ['e', 2]],
+    ['D13', 'led', ['u', 5]],
+    ['A', 'probe', ['e', 0]],
+    ['B', 'probe', ['e', 1]],
+  ]),
+);
+
 const screenOledGray = sketch(
   'oled-gray',
   chip('ex-oled-gray', 'Arduino: pantalla OLED de 16 grises', [
@@ -1300,6 +1312,7 @@ export const EXAMPLES: ChipDef[] = [
   shiftLights,
   stepperTurn,
   distance,
+  knobTurn,
   screenOledGray,
   clockRead,
   memoryEeprom,

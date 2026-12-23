@@ -14,7 +14,7 @@ export interface Point {
   y: number;
 }
 
-export const BUILTINS: BuiltinType[] = ['switch', 'button', 'clock', 'led', 'hex', 'probe', 'arduino', 'attiny85', 'pico', 'pot', 'matrix', 'servo', 'buzzer', 'oled', 'oledspi', 'oled1327', 'thermo', 'shift595', 'stepper', 'ranger', 'rtc', 'eeprom', 'lcd', 'note', 'frame', 'high', 'low', 'seg7', 'not', 'and', 'or', 'nand', 'nor', 'xor', 'xnor'];
+export const BUILTINS: BuiltinType[] = ['switch', 'button', 'clock', 'led', 'hex', 'probe', 'arduino', 'attiny85', 'pico', 'pot', 'matrix', 'servo', 'buzzer', 'oled', 'oledspi', 'oled1327', 'thermo', 'shift595', 'stepper', 'ranger', 'encoder', 'rtc', 'eeprom', 'lcd', 'note', 'frame', 'high', 'low', 'seg7', 'not', 'and', 'or', 'nand', 'nor', 'xor', 'xnor'];
 
 /** Gates are called the same in every language. */
 export function partName(type: BuiltinType): string {
@@ -58,6 +58,7 @@ export function size(part: Part): { w: number; h: number } {
   if (part.type === 'thermo') return { w: 180, h: 120 };
   if (part.type === 'stepper') return { w: 200, h: 130 };
   if (part.type === 'ranger') return { w: 200, h: 110 };
+  if (part.type === 'encoder') return { w: 160, h: 120 };
   if (part.type === 'oled1327') return { w: 300, h: 310 };
   if (part.type === 'rtc') return { w: 180, h: 90 };
   if (part.type === 'lcd') return { w: 300, h: 160 };
@@ -88,7 +89,7 @@ export function pinPosition(part: Part, side: 'i' | 'o', index: number): Point {
   }
   if (isBox(part)) return { x, y: 40 + index * GRID };
   if (part.type === 'hex' || part.type === 'seg7') return { x, y: 20 + index * GRID };
-  if (part.type === 'matrix' || part.type === 'servo' || part.type === 'buzzer' || part.type === 'oled' || part.type === 'oledspi' || part.type === 'oled1327' || part.type === 'thermo' || part.type === 'stepper' || part.type === 'ranger' || part.type === 'rtc' || part.type === 'eeprom' || part.type === 'lcd') return { x, y: 40 + index * GRID };
+  if (part.type === 'matrix' || part.type === 'servo' || part.type === 'buzzer' || part.type === 'oled' || part.type === 'oledspi' || part.type === 'oled1327' || part.type === 'thermo' || part.type === 'stepper' || part.type === 'ranger' || part.type === 'encoder' || part.type === 'rtc' || part.type === 'eeprom' || part.type === 'lcd') return { x, y: 40 + index * GRID };
   return { x, y: count === 2 ? 10 + index * 20 : h / 2 };
 }
 
@@ -139,12 +140,25 @@ export interface Extra {
   chip?: 'loading' | 'failed';
   /** Centimetres an ultrasonic sensor measures. */
   distance?: number;
-  /** Half steps a stepper motor has taken (the angle goes in `angle`). */
+  /** Half steps a stepper motor has taken (the angle goes in `angle`), or the detents an encoder has turned. */
   steps?: number;
+  /** The shaft of an encoder is pushed in. */
+  pushed?: boolean;
   /** Frequency a buzzer sounds at, in Hz. */
   pitch?: number;
   /** 0 to 1, for a light driven with PWM. */
   brightness?: number;
+}
+
+/** Where the knob of a rotary encoder is on the part, and the radius of the ring and of the cap that is pushed. */
+export const ENCODER_KNOB = { x: 62, y: 56, r: 34, cap: 12 };
+
+/** What a point of the part (from its top-left corner) is on the knob of an encoder: the cap that is pushed, or the half of the ring that turns it back (`left`) or forward (`right`). */
+export function encoderZone(x: number, y: number): 'push' | 'left' | 'right' | null {
+  const distance = Math.hypot(x - ENCODER_KNOB.x, y - ENCODER_KNOB.y);
+  if (distance > ENCODER_KNOB.r + 6) return null;
+  if (distance <= ENCODER_KNOB.cap) return 'push';
+  return x < ENCODER_KNOB.x ? 'left' : 'right';
 }
 
 export function drawPart(part: Part, level: (side: 'i' | 'o', index: number) => number, extra: Extra = {}): string {
@@ -259,6 +273,14 @@ export function drawPart(part: Part, level: (side: 'i' | 'o', index: number) => 
     // The two transducers of the module (one sends, one listens), and the distance it measures.
     svg += `<circle class="${level('o', 0) ? 'seg-on' : 'unlit'}" cx="76" cy="62" r="22"/><circle class="${level('o', 0) ? 'seg-on' : 'unlit'}" cx="142" cy="62" r="22"/><circle class="body" cx="76" cy="62" r="9"/><circle class="body" cx="142" cy="62" r="9"/>`;
     svg += `<text class="value" x="${w / 2 + 16}" y="${h - 8}" text-anchor="middle">${extra.distance ?? 0} cm</text><text class="value" x="${w - 8}" y="${h - 8}" text-anchor="end" style="font-size:9px">HC-SR04</text>`;
+  } else if (part.type === 'encoder') {
+    svg += `<rect class="body" width="${w}" height="${h}" rx="6"/>`;
+    pins.outputs.forEach((name, i) => (svg += `<text class="pin-name" x="${w - 9}" y="${44 + i * GRID}" text-anchor="end">${name}</text>`));
+    // The knob with a mark that turns one detent at a time, and the cap that is pushed; a click on the left half of the ring turns it back, on the right half forward.
+    const { x, y, r, cap } = ENCODER_KNOB;
+    svg += `<circle class="unlit" cx="${x}" cy="${y}" r="${r}"/><path class="horn" d="M${x} ${y} V${y - r + 3}" transform="rotate(${((extra.angle ?? 0) % 360).toFixed(0)} ${x} ${y})"/><circle class="${extra.pushed ? 'lit' : 'body'}" cx="${x}" cy="${y}" r="${cap}"/>`;
+    svg += `<text class="pin-name" x="${x - r - 8}" y="${y + 4}" text-anchor="middle">-</text><text class="pin-name" x="${x + r + 8}" y="${y + 4}" text-anchor="middle">+</text>`;
+    svg += `<text class="value" x="${x}" y="${h - 8}" text-anchor="middle">${extra.steps ?? 0}</text><text class="value" x="${w - 8}" y="${h - 8}" text-anchor="end" style="font-size:9px">KY-040</text>`;
   } else if (part.type === 'stepper') {
     svg += `<rect class="body" width="${w}" height="${h}" rx="6"/>`;
     pins.inputs.forEach((name, i) => (svg += `<text class="pin-name" x="9" y="${44 + i * GRID}">${name}</text>`));

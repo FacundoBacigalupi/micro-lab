@@ -1,5 +1,6 @@
 import { Analyzer, duty } from './engine/analyzer';
 import { modelOf } from './engine/models';
+import { DETENTS } from './engine/encoder';
 import { oledRows } from './engine/oled';
 import { EXAMPLES } from './engine/examples';
 import { annotate } from './ui/annotate';
@@ -10,7 +11,7 @@ import { parseHex } from './engine/programs';
 import { Simulator, getWireDelay, setWireDelay } from './engine/simulator';
 import { Pulses, crossing, type Track } from './ui/pulses';
 import type { BuiltinType, ChipDef, Circuit, Part, PinRef, Wire } from './engine/types';
-import { arrowPath, BUILTINS, drawPart, escapeHtml, GRID, partName, pinLabel, pinPosition, size, wirePath, type Extra, type Point } from './ui/draw';
+import { arrowPath, BUILTINS, drawPart, encoderZone, escapeHtml, GRID, partName, pinLabel, pinPosition, size, wirePath, type Extra, type Point } from './ui/draw';
 import { language, setLanguage, t, type Key } from './ui/i18n';
 import { elbow, junctions, route } from './ui/router';
 import { compileSketch, findAll, highlight, installCore, issuesOf, lineOf, shiftLines, type CompileIssue } from './ui/code';
@@ -100,6 +101,8 @@ let lastClick = { part: '', time: 0 };
 // ---------------------------------------------------------------- model
 
 const readOnly = () => inside.length > 0;
+/** A part is being held down with the pointer (the cap of an encoder): the board keeps being drawn meanwhile. */
+let held = false;
 
 function shownCircuit(): Circuit {
   const deepest = inside.at(-1);
@@ -771,6 +774,7 @@ function extraOf(part: Part, s: Simulator = sim, path: string = pathOf(part.id),
   if (part.type === 'oled1327') return { gray: s.gray(path)?.levels, contrast: s.gray(path)?.contrast };
   if (part.type === 'ranger') return { distance: s.distance(path) };
   if (part.type === 'stepper') return { angle: s.shaft(path)?.angle, steps: s.shaft(path)?.steps };
+  if (part.type === 'encoder') return { angle: (s.knob(path)?.position ?? 0) * (360 / DETENTS), steps: s.knob(path)?.position, pushed: s.knob(path)?.pushed };
   if (part.type === 'buzzer') return { pitch: running ? (s.pitches().get(path) ?? 0) : 0 };
   if (part.type === 'lcd') return { lines: s.lines(path) };
   if (part.type === 'eeprom') return { bytes: [...(s.eeprom(path)?.slice(0, 8) ?? [])] };
@@ -1363,6 +1367,12 @@ board.addEventListener('pointerdown', (event) => {
       sim.setSource(partId, true);
       record();
     }
+    // The cap of an encoder is held down while the pointer is.
+    if (findPart(partId)?.type === 'encoder' && !readOnly() && encoderZone(at.x - findPart(partId)!.x, at.y - findPart(partId)!.y) === 'push') {
+      sim.press(partId, 1);
+      held = true;
+      record();
+    }
   } else if (wireId) {
     // A bus is picked whole.
     selected = new Set(busOf(wireId) ?? [wireId]);
@@ -1507,12 +1517,17 @@ function release(event: PointerEvent): void {
       sim.setSource(part.id, false);
       record();
     }
+    if (part?.type === 'encoder') {
+      sim.press(part.id, 0);
+      held = false;
+      record();
+    }
     if (done.moved) {
       remember(done.before);
       doc.dirty = true;
       saveDraft();
     } else if (part && event.type === 'pointerup') {
-      click(part);
+      click(part, toWorld(event));
     }
   }
   render();
@@ -1520,7 +1535,7 @@ function release(event: PointerEvent): void {
 board.addEventListener('pointerup', release);
 board.addEventListener('pointercancel', release);
 
-function click(part: Part): void {
+function click(part: Part, at?: Point): void {
   const now = performance.now();
   const double = lastClick.part === part.id && now - lastClick.time < 350;
   lastClick = { part: part.id, time: now };
@@ -1535,6 +1550,10 @@ function click(part: Part): void {
     render();
     $<HTMLInputElement>('#label').focus();
     $<HTMLInputElement>('#label').select();
+  } else if (part.type === 'encoder' && at && !readOnly()) {
+    // A click on a half of the ring turns the knob one detent that way.
+    const zone = encoderZone(at.x - part.x, at.y - part.y);
+    if (zone === 'left' || zone === 'right') sim.turn(part.id, zone === 'left' ? -1 : 1);
   } else if (part.type === 'switch' && !readOnly()) {
     part.on = !part.on;
     sim.setSource(part.id, part.on);
@@ -1788,6 +1807,11 @@ board.addEventListener(
     const over = (event.target as Element).closest<SVGElement>('[data-part]')?.dataset.part;
     const pot = over ? findPart(over) : undefined;
     if (pot?.type === 'pot' && !readOnly()) return turn(pot, (pot.value ?? 512) - Math.sign(event.deltaY) * 32);
+    // The same over a rotary encoder: a notch of the wheel is a detent (down is clockwise).
+    if (pot?.type === 'encoder' && !readOnly()) {
+      sim.turn(pot.id, event.deltaY > 0 ? 1 : -1);
+      return render();
+    }
     const before = toWorld(event);
     view.zoom = Math.min(3, Math.max(0.2, view.zoom * Math.exp(-event.deltaY * 0.0015)));
     const after = toWorld(event);
@@ -2662,8 +2686,8 @@ function frame(now: number): void {
       if (performance.now() - began > 30) break;
     }
     split.tick(done, now);
-    // While dragging, the next pointer event redraws anyway.
-    if (!drag) {
+    // While dragging, the next pointer event redraws anyway; a part held down (the shaft of an encoder) does not move the pointer, so it is drawn.
+    if (!drag || held) {
       // Redrawing the board is only needed when something on it flipped.
       // A bus moves thousands of times a second: the board is redrawn at most about 20 times a second, the waves every frame.
       if (sim.edges !== drawnEdges && now - lastDraw >= 50) {

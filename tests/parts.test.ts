@@ -344,3 +344,82 @@ describe('SSD1327 16-gray OLED screen', () => {
     expect(sim.gray('d')!.contrast).not.toBe(contrast);
   });
 });
+
+describe('rotary encoder', () => {
+  const circuit: Circuit = { parts: [part('e', 'encoder'), part('a', 'probe'), part('b', 'probe'), part('s', 'probe')], wires: [wire('e', 'a', 0, 0), wire('e', 'b', 0, 1), wire('e', 's', 0, 2)] };
+  /** The levels of A and B each 0.25 ms while the shaft turns, as a text such as `11 01 00 10 11`. */
+  const sequence = (sim: Simulator, direction: number) => {
+    const seen = [`${sim.pin('a', 'i', 0)}${sim.pin('b', 'i', 0)}`];
+    sim.turn('e', direction);
+    for (let i = 0; i < 24; i++) {
+      sim.advance(0.25);
+      const now = `${sim.pin('a', 'i', 0)}${sim.pin('b', 'i', 0)}`;
+      if (now !== seen[seen.length - 1]) seen.push(now);
+    }
+    return seen.join(' ');
+  };
+
+  it('idles high, and a detent clockwise lowers A first: 11 01 00 10 11', () => {
+    const sim = new Simulator(circuit, () => undefined);
+    expect([sim.pin('a', 'i', 0), sim.pin('b', 'i', 0), sim.pin('s', 'i', 0)]).toEqual([1, 1, 1]);
+    expect(sequence(sim, 1)).toBe('11 01 00 10 11');
+    expect(sim.knob('e')!.position).toBe(1);
+  });
+
+  it('lowers B first counter clockwise, and keeps count', () => {
+    const sim = new Simulator(circuit, () => undefined);
+    expect(sequence(sim, -1)).toBe('11 10 00 01 11');
+    expect(sim.knob('e')!.position).toBe(-1);
+  });
+
+  it('queues turns one after the other instead of mixing them', () => {
+    const sim = new Simulator(circuit, () => undefined);
+    sim.turn('e', 1);
+    sim.turn('e', 1);
+    const seen = ['11'];
+    for (let i = 0; i < 80; i++) {
+      sim.advance(0.25);
+      const now = `${sim.pin('a', 'i', 0)}${sim.pin('b', 'i', 0)}`;
+      if (now !== seen[seen.length - 1]) seen.push(now);
+    }
+    expect(seen.join(' ')).toBe('11 01 00 10 11 01 00 10 11');
+    expect(sim.knob('e')!.position).toBe(2);
+  });
+
+  it('pulls SW low while the shaft is pushed', () => {
+    const sim = new Simulator(circuit, () => undefined);
+    sim.press('e', 1);
+    expect(sim.pin('s', 'i', 0)).toBe(0);
+    expect(sim.knob('e')!.pushed).toBe(true);
+    sim.press('e', 0);
+    expect(sim.pin('s', 'i', 0)).toBe(1);
+  });
+
+  it('is read by the sketch of the example: positions count both ways and the push lights D13', { timeout: 120_000 }, () => {
+    const example = EXAMPLES.find((e) => e.id === 'ex-encoder')!;
+    const sim = new Simulator(example.circuit, () => undefined);
+    sim.advance(50);
+    const turn = (direction: number) => {
+      sim.turn('e', direction);
+      sim.advance(20);
+    };
+    turn(1);
+    turn(1);
+    turn(1);
+    turn(-1);
+    expect(sim.serial('u')).toContain('Position: 3\r\n');
+    expect(sim.serial('u')).toContain('Position: 2\r\n');
+    turn(-1);
+    turn(-1);
+    turn(-1);
+    expect(sim.serial('u').trim().split('\n').at(-1)).toContain('Position: -1');
+    expect(sim.pin('D13', 'i', 0)).toBe(0);
+    sim.press('e', 1);
+    sim.advance(20);
+    expect(sim.pin('D13', 'i', 0)).toBe(1);
+    expect(sim.serial('u')).toContain('Pushed');
+    sim.press('e', 0);
+    sim.advance(20);
+    expect(sim.pin('D13', 'i', 0)).toBe(0);
+  });
+});

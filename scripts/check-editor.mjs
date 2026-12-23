@@ -838,6 +838,45 @@ await section('Serial monitor with an example', async () => {
   log((await serial()).trimEnd().endsWith('off') && (await ev(`localStorage.getItem('micro-lab.serial-ending')`)) === 'none', 'with no line ending a single character still arrives, and the choice is kept');
 });
 
+/** Opens an example chip from the panel in a tab (the panel is searched by its id). */
+const openExample = async (id) => {
+  const chipSel = '#palette [data-type="chip:' + id + '"]';
+  const where = await ev(`(()=>{const e=document.querySelector(${JSON.stringify(chipSel)});if(!e)return null;for(let d=e.closest('details');d;d=d.parentElement?.closest('details'))d.open=true;e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`);
+  log(!!where, 'the panel lists the example ' + id);
+  if (!where) return false;
+  await ev(`document.querySelector(${JSON.stringify(chipSel)}).dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:${where[0]},clientY:${where[1]}})); 1`); await wait(250);
+  const open = await textPos('Open in a tab');
+  if (!open) return log(false, 'the chip menu has "Open in a tab"') && false;
+  await click(open[0], open[1]); await wait(800);
+  return true;
+};
+
+await section('Rotary encoder', async () => {
+  await fresh();
+  if (!(await openExample('ex-encoder'))) return;
+  const readout = () => ev(`document.querySelector('#scene [data-part="e"] text.value').textContent`);
+  log((await readout()) === '0', 'the encoder starts at 0');
+  // The knob sits at (62, 56) of a part that is 160 by 120 on the drawing.
+  const at = async (dx, dy) => { const [cx, cy, w] = await centre('#scene [data-part="e"]'); const s = w / 160; return [cx - w / 2 + (62 + dx) * s, cy - (120 * s) / 2 + (56 + dy) * s]; };
+  const right = await at(24, 0);
+  await click(right[0], right[1]); await wait(400);
+  log((await readout()) === '1', 'a click on the right half of the ring turns it one detent clockwise (' + (await readout()) + ')');
+  const left = await at(-24, 0);
+  await click(left[0], left[1]); await click(left[0], left[1]); await wait(400);
+  log((await readout()) === '-1', 'and on the left half counter clockwise (' + (await readout()) + ')');
+  await mouse('mouseMoved', right[0], right[1]);
+  await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: right[0], y: right[1], deltaX: 0, deltaY: 100 }); await wait(400);
+  log((await readout()) === '0', 'the wheel over the part turns it too (' + (await readout()) + ')');
+  const litD13 = () => ev(`!!document.querySelector('#scene [data-part="D13"] .led-on')`);
+  log(!(await litD13()), 'D13 is off while the shaft is not pushed');
+  const cap = await at(0, 0);
+  await mouse('mouseMoved', cap[0], cap[1]); await mouse('mousePressed', cap[0], cap[1], 'left', 1); await wait(600);
+  log(await litD13(), 'holding the cap pushes the shaft: SW goes low and the sketch lights D13');
+  await mouse('mouseReleased', cap[0], cap[1], 'left', 0); await wait(600);
+  log(!(await litD13()), 'and letting go releases it');
+  log((await readout()) === '0', 'the cap does not turn the knob');
+});
+
 await section('Panel keys place a part, and every tab keeps its own selection', async () => {
   await fresh();
   // Enter on an entry of the panel places it.

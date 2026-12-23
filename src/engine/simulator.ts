@@ -9,6 +9,7 @@ import { Thermometer } from './thermo';
 import { ShiftRegister } from './shift595';
 import { StepperMotor } from './stepper';
 import { Ranger } from './ranger';
+import { Encoder } from './encoder';
 import { Oled1327 } from './oled1327';
 import { Oled, OledSpi, oledRows } from './oled';
 import { Servo } from './servo';
@@ -50,9 +51,9 @@ interface Source {
 }
 
 /** Something that only listens: it is told the levels of its pins when they may have changed. */
-type Device = Matrix | Servo | Lcd | Buzzer | Oled | OledSpi | Eeprom25 | Thermometer | RealTimeClock | ShiftRegister | StepperMotor | Ranger | Oled1327;
+type Device = Matrix | Servo | Lcd | Buzzer | Oled | OledSpi | Eeprom25 | Thermometer | RealTimeClock | ShiftRegister | StepperMotor | Ranger | Encoder | Oled1327;
 
-const DEVICES = { matrix: Matrix, servo: Servo, lcd: Lcd, buzzer: Buzzer, oled: Oled, oledspi: OledSpi, eeprom: Eeprom25, thermo: Thermometer, rtc: RealTimeClock, shift595: ShiftRegister, stepper: StepperMotor, ranger: Ranger, oled1327: Oled1327 };
+const DEVICES = { matrix: Matrix, servo: Servo, lcd: Lcd, buzzer: Buzzer, oled: Oled, oledspi: OledSpi, eeprom: Eeprom25, thermo: Thermometer, rtc: RealTimeClock, shift595: ShiftRegister, stepper: StepperMotor, ranger: Ranger, encoder: Encoder, oled1327: Oled1327 };
 
 /** A part with several output pins of its own: the levels they have now. The ones with a timer also say when they change next. */
 interface Driver {
@@ -802,6 +803,12 @@ export class Simulator {
     return device instanceof Ranger ? device.centimetres : undefined;
   }
 
+  /** Where the shaft of the encoder at a path is: detents turned from the start (negative counter clockwise), and whether it is pushed. */
+  knob(path: string): { position: number; pushed: boolean } | undefined {
+    const device = this.devices.get(path)?.device;
+    return device instanceof Encoder ? { position: device.position, pushed: device.pushed } : undefined;
+  }
+
   /** The shaft of the stepper motor at a path: degrees from where it started, and half steps. */
   shaft(path: string): { angle: number; steps: number } | undefined {
     const device = this.devices.get(path)?.device;
@@ -890,6 +897,22 @@ export class Simulator {
   /** Jumps to the next clock edge (half a second on if there is no clock). */
   step(onEdge?: () => void): void {
     this.advance(Math.min(this.nextEdge() - this.time, 500), onEdge);
+  }
+
+  /** Turns the rotary encoder at a path one detent: `1` clockwise, `-1` counter clockwise. The turn goes out over the next milliseconds. */
+  turn(path: string, direction: number): void {
+    const device = this.devices.get(path)?.device;
+    if (!(device instanceof Encoder)) return;
+    device.turn(direction, this.time);
+    this.propagate();
+  }
+
+  /** Holds down (or lets go of) what can be pressed on a part: bit 0 is the push switch of an encoder. */
+  press(path: string, mask: number): void {
+    const device = this.devices.get(path)?.device;
+    if (!(device instanceof Encoder)) return;
+    device.press(mask);
+    this.propagate();
   }
 
   /** Turns the potentiometer at a path. */

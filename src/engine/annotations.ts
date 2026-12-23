@@ -327,6 +327,13 @@ export const CALLOUTS: Record<string, Callout[]> = {
     c('echo', 'Sonda en ECHO: mientras más lejos el objeto, más ancho el pulso.', 'Probe on ECHO: the farther the object, the wider the pulse.', 'bottom'),
     c('D13', 'Se prende si el objeto está a menos de 30 cm.', 'It turns on if the object is closer than 30 cm.', 'top'),
   ],
+  'ex-encoder': [
+    c('e', 'Encoder KY-040: clic a la derecha del aro gira una muesca hacia adelante, a la izquierda hacia atrás. El centro es el pulsador (mantenelo apretado).', 'KY-040 encoder: a click on the right of the ring turns one detent forward, on the left backwards. The centre is the push switch (hold it down).', 'top'),
+    c('e:A,B', 'A y B cambian con un cuarto de vuelta de diferencia: el que cae primero dice hacia dónde se giró.', 'A and B change a quarter of a turn apart: the one that falls first tells which way it turned.', 'right'),
+    c('u:D2,D3,D4', 'D2 lee A, D3 lee B y D4 lee el pulsador SW; los tres con la resistencia interna (INPUT_PULLUP).', 'D2 reads A, D3 reads B and D4 reads the SW switch; all three with the internal pull-up (INPUT_PULLUP).', 'left'),
+    c('D13', 'Se prende mientras el pulsador está apretado.', 'It turns on while the push switch is held down.', 'top'),
+    c('A', 'Sonda en A: cada muesca da un ciclo completo.', 'Probe on A: each detent gives a whole cycle.', 'bottom'),
+  ],
   'ex-oled-gray': [
     c('d', 'Pantalla SSD1327: 128×128 puntos, cada uno con 16 niveles de gris. Las barras de arriba van del negro al blanco.', 'SSD1327 screen: 128×128 dots, each with 16 levels of gray. The bars at the top go from black to white.', 'right'),
     c('u:A4,A5', 'A4 es SDA y A5 es SCL, el bus I²C del Arduino.', 'A4 is SDA and A5 is SCL, the I²C bus of the Arduino.', 'left'),
