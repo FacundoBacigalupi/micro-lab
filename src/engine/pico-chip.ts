@@ -75,7 +75,7 @@ export class Pico implements Mcu {
           this.clock
             .createAlarm(() => {
               this.lines[index] = { sck: edge.sck, mosi: edge.mosi, miso: edge.miso, busy: true };
-              this.onChange(this.time);
+              if (this.spiWatched[index]) (this.onLines ?? this.onChange)(this.time);
             })
             .schedule(Math.max(1, edge.at * total));
         }
@@ -133,6 +133,11 @@ export class Pico implements Mcu {
 
   watchI2c(bus: number, watched: boolean): void {
     this.i2cWatched[bus] = watched;
+  }
+  private readonly spiWatched = [true, true];
+
+  watchSpi(bus: number, watched: boolean): void {
+    this.spiWatched[bus] = watched;
   }
   private readonly spiBuses = [new SpiBus(), new SpiBus()];
   /** The lines of each SPI bus as the last transfer left them. */

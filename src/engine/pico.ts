@@ -39,6 +39,7 @@ class LazyPico implements Mcu {
   private readonly i2c = new Map<number, I2cDevice[]>();
   private readonly i2cWatch = new Map<number, boolean>();
   private readonly spi = new Map<number, SpiDevice[]>();
+  private readonly spiWatch = new Map<number, boolean>();
   private sent = '';
   onChange: (time: number) => void = () => {};
   onLines?: (time: number) => void;
@@ -57,6 +58,7 @@ class LazyPico implements Mcu {
       for (const [bus, devices] of this.i2c) chip.attachI2c?.(bus, devices);
       for (const [bus, watched] of this.i2cWatch) chip.watchI2c?.(bus, watched);
       for (const [bus, devices] of this.spi) chip.attachSpi?.(bus, devices);
+      for (const [bus, watched] of this.spiWatch) chip.watchSpi?.(bus, watched);
       if (this.sent) chip.send(this.sent);
       this.inner = chip;
       chip.run(this.now);
@@ -99,6 +101,10 @@ class LazyPico implements Mcu {
   attachSpi(bus: number, devices: SpiDevice[]): void {
     this.spi.set(bus, devices);
     this.inner?.attachSpi?.(bus, devices);
+  }
+  watchSpi(bus: number, watched: boolean): void {
+    this.spiWatch.set(bus, watched);
+    this.inner?.watchSpi?.(bus, watched);
   }
   spiMiso(bus: number): number {
     return this.inner?.spiMiso?.(bus) ?? 0;

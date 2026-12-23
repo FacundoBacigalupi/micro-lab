@@ -2352,6 +2352,23 @@ describe('SPI EEPROM 25LC256', () => {
     expect(answers).toBeGreaterThan(0);
     expect(sim.serial('u')).toContain('read back: MICRO LAB');
   }, 60000);
+  it('only wakes the circuit for the SPI lines when something besides the memory listens to them', () => {
+    const example = EXAMPLES.find((e) => e.id === 'ex-eeprom')!;
+    const watched = (circuit: typeof example.circuit) => {
+      const sim = new Simulator(circuit, () => undefined);
+      sim.advance(300);
+      expect(new TextDecoder().decode(sim.eeprom('m')!.slice(0, 9))).toBe('MICRO LAB');
+      return (sim as unknown as { boards: { arduino: { spiWatched: boolean } }[] }).boards[0].arduino.spiWatched;
+    };
+    expect(watched(example.circuit)).toBe(true);
+    // Without the probes on SCK and the answer line, nothing but the memory is wired to the lines.
+    const probes = new Set(['sck', 'mosi', 'miso']);
+    const bare = {
+      parts: example.circuit.parts.filter((p) => !probes.has(p.id)),
+      wires: example.circuit.wires.filter((w) => !probes.has(w.to.part)),
+    };
+    expect(watched(bare)).toBe(false);
+  }, 60000);
   it('shows the clock on the wires of the Pico example', () => {
     const example = EXAMPLES.find((e) => e.id === 'ex-pico-eeprom')!;
     const sim = new Simulator(example.circuit, () => undefined);

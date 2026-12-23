@@ -108,6 +108,8 @@ export class Simulator {
   /** Signal 0 is the constant low used by unconnected inputs. */
   private keys: string[] = [''];
   private values: number[] = [0];
+  /** How many times each signal changed level since the simulation was made: wires are animated from this, so that a change that came back between two redraws is not lost. */
+  private changes: number[] = [];
   private pins = new Map<string, number>();
   private fanout: number[][] = [];
   /** Input or pass-through pin -> the pin that drives it. */
@@ -280,12 +282,18 @@ export class Simulator {
         const readers = (line?: number) => (line === undefined ? 0 : [...this.pins].filter(([key, value]) => this.rootOf(value) === line && /:i\d+$/.test(key)).length);
         board.arduino.watchI2c?.(index, readers(sda) > wired.length || readers(scl) > wired.length);
       });
-      board.model.spi?.forEach(({ sck, mosi }, index) => {
+      board.model.spi?.forEach(({ sck, mosi, miso }, index) => {
         const signal = ({ pin, analog }: PinSpec): number | undefined => (analog ? board.analogOut[board.model.analog.indexOf(pin)] : board.outputs[board.model.outputs.indexOf(pin)]);
         const here = memories.filter(({ inputs }) => this.rootOf(inputs[1]) === signal(sck) && this.rootOf(inputs[2]) === signal(mosi));
         for (const entry of here) entry.spi = { board, bus: index };
         const wired = here.map(({ device }) => device as Eeprom25 | OledSpi);
         board.arduino.attachSpi?.(index, wired);
+        // Like I²C: the lines only matter to the circuit if a probe, a gate or the like is wired to them besides the devices.
+        const readers = (line?: number, except?: string) => (line === undefined ? 0 : [...this.pins].filter(([key, value]) => this.rootOf(value) === line && /:i\d+$/.test(key) && key !== except).length);
+        const misoIn = `${board.path}:i${board.model.inputs.indexOf(miso.pin)}`;
+        const memoriesOut = here.filter(({ output }) => output !== undefined);
+        const misoLine = memoriesOut.length ? this.rootOf(memoriesOut[0].output) : this.rootOf(board.inputs[board.model.inputs.indexOf(miso.pin)]);
+        board.arduino.watchSpi?.(index, readers(signal(sck)) > here.length || readers(signal(mosi)) > here.length || (misoLine !== undefined && readers(misoLine, misoIn) > 0));
       });
     }
   }
@@ -385,15 +393,24 @@ export class Simulator {
       this.time = time;
       this.edges++;
       let listened = false;
-      for (const bus of model.i2c ?? []) {
-        for (const { pin, analog } of [bus.sda, bus.scl]) {
-          const output = analog ? board.analogOut[model.analog.indexOf(pin)] : board.outputs[model.outputs.indexOf(pin)];
-          const wired = board.inputs[model.inputs.indexOf(pin)];
-          const level = analog ? arduino.analogOutput(pin) ?? this.values[output] : arduino.drive(pin, wired ? this.values[wired] : null);
-          if (this.values[output] === level) continue;
-          this.set(output, level);
-          if (this.fanout[output]?.length) listened = true;
-        }
+      // Something is listening if a gate does, or an input of another chip.
+      const heard = (signal: number) => !!this.fanout[signal]?.length || this.boards.some((b) => b !== board && [...b.inputs, ...b.analog, ...b.late].includes(signal));
+      const lines = [...(model.i2c ?? []).flatMap((bus) => [bus.sda, bus.scl]), ...(model.spi ?? []).flatMap((bus) => [bus.sck, bus.mosi])];
+      for (const { pin, analog } of lines) {
+        const output = analog ? board.analogOut[model.analog.indexOf(pin)] : board.outputs[model.outputs.indexOf(pin)];
+        const wired = board.inputs[model.inputs.indexOf(pin)];
+        const level = analog ? arduino.analogOutput(pin) ?? this.values[output] : arduino.drive(pin, wired ? this.values[wired] : null);
+        if (this.values[output] === level) continue;
+        this.set(output, level);
+        if (heard(output)) listened = true;
+      }
+      // What a memory answers on SO follows the bits as the bus shifts them.
+      for (const { device, output, spi } of this.devices.values()) {
+        if (output === undefined || !spi || spi.board !== board || !(device instanceof Eeprom25)) continue;
+        const level = device.selected() ? (arduino.spiMiso?.(spi.bus) ?? 0) : 0;
+        if (this.values[output] === level) continue;
+        this.set(output, level);
+        if (heard(output)) listened = true;
       }
       if (listened) this.propagate();
       this.onEvent?.();
@@ -442,6 +459,7 @@ export class Simulator {
   private set(signal: number, value: number): void {
     if (this.values[signal] === value) return;
     this.values[signal] = value;
+    this.changes[signal] = (this.changes[signal] ?? 0) + 1;
     for (const gate of this.fanout[signal] ?? []) this.enqueue(gate);
   }
 
@@ -845,6 +863,12 @@ export class Simulator {
   }
 
   /** Current level of a pin, e.g. `pin('g1', 'o', 0)`. */
+  /** How many times the level of a pin changed since the simulation was made (it only grows). */
+  flips(path: string, side: 'i' | 'o', index: number): number {
+    const signal = this.pins.get(`${path}:${side}${index}`);
+    return signal === undefined ? 0 : (this.changes[signal] ?? 0);
+  }
+
   pin(path: string, side: 'i' | 'o', index: number): number {
     const signal = this.pins.get(`${path}:${side}${index}`);
     return signal === undefined ? 0 : this.values[signal];

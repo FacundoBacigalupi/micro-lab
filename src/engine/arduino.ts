@@ -148,7 +148,7 @@ export class Arduino implements Mcu {
       for (const edge of waveform(value, back, 8, spi.spiMode, spi.dataOrder === 'lsbFirst')) {
         this.cpu.addClockEvent(() => {
           this.lines = { sck: edge.sck, mosi: edge.mosi, miso: edge.miso, busy: true };
-          this.onChange(this.time);
+          if (this.spiWatched) (this.onLines ?? this.onChange)(this.time);
         }, Math.max(1, Math.round(edge.at * total)));
       }
       this.cpu.addClockEvent(() => {
@@ -212,6 +212,11 @@ export class Arduino implements Mcu {
 
   watchI2c(_bus: number, watched: boolean): void {
     this.i2cWatched = watched;
+  }
+  private spiWatched = true;
+
+  watchSpi(_bus: number, watched: boolean): void {
+    this.spiWatched = watched;
   }
   private readonly spi = new SpiBus();
   /** The lines of the SPI bus as the last transfer left them; the clock goes back to its idle level when none is on. */
