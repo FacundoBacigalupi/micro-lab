@@ -215,6 +215,18 @@ export const CALLOUTS: Record<string, Callout[]> = {
     c('m', 'Memoria EEPROM de 32 kB: guarda «MICRO LAB» en los primeros bytes.', '32 kB EEPROM: it keeps "MICRO LAB" in its first bytes.', 'bottom'),
     c('PB4', 'Se prende si lo que el programa leyó de vuelta es igual a lo que escribió.', 'It turns on if what the sketch read back is the same as what it wrote.', 'top'),
   ],
+  'ex-tiny-spi-link': [
+    c('m', 'El maestro: mueve el reloj y manda el byte 0x5A, y después un cero para leer la respuesta.', 'The master: it moves the clock and sends the byte 0x5A, then a zero to read the answer.', 'top'),
+    c('s', 'El esclavo: el USI desplaza los bits con el reloj de afuera y, a cada byte, salta la interrupción de desborde.', 'The slave: the USI shifts the bits with the clock from outside and, at each byte, the overflow interrupt fires.', 'top'),
+    c('M4', 'Se prende si la respuesta del esclavo fue 0x5B.', 'It turns on if the answer of the slave was 0x5B.', 'bottom'),
+    c('S4', 'Se prende cuando al esclavo le llegó 0x5A.', 'It turns on when 0x5A has reached the slave.', 'bottom'),
+  ],
+  'ex-tiny-i2c-link': [
+    c('m', 'El maestro: arranca, manda la dirección 0x20 y el byte 0x3C, y después lee uno de vuelta.', 'The master: it starts, sends the address 0x20 and the byte 0x3C, and then reads one back.', 'top'),
+    c('s', 'El esclavo: la interrupción de arranque lo despierta y la de desborde atiende cada byte. Mientras trabaja el USI mantiene SCL baja.', 'The slave: the start interrupt wakes it and the overflow one handles each byte. While it works the USI holds SCL low.', 'top'),
+    c('M4', 'Se prende si lo que volvió es 0x3D.', 'It turns on if what came back is 0x3D.', 'bottom'),
+    c('S4', 'Se prende cuando el esclavo guardó un byte.', 'It turns on when the slave has stored a byte.', 'bottom'),
+  ],
   'ex-tiny-knob': [
     c('P1', 'Perilla (potenciómetro): da un valor de 0 a 1023. Girala con el mouse o la rueda.', 'Knob (potentiometer): gives a value from 0 to 1023. Turn it with the mouse or the wheel.', 'top'),
     c('u:A1', 'A1 (PB2) es una entrada analógica: analogRead la convierte en un número.', 'A1 (PB2) is an analog input: analogRead turns it into a number.', 'left'),
@@ -403,6 +415,8 @@ export const GROUPS: Record<string, Group[]> = {
   'ex-ring': [g('El anillo', 'The ring', ['n1', 'n2', 'n3'])],
   'ex-oled-spi': [g('Bus SPI', 'SPI bus', ['d']), g('Analizador', 'Analyzer', ['sck', 'mosi', 'dc'])],
   'ex-tiny-spi': [g('Bus SPI', 'SPI bus', ['m']), g('Analizador', 'Analyzer', ['sck', 'mosi', 'miso'])],
+  'ex-tiny-spi-link': [g('Maestro', 'Master', ['m', 'M4']), g('Esclavo', 'Slave', ['s', 'S4']), g('Analizador', 'Analyzer', ['sck', 'mosi', 'miso'])],
+  'ex-tiny-i2c-link': [g('Maestro', 'Master', ['m', 'M4']), g('Esclavo', 'Slave', ['s', 'S4']), g('Analizador', 'Analyzer', ['sdaM', 'sclM', 'sdaS', 'sclS'])],
   'ex-eeprom': [g('Bus SPI', 'SPI bus', ['m']), g('Analizador', 'Analyzer', ['sck', 'mosi', 'miso'])],
   'ex-pico-eeprom': [g('Bus SPI', 'SPI bus', ['m']), g('Analizador', 'Analyzer', ['sck', 'mosi', 'miso'])],
 };

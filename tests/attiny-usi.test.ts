@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { compile, findCli } from '../server/compile';
 import { Attiny85 } from '../src/engine/attiny';
 import { Eeprom25 } from '../src/engine/eeprom';
+import { EXAMPLES } from '../src/engine/examples';
 import { parseHex } from '../src/engine/programs';
 import { Simulator } from '../src/engine/simulator';
 import sketches from '../src/engine/sketches.json';
@@ -211,4 +212,14 @@ describe('ATtiny85 SPI answers before the first edge', () => {
     expect(chip.spiMiso()).toBe(0);
     expect(memory.transfer(0)).toBe(0x7f);
   });
+});
+
+describe('ATtiny85 examples with two chips', () => {
+  it.each(['ex-tiny-spi-link', 'ex-tiny-i2c-link'])('%s: both lights turn on, from the compiled sketches', (id) => {
+    const example = EXAMPLES.find((e) => e.id === id)!;
+    const sim = new Simulator(example.circuit, () => undefined);
+    sim.advance(600);
+    expect(sim.pin('M4', 'i', 0)).toBe(1);
+    expect(sim.pin('S4', 'i', 0)).toBe(1);
+  }, 120000);
 });

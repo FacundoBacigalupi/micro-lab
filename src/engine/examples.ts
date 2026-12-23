@@ -560,6 +560,40 @@ const tinySpi = sketch(
   [{ id: 'so', from: { part: 'm', pin: 0 }, to: { part: 'u', pin: 0 } }],
 );
 
+/** Two ATtiny85 on the same lines of the USI: `m` is the master and `s` the slave, each with a light on PB4. */
+function twoTiny(id: string, name: string, master: keyof typeof sketches, slave: keyof typeof sketches, probes: [string, 'm' | 's', number][], wires: [string, number, string, number][]): ChipDef {
+  const def = chip(id, name, [
+    ['m', 'attiny85'],
+    ['s', 'attiny85'],
+    ['M4', 'led', ['m', 4]],
+    ['S4', 'led', ['s', 4]],
+    ...probes.map(([key, from, pin]): [string, 'probe', [string, number]] => [key, 'probe', [from, pin]]),
+  ]);
+  sketch(master, def, wires.map(([from, out, to, pin], i) => ({ id: `w${i}`, from: { part: from, pin: out }, to: { part: to, pin } })));
+  load(def.circuit.parts.find((p) => p.id === 's')!, slave);
+  return def;
+}
+
+// The master drives USCK (PB2) and DO (PB1); the slave answers on its DO (PB1), which comes back to the master's DI (PB0).
+const tinySpiLink = twoTiny(
+  'ex-tiny-spi-link',
+  'ATtiny85: SPI entre dos chips',
+  'tiny-spi-master',
+  'tiny-spi-slave',
+  [['sck', 'm', 2], ['mosi', 'm', 1], ['miso', 's', 1]],
+  [['m', 1, 's', 0], ['m', 2, 's', 2], ['s', 1, 'm', 0]],
+);
+
+// SDA (PB0) and SCL (PB2) are wired both ways: each chip pulls a line down from its own side, and the line is low when either does.
+const tinyI2cLink = twoTiny(
+  'ex-tiny-i2c-link',
+  'ATtiny85: I²C entre dos chips',
+  'tiny-i2c-master',
+  'tiny-i2c-slave',
+  [['sdaM', 'm', 0], ['sdaS', 's', 0], ['sclM', 'm', 2], ['sclS', 's', 2]],
+  [['m', 0, 's', 0], ['s', 0, 'm', 0], ['m', 2, 's', 2], ['s', 2, 'm', 2]],
+);
+
 const picoBlink = sketch(
   'pico-blink',
   chip('ex-pico-blink', 'Raspberry Pi Pico: parpadeo', [
@@ -589,13 +623,17 @@ const echo = board(
   ]),
 );
 
-/** An example whose Arduino runs one of the sketches in `sketches/`. */
-function sketch(name: keyof typeof sketches, def: ChipDef, wires: Circuit['wires'] = []): ChipDef {
-  def.circuit.wires.push(...wires);
-  const part = def.circuit.parts.find((p) => p.type === 'arduino' || p.type === 'attiny85' || p.type === 'pico')!;
+/** Gives a chip of an example one of the sketches in `sketches/`. */
+function load(part: Part, name: keyof typeof sketches): void {
   const built = sketches[name] as { source: string; hex?: string };
   // The image of a Pico sketch is big and loaded when the example runs; the AVR hex travels with the page.
   Object.assign(part, { program: 'custom', source: built.source, ...(built.hex ? { code: parseHex(built.hex) } : { code: [], codeRef: name }) });
+}
+
+/** An example whose Arduino runs one of the sketches in `sketches/`. */
+function sketch(name: keyof typeof sketches, def: ChipDef, wires: Circuit['wires'] = []): ChipDef {
+  def.circuit.wires.push(...wires);
+  load(def.circuit.parts.find((p) => p.type === 'arduino' || p.type === 'attiny85' || p.type === 'pico')!, name);
   return def;
 }
 
@@ -799,7 +837,10 @@ const picoEeprom = sketch(
 // Room between the memory and the probes, so that the frames around them do not touch.
 place(screenOledSpi, { d: [420, 100], sck: [860, 80], mosi: [860, 180], dc: [860, 280] });
 place(memoryEeprom, { sck: [500, 260], mosi: [500, 360], miso: [500, 460] });
-place(tinySpi, { m: [560, 60], PB4: [560, 300], sck: [560, 400], mosi: [560, 500], miso: [560, 600] });
+place(tinySpi, { u: [260, 100], PB4: [60, 160], m: [560, 100], sck: [560, 340], mosi: [560, 420], miso: [560, 500] });
+// The chips one above the other: their wires (PB0 to PB2) leave on the right and meet there.
+place(tinySpiLink, { m: [260, 60], s: [260, 360], M4: [60, 100], S4: [60, 400], sck: [660, 60], mosi: [660, 140], miso: [660, 400] });
+place(tinyI2cLink, { m: [260, 60], s: [260, 360], M4: [60, 100], S4: [60, 400], sdaM: [660, 60], sclM: [660, 140], sdaS: [660, 400], sclS: [660, 480] });
 place(picoEeprom, { sck: [500, 160], mosi: [500, 260], miso: [500, 360] });
 
 // Seven-segment displays: one lit by hand, one by constants.
@@ -1045,6 +1086,8 @@ export const EXAMPLES: ChipDef[] = [
   tinyKnob,
   tinyI2c,
   tinySpi,
+  tinySpiLink,
+  tinyI2cLink,
   picoBlink,
   binary,
   echo,

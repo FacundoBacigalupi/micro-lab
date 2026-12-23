@@ -18,7 +18,6 @@
 
 - [ ] Two chips wired together are run one after the other, one millisecond each, so one sees the lines of the other as they were at the end of the slice: a bus between two chips must be slow (the two-chip examples wait two milliseconds per edge). Run chips that are wired to each other in smaller steps, or replay the edges with their times
 - [ ] SPI mode: only the ATtiny85 checks it against the device (`SpiDevice.modes`); the Arduino and the Pico deliver the byte whatever `SPI.beginTransaction` says
-- [ ] ATtiny85 examples: look at the SPI example (and the two new ones with two chips) in a browser: their layout is placed by hand and only the arrow test has run
 - [ ] Pico: busy loops are about three times faster since the simple register instructions skip the full decoder (about 70 million instructions a second against 125 million on the chip); loops with loads and stores (`ldr`, `str`, `push`, `pop`) still go the long way: a second fast path for flash and RAM accesses would reach real time
 - [ ] ATtiny85 timer 1: with `PWM1x` off the count should go to 255 and not to `OCR1C` (only `CTC1` stops it at `OCR1C`); the phase of the count is approximate after the program writes `TCNT1` or changes the prescaler in the middle of a period
 - [ ] ATtiny85 USI: with timer 0 as the clock (`USICS0`) and a pin mode, each compare match toggles USCK and the register shifts on the rising edge (an approximation: with no pin each match is a full step, as in the application note AVR307); check it against a real sketch
