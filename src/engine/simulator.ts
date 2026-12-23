@@ -656,6 +656,15 @@ export class Simulator {
           changed = true;
         }
       }
+      // The square wave of the clock goes out on its SQW pin.
+      for (const { device, output } of this.devices.values()) {
+        if (output === undefined || !(device instanceof RealTimeClock)) continue;
+        const level = device.level(this.time);
+        if (this.values[output] !== level) {
+          this.set(output, level);
+          changed = true;
+        }
+      }
       if (!changed) {
         this.stepDevices();
         return;
@@ -755,6 +764,15 @@ export class Simulator {
     return next;
   }
 
+  /** When the next real-time clock changes the level of its SQW pin. */
+  private nextSquare(): number {
+    let next = Infinity;
+    for (const { device, output } of this.devices.values()) {
+      if (device instanceof RealTimeClock && output !== undefined) next = Math.min(next, device.nextChange(this.time));
+    }
+    return next;
+  }
+
   /**
    * Lets time pass, flipping the clocks at their exact instants.
    * `onEdge` runs after each flip, while `time` is that instant.
@@ -766,7 +784,8 @@ export class Simulator {
     while (now < end) {
       const due = this.events.length ? Math.max(now, this.events[0].time) : Infinity;
       const edge = this.nextEdge();
-      now = Math.min(end, edge, due, this.boards.length ? now + (this.coupled ? COUPLED_SLICE : SLICE) : end);
+      const square = this.nextSquare();
+      now = Math.min(end, edge, due, square, this.boards.length ? now + (this.coupled ? COUPLED_SLICE : SLICE) : end);
       for (const board of this.boards) board.arduino.run(now);
       this.time = now;
       if (this.flushEvents(now)) onEdge?.();
@@ -778,6 +797,10 @@ export class Simulator {
           clock.next += clock.half;
           this.set(clock.signal, clock.level);
         }
+        this.edges++;
+        this.propagate();
+        onEdge?.();
+      } else if (now === square) {
         this.edges++;
         this.propagate();
         onEdge?.();

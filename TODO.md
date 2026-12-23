@@ -44,7 +44,6 @@ Left over from the last round of work: each one can be fixed without a design de
 
 - [ ] Calling `vitest` directly from `c:\` (lower-case drive) still finds no tests; only `npm test` works around it (`scripts/test.mjs`). Find the real cause (two copies of `vitest` loaded from paths that differ in case)
 - [ ] The Pico chip sits idle until its emulator arrives (a moment after the first Pico appears) and does not show that it is loading; show it, and keep the idle chip from answering I²C or SPI as if nobody were there
-- [ ] The test of the DS1307 on the Pico is inside the temperature-sensor group of `tests/engine.test.ts`: move it to the clock group
 - [ ] A part deleted in the editor leaves an element with `data-part` and no `part` class in the page for a moment (seen in `check:editor`); find where it comes from
 - [ ] The test of the arrows does not look at wires: an arrow can still run over one. In the Pico EEPROM example the four arrows to the pins run along the edge of the notes; spread them
 - [ ] The minimal computer is still small when opened (42 %) because its seven explanatory notes take half of the height: put the notes beside the circuit, or in fewer lines
@@ -56,6 +55,5 @@ Left over from the last round of work: each one can be fixed without a design de
 - [ ] The clocks of the examples (counters, registers, waves, the CPU) all follow the default 1 Hz since each clock got its own frequency: give each example a frequency that suits it and check that its notes do not name a rate that is no longer true
 - [ ] The SPI bus still wakes and recomputes the whole circuit on every clock edge (the I²C bus looks only at its two pins through `onLines`): do the same for SCK, MOSI and SO
 - [ ] The I²C bus is fixed at 100 kHz and the devices cannot stretch the clock: take the speed from the controller (`Wire.setClock`, TWBR) and let a device hold SCL low
-- [ ] The DS1307 has no date (registers 3 to 6 are plain memory and the day does not change at midnight) and no control register or square-wave pin; the LM75 has only register 0 (no configuration, no limits)
 - [ ] At ×10 a busy board (the Pico, a heavy Uno sketch) cannot keep up with the page: measure it, and either lower the speed shown as available for a circuit with a board or run the boards in smaller steps
 - [ ] `npm run dev` dies with exit code 127 when Vite restarts itself after a file used by its config changes (seen when engine files are edited under a background task): find what the config imports from `src/engine` and stop it from restarting

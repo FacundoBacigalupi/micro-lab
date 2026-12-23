@@ -2084,6 +2084,104 @@ describe('I²C real-time clock', () => {
     plain.clock.step([], 1000);
     expect(registers(plain.bus)).toEqual([2, 0x01, 0x03, 0x23]);
   });
+  it('halts with the CH bit, keeps the 12-hour format and sets one field without touching the others', () => {
+    const clock = new RealTimeClock();
+    const bus = new I2cBus();
+    bus.set([clock]);
+    clock.step([], 0);
+    const put = (...bytes: number[]) => {
+      bus.connect(0x68, true);
+      for (const byte of bytes) bus.write(byte);
+      bus.stop();
+    };
+    const read = (from = 0, count = 3) => {
+      bus.connect(0x68, true);
+      bus.write(from);
+      bus.connect(0x68, false);
+      const bytes = Array.from({ length: count }, () => bus.read());
+      bus.stop();
+      return bytes;
+    };
+    put(0, 0x30, 0x45, 0x15);
+    // Writing only the minutes leaves the seconds and the hours running.
+    clock.step([], 5000);
+    put(1, 0x10);
+    expect(read()).toEqual([0x35, 0x10, 0x15]);
+    // 12-hour format: 15:10 is 3 PM.
+    put(2, 0x40 | 0x20 | 0x03);
+    expect(read(2, 1)).toEqual([0x63]);
+    expect(clock.text).toBe('15:10:35');
+    put(2, 0x40 | 0x12);
+    expect(clock.text).toBe('00:10:35');
+    expect(read(2, 1)).toEqual([0x52]);
+    // CH set: the time stops (and reads back with the bit), clear it and it goes on from where it stopped.
+    put(0, 0x80 | 0x35);
+    clock.step([], 60_000);
+    expect(read(0, 2)).toEqual([0x80 | 0x35, 0x10]);
+    put(0, 0x35);
+    clock.step([], 63_000);
+    expect(read(0, 1)).toEqual([0x38]);
+  });
+  it('has a control register: OUT sets the SQW pin, SQWE makes a wave of the chosen rate', () => {
+    const clock = new RealTimeClock();
+    const bus = new I2cBus();
+    bus.set([clock]);
+    clock.step([], 0);
+    const put = (...bytes: number[]) => {
+      bus.connect(0x68, true);
+      for (const byte of bytes) bus.write(byte);
+      bus.stop();
+    };
+    expect(clock.level(0)).toBe(0);
+    put(7, 0x80);
+    expect(clock.level(0)).toBe(1);
+    expect(clock.nextChange(0)).toBe(Infinity);
+    // 1 Hz: high for half a second, then low.
+    put(7, 0x10);
+    expect([clock.level(100), clock.level(600), clock.level(1100)]).toEqual([1, 0, 1]);
+    expect(clock.nextChange(100)).toBeCloseTo(500);
+    expect(clock.nextChange(600)).toBeCloseTo(1000);
+    // 4096 Hz is followed edge by edge, 32768 Hz is not.
+    put(7, 0x11);
+    expect(clock.nextChange(0)).toBeCloseTo(500 / 4096);
+    put(7, 0x13);
+    expect(clock.nextChange(0)).toBe(Infinity);
+    // The register reads back.
+    bus.connect(0x68, true);
+    bus.write(7);
+    bus.connect(0x68, false);
+    expect(bus.read()).toBe(0x13);
+  });
+  it('puts the square wave on the SQW pin of the circuit', () => {
+    const sim = new Simulator(
+      {
+        parts: [
+          { id: 'c', type: 'rtc', x: 300, y: 0 },
+          { id: 'l', type: 'led', x: 600, y: 0 },
+        ],
+        wires: [{ id: 'w', from: { part: 'c', pin: 0 }, to: { part: 'l', pin: 0 } }],
+      },
+      () => undefined,
+    );
+    const clock = (sim as unknown as { devices: Map<string, { device: RealTimeClock }> }).devices.get('c')!.device;
+    clock.write(7);
+    clock.write(0x10);
+    sim.advance(10);
+    const seen = new Set<number>();
+    for (let t = 0; t < 12; t++) {
+      sim.advance(250);
+      seen.add(sim.pin('l', 'i', 0));
+    }
+    expect([...seen].sort()).toEqual([0, 1]);
+  });
+  it('is read by the Pico, which prints the date too and goes to the 29th of a leap February at midnight', { timeout: 120_000 }, () => {
+    const example = EXAMPLES.find((e) => e.id === 'ex-pico-rtc')!;
+    const sim = new Simulator(example.circuit, () => undefined);
+    sim.advance(3000);
+    expect(sim.serial('u')).toContain('2024-02-28 23:59:5');
+    sim.advance(9000);
+    expect(sim.serial('u')).toContain('2024-02-29 00:00:0');
+  });
   it('is read by the Arduino, which prints the time and goes past midnight', { timeout: 120_000 }, () => {
     const example = EXAMPLES.find((e) => e.id === 'ex-rtc')!;
     const sim = new Simulator(example.circuit, () => undefined);
@@ -2123,14 +2221,6 @@ describe('I²C temperature sensor', () => {
     sim.setLevel('P1', 512);
     sim.advance(3000);
     expect(sim.serial('u')).toContain('Temperature: 25.');
-  });
-  it('is read by the Pico, which prints the date too and goes to the 29th of a leap February at midnight', { timeout: 120_000 }, () => {
-    const example = EXAMPLES.find((e) => e.id === 'ex-pico-rtc')!;
-    const sim = new Simulator(example.circuit, () => undefined);
-    sim.advance(3000);
-    expect(sim.serial('u')).toContain('2024-02-28 23:59:5');
-    sim.advance(9000);
-    expect(sim.serial('u')).toContain('2024-02-29 00:00:0');
   });
   it('is read by the Arduino, which prints the temperature and lights D13 when it is hot', { timeout: 120_000 }, () => {
     const example = EXAMPLES.find((e) => e.id === 'ex-thermo')!;

@@ -240,7 +240,8 @@ export function drawPart(part: Part, level: (side: 'i' | 'o', index: number) => 
   } else if (part.type === 'rtc') {
     svg += `<rect class="body" width="${w}" height="${h}" rx="6"/>`;
     pins.inputs.forEach((name, i) => (svg += `<text class="pin-name" x="9" y="${44 + i * GRID}">${name}</text>`));
-    svg += `<text class="value" x="${w - 14}" y="50" text-anchor="end" style="font-size:18px">${extra.clock ?? '00:00:00'}</text><text class="value" x="${w - 14}" y="${h - 8}" text-anchor="end">DS1307</text>`;
+    svg += `<text class="pin-name" x="${w - 9}" y="44" text-anchor="end">SQW</text>`;
+    svg += `<text class="value" x="${w - 14}" y="66" text-anchor="end" style="font-size:18px">${extra.clock ?? '00:00:00'}</text><text class="value" x="${w - 14}" y="${h - 8}" text-anchor="end">DS1307</text>`;
   } else if (part.type === 'thermo') {
     svg += `<rect class="body" width="${w}" height="${h}" rx="6"/>`;
     pins.inputs.forEach((name, i) => (svg += `<text class="pin-name" x="9" y="${44 + i * GRID}">${name}</text>`));
