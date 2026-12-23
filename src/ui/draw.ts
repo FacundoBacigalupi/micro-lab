@@ -14,7 +14,7 @@ export interface Point {
   y: number;
 }
 
-export const BUILTINS: BuiltinType[] = ['switch', 'button', 'clock', 'led', 'hex', 'probe', 'arduino', 'attiny85', 'pico', 'pot', 'matrix', 'servo', 'buzzer', 'oled', 'oledspi', 'thermo', 'shift595', 'stepper', 'ranger', 'rtc', 'eeprom', 'lcd', 'note', 'frame', 'high', 'low', 'seg7', 'not', 'and', 'or', 'nand', 'nor', 'xor', 'xnor'];
+export const BUILTINS: BuiltinType[] = ['switch', 'button', 'clock', 'led', 'hex', 'probe', 'arduino', 'attiny85', 'pico', 'pot', 'matrix', 'servo', 'buzzer', 'oled', 'oledspi', 'oled1327', 'thermo', 'shift595', 'stepper', 'ranger', 'rtc', 'eeprom', 'lcd', 'note', 'frame', 'high', 'low', 'seg7', 'not', 'and', 'or', 'nand', 'nor', 'xor', 'xnor'];
 
 /** Gates are called the same in every language. */
 export function partName(type: BuiltinType): string {
@@ -58,6 +58,7 @@ export function size(part: Part): { w: number; h: number } {
   if (part.type === 'thermo') return { w: 180, h: 120 };
   if (part.type === 'stepper') return { w: 200, h: 130 };
   if (part.type === 'ranger') return { w: 200, h: 110 };
+  if (part.type === 'oled1327') return { w: 300, h: 310 };
   if (part.type === 'rtc') return { w: 180, h: 90 };
   if (part.type === 'lcd') return { w: 300, h: 160 };
   if (part.type === 'frame') return { w: part.w ?? 240, h: part.h ?? 160 };
@@ -87,7 +88,7 @@ export function pinPosition(part: Part, side: 'i' | 'o', index: number): Point {
   }
   if (isBox(part)) return { x, y: 40 + index * GRID };
   if (part.type === 'hex' || part.type === 'seg7') return { x, y: 20 + index * GRID };
-  if (part.type === 'matrix' || part.type === 'servo' || part.type === 'buzzer' || part.type === 'oled' || part.type === 'oledspi' || part.type === 'thermo' || part.type === 'stepper' || part.type === 'ranger' || part.type === 'rtc' || part.type === 'eeprom' || part.type === 'lcd') return { x, y: 40 + index * GRID };
+  if (part.type === 'matrix' || part.type === 'servo' || part.type === 'buzzer' || part.type === 'oled' || part.type === 'oledspi' || part.type === 'oled1327' || part.type === 'thermo' || part.type === 'stepper' || part.type === 'ranger' || part.type === 'rtc' || part.type === 'eeprom' || part.type === 'lcd') return { x, y: 40 + index * GRID };
   return { x, y: count === 2 ? 10 + index * 20 : h / 2 };
 }
 
@@ -124,6 +125,8 @@ export interface Extra {
   angle?: number;
   /** What an OLED screen shows: 64 rows of 16 bytes. */
   bits?: Uint8Array;
+  /** What a 16-gray OLED screen shows: 128 rows of 128 levels, 0 to 15. */
+  gray?: Uint8Array;
   /** The brightness an OLED screen was told to use, 0 to 255. */
   contrast?: number;
   /** The first bytes stored in an EEPROM. */
@@ -228,6 +231,27 @@ export function drawPart(part: Part, level: (side: 'i' | 'o', index: number) => 
     // 0 degrees points left, 180 right.
     svg += `<circle class="unlit" cx="56" cy="56" r="14"/><path class="horn" d="M56 56 V18" transform="rotate(${angle - 90} 56 56)"/>`;
     svg += `<text class="pin-name" x="9" y="44">SIG</text><text class="value" x="56" y="90">${angle}°</text>`;
+  } else if (part.type === 'oled1327') {
+    svg += `<rect class="body" width="${w}" height="${h}" rx="6"/><rect class="screen oled-bg" x="34" y="30" width="260" height="260" rx="3"/>`;
+    pins.inputs.forEach((name, i) => (svg += `<text class="pin-name" x="9" y="${44 + i * GRID}">${name}</text>`));
+    // One path for each level of gray: the runs of that level along a row are rectangles of the path, lighter as the level goes down.
+    const gray = extra.gray;
+    const opacity = 0.25 + 0.75 * Math.min(1, (extra.contrast ?? 0x7f) / 0xff);
+    for (let level = 1; gray && level <= 15; level++) {
+      let path = '';
+      for (let row = 0; row < 128; row++) {
+        for (let x = 0; x < 128; ) {
+          if (gray[row * 128 + x] !== level) {
+            x++;
+            continue;
+          }
+          const from = x;
+          while (x < 128 && gray[row * 128 + x] === level) x++;
+          path += `M${36 + from * 2} ${32 + row * 2}h${(x - from) * 2}v2h${-(x - from) * 2}z`;
+        }
+      }
+      if (path) svg += `<path class="oled-on" d="${path}" style="opacity:${((level / 15) * opacity).toFixed(2)}"/>`;
+    }
   } else if (part.type === 'ranger') {
     svg += `<rect class="body" width="${w}" height="${h}" rx="6"/>`;
     pins.inputs.forEach((name, i) => (svg += `<text class="pin-name" x="9" y="${44 + i * GRID}">${name}</text>`));

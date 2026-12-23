@@ -327,6 +327,10 @@ export const CALLOUTS: Record<string, Callout[]> = {
     c('echo', 'Sonda en ECHO: mientras más lejos el objeto, más ancho el pulso.', 'Probe on ECHO: the farther the object, the wider the pulse.', 'bottom'),
     c('D13', 'Se prende si el objeto está a menos de 30 cm.', 'It turns on if the object is closer than 30 cm.', 'top'),
   ],
+  'ex-oled-gray': [
+    c('d', 'Pantalla SSD1327: 128×128 puntos, cada uno con 16 niveles de gris. Las barras de arriba van del negro al blanco.', 'SSD1327 screen: 128×128 dots, each with 16 levels of gray. The bars at the top go from black to white.', 'right'),
+    c('u:A4,A5', 'A4 es SDA y A5 es SCL, el bus I²C del Arduino.', 'A4 is SDA and A5 is SCL, the I²C bus of the Arduino.', 'left'),
+  ],
   'ex-breakout': [
     c('LEFT', 'Botón IZQUIERDA (D2): mientras lo mantenés apretado la paleta va hacia la izquierda.', 'LEFT button (D2): while you hold it the paddle moves to the left.', 'top'),
     c('RIGHT', 'Botón DERECHA (D3): mueve la paleta hacia la derecha.', 'RIGHT button (D3): it moves the paddle to the right.', 'left'),

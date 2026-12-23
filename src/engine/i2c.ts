@@ -1,6 +1,8 @@
 /** A device on an I²C bus: it answers at an address and takes the bytes written to it. */
 export interface I2cDevice {
   address: number;
+  /** Whether it answers at this address, for a device that has more than one (a pin picks it); without it only `address` does. */
+  answers?(address: number): boolean;
   /** A transaction to this device begins. */
   start(): void;
   /** Takes a byte; returns whether it acknowledges it. */
@@ -37,7 +39,7 @@ export class I2cBus {
 
   /** Whether a device answers at `address` for this direction; selects it for the bytes that follow. */
   connect(address: number, write: boolean): boolean {
-    const device = this.devices.find((d) => d.address === address);
+    const device = this.devices.find((d) => (d.answers ? d.answers(address) : d.address === address));
     this.current = write ? device : undefined;
     this.reader = write || !device?.read ? undefined : device;
     this.current?.start();

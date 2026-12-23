@@ -9,6 +9,7 @@ import { Thermometer } from './thermo';
 import { ShiftRegister } from './shift595';
 import { StepperMotor } from './stepper';
 import { Ranger } from './ranger';
+import { Oled1327 } from './oled1327';
 import { Oled, OledSpi, oledRows } from './oled';
 import { Servo } from './servo';
 import { chipId, chipPorts, GATES, isGate, pinsOf } from './parts';
@@ -49,9 +50,9 @@ interface Source {
 }
 
 /** Something that only listens: it is told the levels of its pins when they may have changed. */
-type Device = Matrix | Servo | Lcd | Buzzer | Oled | OledSpi | Eeprom25 | Thermometer | RealTimeClock | ShiftRegister | StepperMotor | Ranger;
+type Device = Matrix | Servo | Lcd | Buzzer | Oled | OledSpi | Eeprom25 | Thermometer | RealTimeClock | ShiftRegister | StepperMotor | Ranger | Oled1327;
 
-const DEVICES = { matrix: Matrix, servo: Servo, lcd: Lcd, buzzer: Buzzer, oled: Oled, oledspi: OledSpi, eeprom: Eeprom25, thermo: Thermometer, rtc: RealTimeClock, shift595: ShiftRegister, stepper: StepperMotor, ranger: Ranger };
+const DEVICES = { matrix: Matrix, servo: Servo, lcd: Lcd, buzzer: Buzzer, oled: Oled, oledspi: OledSpi, eeprom: Eeprom25, thermo: Thermometer, rtc: RealTimeClock, shift595: ShiftRegister, stepper: StepperMotor, ranger: Ranger, oled1327: Oled1327 };
 
 /** A part with several output pins of its own: the levels they have now. The ones with a timer also say when they change next. */
 interface Driver {
@@ -283,7 +284,7 @@ export class Simulator {
 
   /** Puts each screen that is wired to the SDA and SCL pins of a chip on that chip's I²C bus. */
   private attachBuses(): void {
-    const screens = [...this.devices.values()].filter((entry) => entry.device instanceof Oled || entry.device instanceof Thermometer || entry.device instanceof RealTimeClock);
+    const screens = [...this.devices.values()].filter((entry) => entry.device instanceof Oled || entry.device instanceof Oled1327 || entry.device instanceof Thermometer || entry.device instanceof RealTimeClock);
     const memories = [...this.devices.values()].filter((entry) => entry.device instanceof Eeprom25 || entry.device instanceof OledSpi);
     for (const entry of memories) entry.spi = undefined;
     for (const board of this.boards) {
@@ -291,7 +292,7 @@ export class Simulator {
         const signal = ({ pin, analog }: PinSpec): number | undefined => (analog ? board.analogOut[board.model.analog.indexOf(pin)] : board.outputs[board.model.outputs.indexOf(pin)]);
         const sda = signal(bus.sda);
         const scl = signal(bus.scl);
-        const wired = screens.filter(({ inputs }) => this.rootOf(inputs[0]) === sda && this.rootOf(inputs[1]) === scl).map(({ device }) => device as Oled | Thermometer | RealTimeClock);
+        const wired = screens.filter(({ inputs }) => this.rootOf(inputs[0]) === sda && this.rootOf(inputs[1]) === scl).map(({ device }) => device as Oled | Oled1327 | Thermometer | RealTimeClock);
         board.arduino.attachI2c?.(index, wired);
         // The lines only matter to the circuit if a probe, a gate or the like is wired to them besides the screens.
         const readers = (line?: number) => (line === undefined ? 0 : [...this.pins].filter(([key, value]) => this.rootOf(value) === line && /:i\d+$/.test(key)).length);
@@ -745,6 +746,12 @@ export class Simulator {
     return screen instanceof Oled ? { bits: screen.bitmap(), version: screen.version, contrast: screen.contrast } : undefined;
   }
 
+  /** The pixels of the 16-gray screen at a path: 128 rows of 128 levels from 0 to 15, and the contrast. */
+  gray(path: string): { levels: Uint8Array; contrast: number } | undefined {
+    const device = this.devices.get(path)?.device;
+    return device instanceof Oled1327 ? { levels: device.gray(), contrast: device.contrast } : undefined;
+  }
+
   /** `loading` while the emulator of the chip at a path is still being fetched, `failed` if it never came; nothing once it runs. */
   chipStatus(path: string): 'loading' | 'failed' | undefined {
     return this.boards.find((b) => b.path === path)?.arduino.status;
@@ -771,7 +778,7 @@ export class Simulator {
   /** How much has been written to all the OLED screens, to know when to draw them again. */
   screenVersion(): number {
     let total = 0;
-    for (const { device } of this.devices.values()) if (device instanceof Oled || device instanceof Eeprom25 || device instanceof RealTimeClock) total += device.version;
+    for (const { device } of this.devices.values()) if (device instanceof Oled || device instanceof Oled1327 || device instanceof Eeprom25 || device instanceof RealTimeClock) total += device.version;
       else if (device instanceof OledSpi) total += device.screen.version;
     return total;
   }

@@ -89,6 +89,8 @@ export function pinsOf(part: Part, resolve: ChipResolver): Pins {
       return { inputs: ['IN1', 'IN2', 'IN3', 'IN4'], outputs: [] };
     case 'shift595':
       return { inputs: ['SER', 'SRCLK', 'RCLK', 'OE', 'SRCLR'], outputs: ['Q0', 'Q1', 'Q2', 'Q3', 'Q4', 'Q5', 'Q6', 'Q7', 'Q7S'] };
+    case 'oled1327':
+      return { inputs: ['SDA', 'SCL'], outputs: [] };
     case 'oledspi':
       return { inputs: ['CS', 'SCK', 'SI', 'DC', 'RES'], outputs: [] };
     case 'eeprom':

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { EXAMPLES } from '../src/engine/examples';
+import { Oled1327 } from '../src/engine/oled1327';
 import { Simulator } from '../src/engine/simulator';
 import type { Circuit, Part } from '../src/engine/types';
 
@@ -213,5 +214,133 @@ describe('HC-SR04 distance sensor', () => {
     sim.advance(1000);
     expect(sim.serial('u').trim().split('\n').at(-2)).toMatch(/Distance: 2[12] cm/);
     expect(sim.pin('D13', 'i', 0)).toBe(1);
+  });
+});
+
+describe('SSD1327 16-gray OLED screen', () => {
+  const command = (screen: Oled1327, ...bytes: number[]) => {
+    screen.start();
+    for (const byte of bytes) {
+      screen.write(0x80);
+      screen.write(byte);
+    }
+    screen.stop();
+  };
+  const data = (screen: Oled1327, bytes: number[]) => {
+    screen.start();
+    screen.write(0x40);
+    for (const byte of bytes) screen.write(byte);
+    screen.stop();
+  };
+  /** What the libraries send first: the sequence of Adafruit_SSD1327 (re-map 0x51), then display on. */
+  const init = (screen: Oled1327) => command(screen, 0xae, 0x81, 0x80, 0xa0, 0x51, 0xa1, 0x00, 0xa2, 0x00, 0xa6, 0xa8, 0x7f, 0xb1, 0x11, 0xb3, 0x00, 0xab, 0x01, 0xb6, 0x04, 0xbe, 0x0f, 0xbc, 0x08, 0xd5, 0x62, 0xfd, 0x12, 0xa4, 0xaf);
+
+  it('answers at both of its addresses and shows nothing until it is on', () => {
+    const screen = new Oled1327();
+    expect([0x3c, 0x3d, 0x3e].map((a) => screen.answers(a))).toEqual([true, true, false]);
+    data(screen, [0xff]);
+    expect([...screen.gray()].every((level) => level === 0)).toBe(true);
+  });
+
+  it('keeps two pixels in each byte, high half first, and counts columns in pairs', () => {
+    const screen = new Oled1327();
+    init(screen);
+    command(screen, 0x15, 0, 63, 0x75, 0, 127);
+    data(screen, [0x1f, 0x80]);
+    const shown = screen.gray();
+    // With the re-map of the libraries the picture is upright: memory column 0 is the left one, row 0 the top one.
+    expect([shown[0], shown[1], shown[2], shown[3]]).toEqual([1, 15, 8, 0]);
+  });
+
+  it('wraps inside the window it was given, row by row, or column by column with the vertical bit', () => {
+    const screen = new Oled1327();
+    init(screen);
+    // A window of two bytes by two rows.
+    command(screen, 0x15, 10, 11, 0x75, 20, 21);
+    data(screen, [0x11, 0x22, 0x33, 0x44, 0x55]);
+    const shown = screen.gray();
+    expect(shown[20 * 128 + 22]).toBe(2);
+    expect(shown[21 * 128 + 20]).toBe(3);
+    expect(shown[21 * 128 + 22]).toBe(4);
+    // The fifth byte is back at the start of the window.
+    expect(shown[20 * 128 + 20]).toBe(5);
+  });
+
+  it('turns the picture with the re-map, goes down the rows with bit 2 and swaps the pixels of a byte with bit 1', () => {
+    const screen = new Oled1327();
+    init(screen);
+    command(screen, 0x15, 0, 1, 0x75, 0, 1, 0xa0, 0x51 | 0x04);
+    data(screen, [0x12, 0x34, 0x56, 0x78]);
+    // Down first: bytes 0x12 and 0x34 are the column 0, rows 0 and 1; 0x56 and 0x78 the next column.
+    let shown = screen.gray();
+    expect([shown[0], shown[1], shown[128], shown[129], shown[2], shown[3]]).toEqual([1, 2, 3, 4, 5, 6]);
+    command(screen, 0xa0, 0x51 | 0x02, 0x15, 0, 0, 0x75, 0, 0);
+    data(screen, [0x12]);
+    shown = screen.gray();
+    expect([shown[0], shown[1]]).toEqual([2, 1]);
+    // Without bit 0 the columns are mirrored, and without bit 4 the rows.
+    command(screen, 0xa0, 0x00);
+    shown = screen.gray();
+    expect(shown[127 * 128 + 127]).toBe(2);
+  });
+
+  it('shows the modes: inverse, all on, all off, the sleep command, the start line and the gray table', () => {
+    const screen = new Oled1327();
+    init(screen);
+    command(screen, 0x15, 0, 0, 0x75, 0, 0);
+    data(screen, [0x4c]);
+    const level = () => [screen.gray()[0], screen.gray()[1]];
+    expect(level()).toEqual([4, 12]);
+    command(screen, 0xa7);
+    expect(level()).toEqual([11, 3]);
+    command(screen, 0xa5);
+    expect(level()).toEqual([15, 15]);
+    command(screen, 0xa6);
+    expect(level()).toEqual([0, 0]);
+    command(screen, 0xa4);
+    command(screen, 0xae);
+    expect(level()).toEqual([0, 0]);
+    command(screen, 0xaf);
+    // A table with brighter levels: level n shows as the table says (the default table is 2, 4, 6...).
+    command(screen, 0xb8, ...[2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30].map((v, i) => (i === 3 ? 30 : v)));
+    expect(level()).toEqual([15, 12]);
+    command(screen, 0xb9);
+    expect(level()).toEqual([4, 12]);
+    // The start line moves the picture up, wrapping around.
+    command(screen, 0xa1, 1);
+    expect(screen.gray()[127 * 128 + 127]).toBe(0);
+    expect(screen.gray()[(127 - 127) * 128 + 127]).toBe(0);
+    command(screen, 0xa1, 0);
+    command(screen, 0x81, 0x10);
+    expect(screen.contrast).toBe(0x10);
+  });
+
+  it('ignores every command but the unlock while it is locked', () => {
+    const screen = new Oled1327();
+    init(screen);
+    command(screen, 0xfd, 0x16, 0x81, 0x01);
+    expect(screen.contrast).toBe(0x80);
+    command(screen, 0xfd, 0x12, 0x81, 0x01);
+    expect(screen.contrast).toBe(1);
+  });
+
+  it('is drawn by the sketch of the example: the bars, the ramp and the disc, with the contrast moving', { timeout: 120_000 }, () => {
+    const example = EXAMPLES.find((e) => e.id === 'ex-oled-gray')!;
+    const sim = new Simulator(example.circuit, () => undefined);
+    // The picture takes a second to send over I²C at 100 kHz.
+    sim.advance(1500);
+    const { levels } = sim.gray('d')!;
+    // Sixteen bars of 8 columns in the top rows: the bar of level n is n.
+    for (let n = 0; n < 16; n++) expect(levels[10 * 128 + n * 8 + 3]).toBe(n);
+    // The ramp in the middle follows (x + y) / 4.
+    expect(levels[40 * 128 + 20]).toBe(((20 + 40) >> 2) & 15);
+    // The disc is brightest in its middle and fades out; outside it is black.
+    expect(levels[96 * 128 + 64]).toBe(15);
+    expect(levels[96 * 128 + 64 + 25]).toBe(5);
+    expect(levels[96 * 128 + 64 + 25]).toBeGreaterThan(0);
+    expect(levels[96 * 128 + 5]).toBe(0);
+    const contrast = sim.gray('d')!.contrast;
+    sim.advance(300);
+    expect(sim.gray('d')!.contrast).not.toBe(contrast);
   });
 });
