@@ -17,6 +17,35 @@ interface SimClock {
 
 const FLASH_START = 0x10000000;
 const RAM_START = 0x20000000;
+/** The flags of the core that the arithmetic sets. */
+interface Flags {
+  N: boolean;
+  Z: boolean;
+  C: boolean;
+  V: boolean;
+}
+
+/** a + b with the four flags, the same result as the library's `addUpdateFlags` (without a carry in) but with plain integer arithmetic. */
+function addFlags(core: Flags, a: number, b: number): number {
+  const sum = a + b;
+  const result = sum >>> 0;
+  core.N = result > 0x7fffffff;
+  core.Z = result === 0;
+  core.C = sum > 0xffffffff;
+  core.V = ((a ^ result) & (b ^ result) & 0x80000000) !== 0;
+  return result;
+}
+
+/** a - b with the four flags, as the library's `substractUpdateFlags` (without a borrow in). */
+function subFlags(core: Flags, a: number, b: number): number {
+  const result = (a - b) >>> 0;
+  core.N = result > 0x7fffffff;
+  core.Z = result === 0;
+  core.C = a >= b;
+  core.V = ((a ^ b) & (a ^ result) & 0x80000000) !== 0;
+  return result;
+}
+
 /** The kind of access of the loads and stores with a register offset, by bits 11-9 of the instruction. */
 const MEMORY_KINDS = [1, 2, 3, 7, 4, 5, 6, 8];
 
@@ -293,6 +322,7 @@ export class Pico implements Mcu {
     };
     const { registers: r, flash16, flash32, ram8, ram16, ram32 } = this.burstState;
     const clock = this.clock;
+    const ramBytes = ram8.length;
     const limit = Math.min(end, clock.nextAlarm ? clock.nextAlarm.nanos : Infinity);
     // The instructions run while the time is before the limit: counted in cycles, so the loop does no multiplication.
     let budget = (limit - clock.nanos) / this.cycleNanos;
@@ -345,16 +375,16 @@ export class Pico implements Mcu {
         case 0b00011:
           switch (op >> 9) {
             case 0b0001100:
-              r[op & 7] = alu.addUpdateFlags(r[(op >> 3) & 7], r[(op >> 6) & 7]);
+              r[op & 7] = addFlags(core, r[(op >> 3) & 7], r[(op >> 6) & 7]);
               break;
             case 0b0001101:
-              r[op & 7] = alu.substractUpdateFlags(r[(op >> 3) & 7], r[(op >> 6) & 7]);
+              r[op & 7] = subFlags(core, r[(op >> 3) & 7], r[(op >> 6) & 7]);
               break;
             case 0b0001110:
-              r[op & 7] = alu.addUpdateFlags(r[(op >> 3) & 7], (op >> 6) & 7);
+              r[op & 7] = addFlags(core, r[(op >> 3) & 7], (op >> 6) & 7);
               break;
             default:
-              r[op & 7] = alu.substractUpdateFlags(r[(op >> 3) & 7], (op >> 6) & 7);
+              r[op & 7] = subFlags(core, r[(op >> 3) & 7], (op >> 6) & 7);
           }
           break;
         case 0b00100:
@@ -364,13 +394,13 @@ export class Pico implements Mcu {
           core.Z = (op & 0xff) === 0;
           break;
         case 0b00101:
-          alu.substractUpdateFlags(r[(op >> 8) & 7], op & 0xff);
+          subFlags(core, r[(op >> 8) & 7], op & 0xff);
           break;
         case 0b00110:
-          r[(op >> 8) & 7] = alu.addUpdateFlags(r[(op >> 8) & 7], op & 0xff);
+          r[(op >> 8) & 7] = addFlags(core, r[(op >> 8) & 7], op & 0xff);
           break;
         case 0b00111:
-          r[(op >> 8) & 7] = alu.substractUpdateFlags(r[(op >> 8) & 7], op & 0xff);
+          r[(op >> 8) & 7] = subFlags(core, r[(op >> 8) & 7], op & 0xff);
           break;
         case 0b01000: {
           if (!(op & 0x400)) {
@@ -448,13 +478,13 @@ export class Pico implements Mcu {
                 core.Z = result === 0;
                 break;
               case 9: // RSBS Rd, Rm, #0
-                r[rd] = alu.substractUpdateFlags(0, r[rm]);
+                r[rd] = subFlags(core, 0, r[rm]);
                 break;
               case 10: // CMP
-                alu.substractUpdateFlags(r[rd], r[rm]);
+                subFlags(core, r[rd], r[rm]);
                 break;
               case 11: // CMN
-                alu.addUpdateFlags(r[rd], r[rm]);
+                addFlags(core, r[rd], r[rm]);
                 break;
               case 12: // ORRS
                 result = r[rd] | r[rm];
@@ -498,7 +528,7 @@ export class Pico implements Mcu {
           if (kind === 0) {
             const result = r[rdn] + r[rm];
             r[rdn] = rdn === 13 ? result & ~0x3 : result;
-          } else if (kind === 1) alu.substractUpdateFlags(r[rdn], r[rm]);
+          } else if (kind === 1) subFlags(core, r[rdn], r[rm]);
           else r[rdn] = rdn === 13 ? r[rm] & ~3 : r[rm];
           break;
         }
@@ -659,6 +689,17 @@ export class Pico implements Mcu {
       if (memKind !== 0) {
         const a = memAddress >>> 0;
         const region = a >>> 28;
+        // The commonest accesses first: a word of the RAM, aligned and inside it (two cycles).
+        if (region === 2 && (memKind === 4 || memKind === 1)) {
+          const i = a - RAM_START;
+          if (!(i & 3) && i + 4 <= ramBytes) {
+            if (memKind === 4) r[memReg] = ram32[i >>> 2];
+            else ram32[i >>> 2] = r[memReg];
+            r[15] = pc + 2;
+            cycles += 2;
+            continue;
+          }
+        }
         const store = memKind <= 3;
         const word = memKind === 1 || memKind === 4;
         const half = memKind === 2 || memKind === 5 || memKind === 8;

@@ -7,7 +7,7 @@
 
 ## Extensions
 
-- [ ] Pico: calls (`BL`, `BX`, `BLX`), returns (`POP {pc}`) and the accesses to the SIO and the peripherals now run in the burst loop too (the instructions that still take the long way went from 11% to about 0.1% of the cycles on a pin toggler, same results as the full decoder, tested), but a busy loop is still slower than real time at 200 MHz (about x0.3 to x0.6 measured on a loaded machine, where timings varied by half between runs); what is left is the dispatch of the burst loop itself
+- [ ] Pico: calls (`BL`, `BX`, `BLX`), returns (`POP {pc}`) and the accesses to the SIO and the peripherals now run in the burst loop too (the instructions that still take the long way went from 11% to about 0.1% of the cycles on a pin toggler, same results as the full decoder, tested), but a busy loop is still slower than real time at 200 MHz (about x0.3 to x0.6 measured on a loaded machine, where timings varied by half between runs); the add and subtract flags are now plain integer arithmetic and the word loads and stores of the RAM have a short path (about 10% on a busy loop, measured as CPU time of the simulation with a noisy machine, so only roughly: the median of several runs went from x0.21 to x0.24); what is left is the dispatch of the burst loop itself (about 90% of the time is in the one function; the next step would be keeping the flags in local variables and decoding the loop once)
 - [ ] ATtiny85 USI with timer 0 as the clock: an AVR307-style UART sketch runs and is tested, but the way the real chip toggles USCK on each compare match in three-wire mode (and whether the counter counts both edges there) is only read from the datasheet, not compared with a chip
 
 ## Running it locally
