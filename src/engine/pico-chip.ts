@@ -16,6 +16,7 @@ interface SimClock {
 }
 
 const FLASH_START = 0x10000000;
+const RAM_START = 0x20000000;
 
 /**
  * An emulated Raspberry Pi Pico (RP2040, ARM Cortex-M0+, 125 MHz at first and then the system clock the program sets). The program is the flash image
@@ -33,7 +34,7 @@ export class Pico implements Mcu {
   fast = true;
   /** The length of one cycle of the system clock: 8 ns at 125 MHz at first, and whatever the program sets (the usual sketch asks for 200 MHz). */
   private cycleNanos: number;
-  private readonly burstState: { registers: Uint32Array; flash16: Uint16Array };
+  private readonly burstState: { registers: Uint32Array; flash16: Uint16Array; ram: DataView; flash: DataView };
 
   constructor(
     program: number[],
@@ -46,7 +47,7 @@ export class Pico implements Mcu {
     this.clock = this.chip.clock as unknown as SimClock;
     this.cycleNanos = 1e9 / this.chip.clkSys;
     this.chip.addClockListener((hz) => (this.cycleNanos = 1e9 / hz));
-    this.burstState = { registers: this.chip.core.registers, flash16: this.chip.flash16 };
+    this.burstState = { registers: this.chip.core.registers, flash16: this.chip.flash16, ram: this.chip.sramView, flash: this.chip.flashView };
     const flash = this.chip.flash;
     program.forEach((word, i) => {
       if (i * 4 + 3 < flash.length) new DataView(flash.buffer, flash.byteOffset).setUint32(i * 4, word >>> 0, true);
@@ -179,16 +180,55 @@ export class Pico implements Mcu {
     }
   }
 
+  /** The words, halfwords and bytes of the flash and of the RAM that the fast path may read; -1 sends the access the long way (anything else, or misaligned). */
+  private read32(a: number): number {
+    a >>>= 0;
+    if (a & 3) return -1;
+    const { ram, flash } = this.burstState;
+    if (a >= RAM_START) return a - RAM_START + 3 < ram.byteLength ? ram.getUint32(a - RAM_START, true) : -1;
+    return a >= FLASH_START && a - FLASH_START + 3 < flash.byteLength ? flash.getUint32(a - FLASH_START, true) : -1;
+  }
+
+  private read16(a: number): number {
+    a >>>= 0;
+    if (a & 1) return -1;
+    const { ram, flash } = this.burstState;
+    if (a >= RAM_START) return a - RAM_START + 1 < ram.byteLength ? ram.getUint16(a - RAM_START, true) : -1;
+    return a >= FLASH_START && a - FLASH_START + 1 < flash.byteLength ? flash.getUint16(a - FLASH_START, true) : -1;
+  }
+
+  private read8(a: number): number {
+    a >>>= 0;
+    const { ram, flash } = this.burstState;
+    if (a >= RAM_START) return a - RAM_START < ram.byteLength ? ram.getUint8(a - RAM_START) : -1;
+    return a >= FLASH_START && a - FLASH_START < flash.byteLength ? flash.getUint8(a - FLASH_START) : -1;
+  }
+
+  /** Stores only go to the RAM here: the flash, the peripherals and the SIO have effects of their own. Returns whether it was done. */
+  private write(a: number, size: 1 | 2 | 4, value: number): boolean {
+    a >>>= 0;
+    const { ram } = this.burstState;
+    if (a < RAM_START || a - RAM_START + size > ram.byteLength || (a & (size - 1)) !== 0) return false;
+    if (size === 4) ram.setUint32(a - RAM_START, value, true);
+    else if (size === 2) ram.setUint16(a - RAM_START, value, true);
+    else ram.setUint8(a - RAM_START, value);
+    return true;
+  }
+
   /**
-   * Runs the simple instructions that only touch registers (moves, add and subtract, compare, branches)
-   * without going through the full decoder or the clock: a busy loop is made of them. It stops before an
-   * instruction it does not know, an interrupt, or the time of the next alarm or the end of the slice, so
-   * the result is the same as running every instruction by itself. Returns whether it ran any.
+   * Runs the simple instructions of a busy loop (moves, arithmetic, logic, shifts, compares, branches, and loads and stores of the
+   * RAM and the flash, with the stack) without going through the full decoder or the clock. It stops before an instruction it does
+   * not know or that touches anything but the flash and the RAM (the peripherals and the SIO have effects), an interrupt, or the time
+   * of the next alarm or the end of the slice, so the result is the same as running every instruction by itself, flags and cycles
+   * included. Returns whether it ran any.
    */
   private burst(end: number): boolean {
     const { core } = this.chip;
     // Private in the library's types, but the same code the full decoder uses, so the flags come out the same.
-    const alu = core as unknown as { addUpdateFlags(a: number, b: number): number; substractUpdateFlags(a: number, b: number): number };
+    const alu = core as unknown as {
+      addUpdateFlags(a: number, b: number, carry?: number): number;
+      substractUpdateFlags(a: number, b: number, borrow?: number): number;
+    };
     const { registers: r, flash16 } = this.burstState;
     const clock = this.clock;
     const origin = clock.nanos;
@@ -196,49 +236,374 @@ export class Pico implements Mcu {
     let cycles = 0;
     while (!core.interruptsUpdated && origin + cycles * this.cycleNanos < limit) {
       const pc = r[15];
-      // Only the flash is read here; anywhere else (RAM, the boot ROM) goes the long way.
+      // Only the flash is fetched here; anywhere else (RAM, the boot ROM) goes the long way.
       if (pc < FLASH_START || (pc & 1) !== 0 || pc - FLASH_START >= flash16.length * 2) break;
       const op = flash16[(pc - FLASH_START) >> 1];
-      const top = op >> 11;
-      if (top === 0b00100) {
-        // MOVS Rd, #imm8
-        r[(op >> 8) & 7] = op & 0xff;
-        core.N = false;
-        core.Z = (op & 0xff) === 0;
-      } else if (top === 0b00101) {
-        alu.substractUpdateFlags(r[(op >> 8) & 7], op & 0xff);
-      } else if (top === 0b00110) {
-        r[(op >> 8) & 7] = alu.addUpdateFlags(r[(op >> 8) & 7], op & 0xff);
-      } else if (top === 0b00111) {
-        r[(op >> 8) & 7] = alu.substractUpdateFlags(r[(op >> 8) & 7], op & 0xff);
-      } else if (op >> 9 === 0b0001110) {
-        r[op & 7] = alu.addUpdateFlags(r[(op >> 3) & 7], (op >> 6) & 7);
-      } else if (op >> 9 === 0b0001111) {
-        r[op & 7] = alu.substractUpdateFlags(r[(op >> 3) & 7], (op >> 6) & 7);
-      } else if (op >> 9 === 0b0001100) {
-        r[op & 7] = alu.addUpdateFlags(r[(op >> 3) & 7], r[(op >> 6) & 7]);
-      } else if (op >> 9 === 0b0001101) {
-        r[op & 7] = alu.substractUpdateFlags(r[(op >> 3) & 7], r[(op >> 6) & 7]);
-      } else if (op >> 12 === 0b1101 && ((op >> 8) & 0xf) < 0xe) {
-        // B<cond>: a taken branch takes a second cycle.
-        if (core.checkCondition((op >> 8) & 0xf)) {
-          r[15] = pc + 4 + (((op & 0xff) << 24) >> 23);
+      let extra = 0;
+      switch (op >> 11) {
+        case 0b00000: {
+          // LSLS Rd, Rm, #imm5
+          const imm5 = (op >> 6) & 0x1f;
+          const input = r[(op >> 3) & 7];
+          const result = input << imm5;
+          r[op & 7] = result;
+          core.N = !!(result & 0x80000000);
+          core.Z = result === 0;
+          core.C = imm5 ? !!(input & (1 << (32 - imm5))) : core.C;
+          break;
+        }
+        case 0b00001: {
+          // LSRS Rd, Rm, #imm5
+          const imm5 = (op >> 6) & 0x1f;
+          const input = r[(op >> 3) & 7];
+          const result = imm5 ? input >>> imm5 : 0;
+          r[op & 7] = result;
+          core.N = !!(result & 0x80000000);
+          core.Z = result === 0;
+          core.C = !!((input >>> (imm5 ? imm5 - 1 : 31)) & 0x1);
+          break;
+        }
+        case 0b00010: {
+          // ASRS Rd, Rm, #imm5
+          const imm5 = (op >> 6) & 0x1f;
+          const input = r[(op >> 3) & 7];
+          const shift = imm5 ? imm5 : 32;
+          const result = shift < 32 ? input >> shift : (input & 0x80000000) >> 31;
+          r[op & 7] = result;
+          core.N = !!(result & 0x80000000);
+          core.Z = (result & 0xffffffff) === 0;
+          core.C = input & (1 << (shift - 1)) ? true : false;
+          break;
+        }
+        case 0b00011:
+          switch (op >> 9) {
+            case 0b0001100:
+              r[op & 7] = alu.addUpdateFlags(r[(op >> 3) & 7], r[(op >> 6) & 7]);
+              break;
+            case 0b0001101:
+              r[op & 7] = alu.substractUpdateFlags(r[(op >> 3) & 7], r[(op >> 6) & 7]);
+              break;
+            case 0b0001110:
+              r[op & 7] = alu.addUpdateFlags(r[(op >> 3) & 7], (op >> 6) & 7);
+              break;
+            default:
+              r[op & 7] = alu.substractUpdateFlags(r[(op >> 3) & 7], (op >> 6) & 7);
+          }
+          break;
+        case 0b00100:
+          // MOVS Rd, #imm8
+          r[(op >> 8) & 7] = op & 0xff;
+          core.N = false;
+          core.Z = (op & 0xff) === 0;
+          break;
+        case 0b00101:
+          alu.substractUpdateFlags(r[(op >> 8) & 7], op & 0xff);
+          break;
+        case 0b00110:
+          r[(op >> 8) & 7] = alu.addUpdateFlags(r[(op >> 8) & 7], op & 0xff);
+          break;
+        case 0b00111:
+          r[(op >> 8) & 7] = alu.substractUpdateFlags(r[(op >> 8) & 7], op & 0xff);
+          break;
+        case 0b01000: {
+          if (!(op & 0x400)) {
+            // The register-to-register group: `and`, `eor`, shifts, `adc`, `sbc`, `ror`, `tst`, `rsb`, `cmp`, `cmn`, `orr`, `mul`, `bic`, `mvn`.
+            const rm = (op >> 3) & 7;
+            const rd = op & 7;
+            let result: number;
+            switch ((op >> 6) & 0xf) {
+              case 0: // ANDS
+                result = r[rd] & r[rm];
+                r[rd] = result;
+                core.N = !!(result & 0x80000000);
+                core.Z = (result & 0xffffffff) === 0;
+                break;
+              case 1: // EORS
+                result = r[rm] ^ r[rd];
+                r[rd] = result;
+                core.N = !!(result & 0x80000000);
+                core.Z = result === 0;
+                break;
+              case 2: {
+                // LSLS Rdn, Rm
+                const input = r[rd];
+                const count = r[rm] & 0xff;
+                result = count >= 32 ? 0 : input << count;
+                r[rd] = result;
+                core.N = !!(result & 0x80000000);
+                core.Z = result === 0;
+                core.C = count ? count <= 32 && !!(input & (1 << (32 - count))) : core.C;
+                break;
+              }
+              case 3: {
+                // LSRS Rdn, Rm
+                const count = r[rm] & 0xff;
+                const input = r[rd];
+                result = count < 32 ? input >>> count : 0;
+                r[rd] = result;
+                core.N = !!(result & 0x80000000);
+                core.Z = result === 0;
+                core.C = count ? count <= 32 && !!((input >>> (count - 1)) & 0x1) : core.C;
+                break;
+              }
+              case 4: {
+                // ASRS Rdn, Rm
+                const input = r[rd];
+                const count = (r[rm] & 0xff) < 32 ? r[rm] & 0xff : 32;
+                result = count < 32 ? input >> count : (input & 0x80000000) >> 31;
+                r[rd] = result;
+                core.N = !!(result & 0x80000000);
+                core.Z = (result & 0xffffffff) === 0;
+                core.C = count ? !!(input & (1 << (count - 1))) : core.C;
+                break;
+              }
+              case 5: // ADCS
+                r[rd] = alu.addUpdateFlags(r[rd], r[rm], core.C ? 1 : 0);
+                break;
+              case 6: // SBCS
+                r[rd] = alu.substractUpdateFlags(r[rd], r[rm], core.C ? 0 : 1);
+                break;
+              case 7: {
+                // RORS
+                const input = r[rd];
+                const count = r[rm] & 0xff;
+                const shift = count % 32;
+                result = (input >>> shift) | (input << (32 - shift));
+                r[rd] = result;
+                core.N = !!(result & 0x80000000);
+                core.Z = result === 0;
+                core.C = count ? !!(result & 0x80000000) : core.C;
+                break;
+              }
+              case 8: // TST
+                result = r[rd] & r[rm];
+                core.N = !!(result & 0x80000000);
+                core.Z = result === 0;
+                break;
+              case 9: // RSBS Rd, Rm, #0
+                r[rd] = alu.substractUpdateFlags(0, r[rm]);
+                break;
+              case 10: // CMP
+                alu.substractUpdateFlags(r[rd], r[rm]);
+                break;
+              case 11: // CMN
+                alu.addUpdateFlags(r[rd], r[rm]);
+                break;
+              case 12: // ORRS
+                result = r[rd] | r[rm];
+                r[rd] = result;
+                core.N = !!(result & 0x80000000);
+                core.Z = (result & 0xffffffff) === 0;
+                break;
+              case 13: // MULS
+                result = Math.imul(r[rm], r[rd]);
+                r[rd] = result;
+                core.N = !!(result & 0x80000000);
+                core.Z = (result & 0xffffffff) === 0;
+                break;
+              case 14: // BICS
+                result = r[rd] &= ~r[rm];
+                core.N = !!(result & 0x80000000);
+                core.Z = result === 0;
+                break;
+              default: // MVNS
+                result = ~r[rm];
+                r[rd] = result;
+                core.N = !!(result & 0x80000000);
+                core.Z = result === 0;
+            }
+            break;
+          }
+          // The high registers: ADD, CMP and MOV (not BX or BLX, and not the program counter as a source or a target).
+          const rm = (op >> 3) & 0xf;
+          const rdn = ((op & 0x80) >> 4) | (op & 7);
+          const kind = (op >> 8) & 3;
+          if (kind === 3 || rm === 15 || rdn === 15) return this.finishBurst(cycles);
+          if (kind === 0) {
+            const result = r[rdn] + r[rm];
+            r[rdn] = rdn === 13 ? result & ~0x3 : result;
+          } else if (kind === 1) alu.substractUpdateFlags(r[rdn], r[rm]);
+          else r[rdn] = rdn === 13 ? r[rm] & ~3 : r[rm];
+          break;
+        }
+        case 0b01001: {
+          // LDR Rt, [pc, #imm8]
+          const value = this.read32(((pc + 4) & 0xfffffffc) + ((op & 0xff) << 2));
+          if (value < 0) return this.finishBurst(cycles);
+          r[(op >> 8) & 7] = value;
+          extra = 1;
+          break;
+        }
+        case 0b01010:
+        case 0b01011: {
+          // Loads and stores with a register offset.
+          const address = r[(op >> 3) & 7] + r[(op >> 6) & 7];
+          const rt = op & 7;
+          let value: number;
+          switch ((op >> 9) & 7) {
+            case 0:
+              if (!this.write(address, 4, r[rt])) return this.finishBurst(cycles);
+              break;
+            case 1:
+              if (!this.write(address, 2, r[rt])) return this.finishBurst(cycles);
+              break;
+            case 2:
+              if (!this.write(address, 1, r[rt])) return this.finishBurst(cycles);
+              break;
+            case 3:
+              value = this.read8(address);
+              if (value < 0) return this.finishBurst(cycles);
+              r[rt] = (value << 24) >> 24;
+              break;
+            case 4:
+              value = this.read32(address);
+              if (value < 0) return this.finishBurst(cycles);
+              r[rt] = value;
+              break;
+            case 5:
+              value = this.read16(address);
+              if (value < 0) return this.finishBurst(cycles);
+              r[rt] = value;
+              break;
+            case 6:
+              value = this.read8(address);
+              if (value < 0) return this.finishBurst(cycles);
+              r[rt] = value;
+              break;
+            default:
+              value = this.read16(address);
+              if (value < 0) return this.finishBurst(cycles);
+              r[rt] = (value << 16) >> 16;
+          }
+          extra = 1;
+          break;
+        }
+        case 0b01100: // STR Rt, [Rn, #imm5 * 4]
+          if (!this.write(r[(op >> 3) & 7] + (((op >> 6) & 0x1f) << 2), 4, r[op & 7])) return this.finishBurst(cycles);
+          extra = 1;
+          break;
+        case 0b01101: {
+          // LDR Rt, [Rn, #imm5 * 4]
+          const value = this.read32(r[(op >> 3) & 7] + (((op >> 6) & 0x1f) << 2));
+          if (value < 0) return this.finishBurst(cycles);
+          r[op & 7] = value;
+          extra = 1;
+          break;
+        }
+        case 0b01110: // STRB Rt, [Rn, #imm5]
+          if (!this.write(r[(op >> 3) & 7] + ((op >> 6) & 0x1f), 1, r[op & 7])) return this.finishBurst(cycles);
+          extra = 1;
+          break;
+        case 0b01111: {
+          // LDRB Rt, [Rn, #imm5]
+          const value = this.read8(r[(op >> 3) & 7] + ((op >> 6) & 0x1f));
+          if (value < 0) return this.finishBurst(cycles);
+          r[op & 7] = value;
+          extra = 1;
+          break;
+        }
+        case 0b10000: // STRH Rt, [Rn, #imm5 * 2]
+          if (!this.write(r[(op >> 3) & 7] + (((op >> 6) & 0x1f) << 1), 2, r[op & 7])) return this.finishBurst(cycles);
+          extra = 1;
+          break;
+        case 0b10001: {
+          // LDRH Rt, [Rn, #imm5 * 2]
+          const value = this.read16(r[(op >> 3) & 7] + (((op >> 6) & 0x1f) << 1));
+          if (value < 0) return this.finishBurst(cycles);
+          r[op & 7] = value;
+          extra = 1;
+          break;
+        }
+        case 0b10010: // STR Rt, [sp, #imm8 * 4]
+          if (!this.write(r[13] + ((op & 0xff) << 2), 4, r[(op >> 8) & 7])) return this.finishBurst(cycles);
+          extra = 1;
+          break;
+        case 0b10011: {
+          // LDR Rt, [sp, #imm8 * 4]
+          const value = this.read32(r[13] + ((op & 0xff) << 2));
+          if (value < 0) return this.finishBurst(cycles);
+          r[(op >> 8) & 7] = value;
+          extra = 1;
+          break;
+        }
+        case 0b10100: // ADR Rd, label
+          r[(op >> 8) & 7] = (pc & 0xfffffffc) + 4 + ((op & 0xff) << 2);
+          break;
+        case 0b10101: // ADD Rd, sp, #imm8 * 4
+          r[(op >> 8) & 7] = r[13] + ((op & 0xff) << 2);
+          break;
+        case 0b10110:
+        case 0b10111: {
+          if (op >> 7 === 0b101100000) r[13] = (r[13] + ((op & 0x7f) << 2)) & ~0x3;
+          else if (op >> 7 === 0b101100001) r[13] = (r[13] - ((op & 0x7f) << 2)) & ~0x3;
+          else if (op >> 6 === 0b1011001000) r[op & 7] = (r[(op >> 3) & 7] << 16) >> 16;
+          else if (op >> 6 === 0b1011001001) r[op & 7] = (r[(op >> 3) & 7] << 24) >> 24;
+          else if (op >> 6 === 0b1011001010) r[op & 7] = r[(op >> 3) & 7] & 0xffff;
+          else if (op >> 6 === 0b1011001011) r[op & 7] = r[(op >> 3) & 7] & 0xff;
+          else if (op >> 9 === 0b1011010) {
+            // PUSH {registers, LR?}: one more cycle for each of the low registers.
+            const low = op & 0xff;
+            let count = 0;
+            for (let i = 0; i < 8; i++) if (low & (1 << i)) count++;
+            const words = count + ((op >> 8) & 1);
+            let address = r[13] - 4 * words;
+            const start = address;
+            for (let i = 0; i < 8; i++) {
+              if (!(low & (1 << i))) continue;
+              if (!this.write(address, 4, r[i])) return this.finishBurst(cycles);
+              address += 4;
+            }
+            if (op & 0x100 && !this.write(address, 4, r[14])) return this.finishBurst(cycles);
+            r[13] = start & ~0x3;
+            extra = count;
+          } else if (op >> 9 === 0b1011110 && !(op & 0x100)) {
+            // POP {registers} (the one that pops the program counter changes the flow: the long way).
+            const low = op & 0xff;
+            let address = r[13];
+            let count = 0;
+            for (let i = 0; i < 8; i++) {
+              if (!(low & (1 << i))) continue;
+              const value = this.read32(address);
+              if (value < 0) return this.finishBurst(cycles);
+              r[i] = value;
+              address += 4;
+              count++;
+            }
+            r[13] = address & ~0x3;
+            extra = count;
+          } else if (op === 0xbf00) {
+            // NOP
+          } else return this.finishBurst(cycles);
+          break;
+        }
+        case 0b11010:
+        case 0b11011: {
+          // B<cond>: a taken branch takes a second cycle (the conditions 14 and 15 are not branches).
+          if (((op >> 8) & 0xf) >= 0xe) return this.finishBurst(cycles);
+          if (core.checkCondition((op >> 8) & 0xf)) {
+            r[15] = pc + 4 + (((op & 0xff) << 24) >> 23);
+            cycles++;
+          } else r[15] = pc + 2;
           cycles++;
-        } else r[15] = pc + 2;
-        cycles++;
-        continue;
-      } else if (top === 0b11100) {
-        r[15] = pc + 4 + (((op & 0x7ff) << 21) >> 20);
-        cycles += 2;
-        continue;
-      } else if (op === 0xbf00) {
-        // NOP
-      } else break;
+          continue;
+        }
+        case 0b11100:
+          r[15] = pc + 4 + (((op & 0x7ff) << 21) >> 20);
+          cycles += 2;
+          continue;
+        default:
+          return this.finishBurst(cycles);
+      }
       r[15] = pc + 2;
-      cycles++;
+      cycles += 1 + extra;
     }
+    return this.finishBurst(cycles);
+  }
+
+  /** Lets the time of the instructions that the fast path ran go by; false if it ran none. */
+  private finishBurst(cycles: number): boolean {
     if (cycles === 0) return false;
-    clock.tick(cycles * this.cycleNanos);
+    this.clock.tick(cycles * this.cycleNanos);
     return true;
   }
 

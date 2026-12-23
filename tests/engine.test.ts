@@ -1035,8 +1035,8 @@ describe('Raspberry Pi Pico', () => {
 
   it('gives the same result with the fast path for simple instructions as without it', async () => {
     const { createPico } = await loadPico();
-    const words = await loadPicoSketch('ex-pico-blink');
-    for (const program of [PICO_TEST_BLINK, words]) {
+    const programs = [PICO_TEST_BLINK, ...(await Promise.all(['ex-pico-blink', 'ex-pico-fade', 'ex-pico-oled', 'ex-pico-thermo', 'ex-pico-eeprom'].map((name) => loadPicoSketch(name))))];
+    for (const program of programs) {
       const trace = (fast: boolean) => {
         const chip = createPico(program, 0);
         (chip as unknown as { fast: boolean }).fast = fast;
@@ -1044,14 +1044,57 @@ describe('Raspberry Pi Pico', () => {
         chip.onChange = (time) => times.push(time, chip.drive(23, null));
         chip.run(3);
         // Slices of a different size end the bursts in other places.
-        for (let t = 3; t < (program === words ? 20 : 60); t += 0.37) chip.run(t);
-        return { times, serial: chip.serial };
+        for (let t = 3; t < (program === PICO_TEST_BLINK ? 20 : 40); t += 0.37) chip.run(t);
+        // The registers, the flags, the time and the whole RAM must come out the same, not only what the pins did.
+        const inner = chip as unknown as { chip: { core: { registers: Uint32Array; N: boolean; Z: boolean; C: boolean; V: boolean }; sram: Uint8Array }; clock: { nanos: number } };
+        const { core, sram } = inner.chip;
+        let sum = 0;
+        for (let i = 0; i < sram.length; i++) sum = (sum * 31 + sram[i]) >>> 0;
+        return { times, serial: chip.serial, registers: [...core.registers], flags: [core.N, core.Z, core.C, core.V], nanos: inner.clock.nanos, ram: sum };
       };
       const slow = trace(false);
       if (program === PICO_TEST_BLINK) expect(slow.times.length).toBeGreaterThan(0);
       expect(trace(true)).toEqual(slow);
     }
-  }, 60_000);
+  }, 300_000);
+
+  it.skipIf(!hasCompiler())('gives the same result with the fast path for loads, stores and the stack, which it runs for a busy sketch', async () => {
+    const { createPico } = await loadPico();
+    const result = await compile(
+      `volatile unsigned int buf[64]; volatile unsigned int sum; volatile unsigned char bytes[32]; volatile unsigned short halves[16];
+       int mix(int a, int b) { return (a * 31) ^ (b >> 3) ^ (a << 5); }
+       void setup() { pinMode(25, OUTPUT); Serial1.begin(115200); }
+       void loop() {
+         for (int i = 0; i < 64; i++) { buf[i] = buf[i] * 3 + i; sum += mix(buf[i], i); }
+         for (int i = 0; i < 32; i++) bytes[i] += (unsigned char)(sum >> (i & 7));
+         for (int i = 0; i < 16; i++) halves[i] = (unsigned short)(halves[i] + bytes[i] - 7);
+         digitalWrite(25, (sum & 0x100) ? HIGH : LOW);
+         Serial1.println((int)(sum & 0xffff));
+       }`,
+      'pico',
+    );
+    if (!('bin' in result)) throw new Error('error' in result ? result.error : 'unexpected image');
+    const words = wordsOf(Uint8Array.from(atob(result.bin), (c) => c.charCodeAt(0)));
+    const run = (fast: boolean) => {
+      const chip = createPico(words, 0);
+      (chip as unknown as { fast: boolean }).fast = fast;
+      const times: number[] = [];
+      chip.onChange = (time) => times.push(time);
+      for (let t = 0.3; t < 12; t += 0.37) chip.run(t);
+      const inner = chip as unknown as { chip: { core: { registers: Uint32Array }; sram: Uint8Array }; clock: { nanos: number } };
+      let sum = 0;
+      for (let i = 0; i < inner.chip.sram.length; i++) sum = (sum * 31 + inner.chip.sram[i]) >>> 0;
+      return { times, serial: chip.serial, registers: [...inner.chip.core.registers], nanos: inner.clock.nanos, ram: sum };
+    };
+    const slow = run(false);
+    expect(slow.serial.length).toBeGreaterThan(20);
+    const fast = run(true);
+    // The cycle of this clock is not a whole number of nanoseconds, so adding them up in another order differs in the last digits.
+    expect(fast.times).toHaveLength(slow.times.length);
+    fast.times.forEach((time, i) => expect(Math.abs(time - slow.times[i])).toBeLessThan(1e-6));
+    expect(Math.abs(fast.nanos - slow.nanos)).toBeLessThan(1e-3);
+    expect({ ...fast, times: 0, nanos: 0 }).toEqual({ ...slow, times: 0, nanos: 0 });
+  }, 600_000);
 });
 
 describe('challenges', () => {

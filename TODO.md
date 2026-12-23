@@ -9,7 +9,7 @@
 
 ## Extensions
 
-- [ ] Pico: busy loops are about three times faster since the simple register instructions skip the full decoder (about 70 million instructions a second against 125 million on the chip); loops with loads and stores (`ldr`, `str`, `push`, `pop`) still go the long way: a second fast path for flash and RAM accesses would reach real time
+- [ ] Pico: loads, stores, push and pop now run inside the fast path too (same results as the full decoder, tested), but real time is still far: a busy loop runs at about x0.1 and a pin toggler at about x0.2 of real time at 200 MHz. About 98% of the cycles already run in the fast path, so the remaining cost is per-cycle work inside the burst loop (about 85 ns a cycle); profiling it (bundle `pico-chip.ts` and run with `--cpu-prof`) is the next step
 - [ ] ATtiny85 USI with timer 0 as the clock: an AVR307-style UART sketch runs and is tested, but the way the real chip toggles USCK on each compare match in three-wire mode (and whether the counter counts both edges there) is only read from the datasheet, not compared with a chip
 
 ## Running it locally
