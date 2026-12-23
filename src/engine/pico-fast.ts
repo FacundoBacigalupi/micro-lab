@@ -46,8 +46,12 @@ export class PicoFast {
   /** The compiled blocks by the halfword they start at, how often each place was reached, and where a block leaves the flags and the next program counter. */
   private readonly blocks: (Block | undefined)[];
   private readonly heat: Uint8Array;
-  /** [flags, next program counter, a block did the clock's work (1), the budget after it, the cycles before the block, the cycles of the access]. */
-  private readonly state = new Float64Array(6);
+  /**
+   * [flags, next program counter, a block did the clock's work (1), the room after the last access (cycles from the start of the block),
+   * minus the cycles of the block the clock has been brought up to, the cycles of the last access, a block must stop (1)].
+   * The fourth is the cycles that were pending before the block, and after an access, minus the ones up to it.
+   */
+  private readonly state = new Float64Array(7);
   /** The end of the slice that \`run\` was given. */
   private end = 0;
   private readonly write32: (address: number, value: number) => void;
@@ -113,28 +117,41 @@ export class PicoFast {
     this.ins.fill(0);
     this.blocks.fill(undefined);
     this.heat.fill(0);
+    // A block that is running (the write came from an access it made) must not go on with code that is gone.
+    this.state[6] = 1;
   }
 
   /**
-   * An access to the SIO or a peripheral for a block: the clock is brought up to the time the instruction starts (the cycles before the block
-   * and \`spent\` in it), the chip's own code does the access, and the budget starts again, as the access may have set an alarm or an interrupt.
-   * \`kind\` is 1 to 3 for a store of a word, halfword or byte, and 4 to 8 for a load of a word, halfword, byte, signed byte and signed halfword.
+   * An access to the SIO or a peripheral for a block: the clock is brought up to the time the instruction starts (the cycles pending before
+   * the block, `state[4]`, and `spent` in it), and the chip's own code does the access. The block goes on after it unless `state[6]` says
+   * it must stop (an interrupt is waiting, the clock changed, or the program was written); `state[3]` is how many cycles from the start of
+   * the block are left before the next alarm or the end of the slice, as the access may have set an alarm.
+   * `kind` is 1 to 3 for a store of a word, halfword or byte, and 4 to 8 for a load of a word, halfword, byte, signed byte and signed halfword.
    */
   private io(address: number, value: number, kind: number, spent: number): number {
     const { chip, clock, state } = this;
-    clock.tick((state[4] + spent) * this.cycleNanos);
-    const word = kind === 1 || kind === 4;
-    const half = kind === 2 || kind === 5 || kind === 8;
+    const cycleNanos = this.cycleNanos;
+    clock.tick((state[4] + spent) * cycleNanos);
+    state[4] = -spent;
     let result = 0;
-    if (kind <= 3) {
-      if (word) this.write32(address, value);
-      else if (half) this.write16(address, value);
-      else this.write8(address, value);
-    } else result = word ? chip.readUint32(address) : half ? chip.readUint16(address) : chip.readUint8(address);
-    // The SIO takes no extra cycle, the peripherals three or four.
-    state[5] = 1 + (address >>> 28 === 0xd ? 0 : kind <= 3 ? 4 : 3);
-    state[3] = (Math.min(this.end, clock.nextAlarm ? clock.nextAlarm.nanos : Infinity) - clock.nanos) / this.cycleNanos;
+    if (address >>> 28 === 0xd) {
+      // The SIO takes no extra cycle.
+      state[5] = 1;
+      if (kind <= 3) this.write32(address, value);
+      else result = chip.readUint32(address);
+    } else {
+      state[5] = kind <= 3 ? 5 : 4;
+      const word = kind === 1 || kind === 4;
+      const half = kind === 2 || kind === 5 || kind === 8;
+      if (kind <= 3) {
+        if (word) this.write32(address, value);
+        else if (half) this.write16(address, value);
+        else this.write8(address, value);
+      } else result = word ? chip.readUint32(address) : half ? chip.readUint16(address) : chip.readUint8(address);
+    }
+    state[3] = (Math.min(this.end, clock.nextAlarm ? clock.nextAlarm.nanos : Infinity) - clock.nanos) / this.cycleNanos + spent;
     state[2] = 1;
+    if (this.core.interruptsUpdated || this.cycleNanos !== cycleNanos) state[6] = 1;
     return result;
   }
 
@@ -363,12 +380,14 @@ export class PicoFast {
     const { core, clock, r, ins, imm, flash16, flash32, ram8, ram16, ram32, bytes, blocks, heat, state } = this;
     if (core.interruptsUpdated) return false;
     this.end = end;
+    state[6] = 0;
     // The program can change the clock with an access to a peripheral, so this is read again after each one.
     let cycleNanos = this.cycleNanos;
     const ramBytes = ram8.length;
     const flashBytes = flash16.length * 2;
     let flags = (core.N ? 8 : 0) | (core.Z ? 4 : 0) | (core.C ? 2 : 0) | (core.V ? 1 : 0);
-    let pc = r[15];
+    // The core leaves the low bit of the program counter set inside an interrupt handler (it entered by the vector, which has it); it means nothing, and the code that follows runs the same without it.
+    let pc = r[15] & ~1;
     // The instructions run while the time is before the limit: counted in cycles, so the loop does no multiplication.
     let budget = (Math.min(end, clock.nextAlarm ? clock.nextAlarm.nanos : Infinity) - clock.nanos) / cycleNanos;
     let cycles = 0;
@@ -399,11 +418,12 @@ export class PicoFast {
             ran = true;
             fresh = true;
             if (state[2] !== 0) {
-              // The block made an access to a peripheral, which brought the clock up to date and may have changed it, the alarms and the interrupts.
+              // The block made accesses to peripherals, which brought the clock up to date and may have changed it, the alarms and the interrupts.
               state[2] = 0;
-              cycles = used;
-              budget = state[3];
+              state[6] = 0;
+              cycles = used + state[4];
               cycleNanos = this.cycleNanos;
+              budget = (Math.min(end, clock.nextAlarm ? clock.nextAlarm.nanos : Infinity) - clock.nanos) / cycleNanos;
               if (core.interruptsUpdated) break;
             } else cycles += used;
             continue;

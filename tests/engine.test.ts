@@ -1035,8 +1035,10 @@ describe('Raspberry Pi Pico', () => {
 
   it('gives the same result with the fast path for simple instructions as without it', async () => {
     const { createPico } = await loadPico();
-    const programs = [PICO_TEST_BLINK, ...(await Promise.all(['ex-pico-blink', 'ex-pico-fade', 'ex-pico-oled', 'ex-pico-thermo', 'ex-pico-eeprom'].map((name) => loadPicoSketch(name))))];
+    const programs = [PICO_TEST_BLINK, ...(await Promise.all(['pico-blink', 'pico-fade', 'pico-oled', 'pico-thermo', 'pico-eeprom', 'pico-scan', 'pico-oled-spi'].map((name) => loadPicoSketch(name))))];
     for (const program of programs) {
+      // (The sketches are found by the name of the file, not of the example: with another name the image is empty and nothing runs.)
+      expect(program.length).toBeGreaterThan(8);
       const trace = (fast: boolean) => {
         const chip = createPico(program, 0);
         (chip as unknown as { fast: boolean }).fast = fast;

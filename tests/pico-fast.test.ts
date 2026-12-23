@@ -13,7 +13,12 @@ type Way = 'full' | 'table' | 'blocks';
 type Inner = {
   fast: boolean;
   fastPath: { blocksEnabled: boolean; blocks: unknown[] };
-  chip: { core: { registers: Uint32Array; N: boolean; Z: boolean; C: boolean; V: boolean }; sram: Uint8Array; writeUint32(address: number, value: number): void };
+  chip: {
+    core: { registers: Uint32Array; N: boolean; Z: boolean; C: boolean; V: boolean; executeInstruction(): number };
+    sram: Uint8Array;
+    gpio: { addListener(listener: () => void): void }[];
+    writeUint32(address: number, value: number): void;
+  };
   clock: { nanos: number };
 };
 
@@ -192,14 +197,98 @@ function randomProgram(seed: number): number[] {
   return words(code);
 }
 
+/**
+ * A program that never leaves the SIO and the peripherals alone: GPIO25 is an output, and the body (repeated for ever) mixes stores to the SIO
+ * output registers, reads of the pins, the timer and the UART, busy waits on the timer, short counted loops that toggle the pin, and ALU
+ * and RAM instructions between them, so that a compiled block holds several accesses with code on both sides. R7 is the SIO, R6 the
+ * timer, R5 UART0, R4 a place in the RAM, R1 the mask of GPIO25; R0, R2 and R3 are free.
+ */
+function peripheralImage(makeBody: (code: number[], pc: () => number) => void): number[] {
+  const code: number[] = [];
+  const pc = () => FLASH + code.length * 2;
+  // The registers come from a table of words after the setup: 6 loads, 6 instructions, a jump over the table, one padding halfword.
+  const values: [number, number][] = [[7, 0xd0000000], [6, 0x40054000], [5, 0x40034000], [4, RAM + 0x400], [0, 0x400140cc], [2, RAM + 0xc00]];
+  const pool = 14;
+  values.forEach(([rt], i) => code.push(t.ldrLit(rt, (FLASH + (pool + i * 2) * 2 - ((FLASH + i * 2 + 4) & ~3)) >> 2)));
+  // GPIO25 is a pin of the SIO (function 5) and an output; the stack is in the RAM.
+  code.push(t.hi(2, 13, 2), t.movs(2, 5), t.memImm(0x6000, 2, 0, 0), t.movs(1, 1), t.lsli(1, 1, 25), t.memImm(0x6000, 1, 7, 0x24 / 4));
+  code.push(t.b(pc(), FLASH + (pool + values.length * 2) * 2), t.nop());
+  for (const [, value] of values) code.push(value & 0xffff, (value >>> 16) & 0xffff);
+  makeBody(code, pc);
+  return words(code);
+}
+
+function peripheralProgram(seed: number): number[] {
+  const next = random(seed);
+  const pick = (n: number) => Math.floor(next() * n);
+  const dest = () => [0, 2, 3][pick(3)];
+  const source = () => [0, 1, 2, 3, 4][pick(5)];
+  return peripheralImage((code, pc) => {
+    const body = code.length;
+    const item = () => {
+      const kind = pick(16);
+      const rd = dest();
+      switch (kind) {
+        case 0: code.push(t.memImm(0x6000, 1, 7, [5, 6, 7][pick(3)])); break; // GPIO_OUT_SET, CLR or XOR
+        case 1: code.push(t.memImm(0x6000, 1, 7, 7)); break; // XOR again: the pin changes
+        case 2: code.push(t.memImm(0x6800, rd, 7, 1)); break; // GPIO_IN
+        case 3: code.push(t.memImm(0x6800, rd, 6, pick(2) ? 3 : 10)); break; // TIMELR or TIMERAWL
+        case 4: code.push(t.memImm(0x6800, rd, 5, 6)); break; // UARTFR
+        case 5: code.push(t.memImm(pick(2) ? 0x7000 : 0x6000, rd, 5, 0)); break; // a byte or a word to UARTDR
+        case 6: code.push(t.memImm(0x7800, rd, 5, 0x18)); break; // a byte of UARTFR
+        case 7: code.push(t.memImm(0x8800, rd, 6, 6)); break; // a halfword of the timer
+        case 8: code.push(t.memImm(pick(2) ? 0x6000 : 0x6800, rd, 4, pick(8))); break; // the RAM
+        case 9: code.push(t.adds(rd, source(), source()), t.alu(pick(16), dest(), source())); break;
+        case 10: code.push(t.movs(rd, pick(256)), t.lsli(dest(), source(), pick(32))); break;
+        case 11: {
+          // A busy wait on the timer, like delayMicroseconds(): a loop that is one block and makes an access in each pass.
+          code.push(t.memImm(0x6800, 2, 6, 10), t.addi3(3, 2, 1 + pick(4)));
+          const top = pc();
+          code.push(t.memImm(0x6800, 2, 6, 10), t.alu(10, 2, 3), t.bcc(3, pc() + 4, top));
+          break;
+        }
+        case 12: {
+          // A counted loop that toggles the pin.
+          code.push(t.movs(3, 2 + pick(9)));
+          const top = pc();
+          code.push(t.memImm(0x6000, 1, 7, 7));
+          if (pick(2)) code.push(t.adds(0, 0, 3));
+          code.push(t.subi8(3, 1), t.bcc(1, pc() + 2, top));
+          break;
+        }
+        case 13: {
+          // A forward branch over an access.
+          const at = code.length;
+          code.push(0, t.memImm(0x6000, 1, 7, [5, 6, 7][pick(3)]), t.adds(dest(), source(), source()));
+          code[at] = t.bcc(pick(14), FLASH + at * 2, pc());
+          break;
+        }
+        case 14: code.push(t.strSp(rd, pick(8)), t.ldrSp(dest(), pick(8))); break;
+        default: code.push(t.nop()); break;
+      }
+    };
+    const count = 20 + pick(30);
+    for (let i = 0; i < count; i++) item();
+    code.push(t.b(pc(), FLASH + body * 2));
+  });
+}
+
 /** Runs a program in one of the three ways and returns everything that can tell them apart. */
-function run(program: number[], way: Way, slices: number[], actions: Record<number, (chip: Inner) => void> = {}) {
+function run(program: number[], way: Way, slices: number[], actions: Record<number, (chip: Inner) => void> = {}, setup?: (chip: Inner) => void) {
   const chip = createPico(program, 0);
   const inner = chip as unknown as Inner;
   inner.fast = way !== 'full';
   inner.fastPath.blocksEnabled = way === 'blocks';
   const times: number[] = [];
   chip.onChange = (time) => times.push(time);
+  // How many instructions went through the full decoder (the fast path leaves the ones it does not know to it).
+  let slow = 0;
+  const execute = inner.chip.core.executeInstruction.bind(inner.chip.core);
+  inner.chip.core.executeInstruction = () => {
+    slow++;
+    return execute();
+  };
+  setup?.(inner);
   slices.forEach((until, i) => {
     chip.run(until);
     actions[i]?.(inner);
@@ -208,8 +297,14 @@ function run(program: number[], way: Way, slices: number[], actions: Record<numb
   let sum = 0;
   for (let i = 0; i < sram.length; i++) sum = (sum * 31 + sram[i]) >>> 0;
   const counter = sram[0x300] | (sram[0x301] << 8);
-  return { registers: [...core.registers], flags: [core.N, core.Z, core.C, core.V], nanos: inner.clock.nanos, ram: sum, times, counter, blocks: inner.fastPath.blocks.filter(Boolean).length };
+  // The core leaves the low bit of the program counter set inside an interrupt handler, which means nothing; the fast path clears it.
+  const registers = [...core.registers];
+  registers[15] &= ~1;
+  return { registers, flags: [core.N, core.Z, core.C, core.V], nanos: inner.clock.nanos, ram: sum, times, counter, blocks: inner.fastPath.blocks.filter(Boolean).length, slow, serial: chip.serial };
 }
+
+/** What must be equal between the ways: everything but how many blocks were made and how many instructions took the long way. */
+const same = <T extends { blocks: number; slow: number }>(result: T) => ({ ...result, blocks: 0, slow: 0 });
 
 const slicesOf = (seed: number, total: number) => {
   const next = random(seed);
@@ -227,8 +322,8 @@ describe('Pico fast path against the full decoder', () => {
       const full = run(program, 'full', slices);
       const table = run(program, 'table', slices);
       const blocks = run(program, 'blocks', slices);
-      expect({ seed, ...table, blocks: 0 }).toEqual({ seed, ...full, blocks: 0 });
-      expect({ seed, ...blocks, blocks: 0 }).toEqual({ seed, ...full, blocks: 0 });
+      expect({ seed, ...same(table) }).toEqual({ seed, ...same(full) });
+      expect({ seed, ...same(blocks) }).toEqual({ seed, ...same(full) });
       compiled += blocks.blocks;
     }
     // The programs repeat their body, so blocks must have been made, or the test would prove nothing.
@@ -241,8 +336,8 @@ describe('Pico fast path against the full decoder', () => {
     const slices = [0.2, 0.4, 0.6, 0.8];
     const edit = (chip: Inner) => chip.chip.writeUint32(FLASH, (t.movs(0, 0) | (t.addi8(0, 3) << 16)) >>> 0);
     const results = (['full', 'table', 'blocks'] as const).map((way) => run(program, way, slices, { 1: edit }));
-    expect(results[1]).toEqual(results[0]);
-    expect({ ...results[2], blocks: 0 }).toEqual({ ...results[0], blocks: 0 });
+    expect(same(results[1])).toEqual(same(results[0]));
+    expect(same(results[2])).toEqual(same(results[0]));
     expect(results[2].blocks).toBeGreaterThan(0);
     // The loop was not run with 1 for all of the time.
     expect(results[0].registers[0]).not.toBe(0);
@@ -268,15 +363,15 @@ describe('Pico fast path against the full decoder', () => {
     const program = words(code);
     const slices = slicesOf(3, 0.4);
     const results = (['full', 'table', 'blocks'] as const).map((way) => run(program, way, slices));
-    expect(results[1]).toEqual(results[0]);
-    expect({ ...results[2], blocks: 0 }).toEqual({ ...results[0], blocks: 0 });
+    expect(same(results[1])).toEqual(same(results[0]));
+    expect(same(results[2])).toEqual(same(results[0]));
     // R0 passed 200 with steps of 1 and then went on with steps of 5, a long way past anything the old loop could give.
     expect(results[0].registers[0]).toBeGreaterThan(400);
     expect(results[2].blocks).toBeGreaterThan(0);
   });
 
   it('takes timer interrupts in the middle of a compiled loop', { timeout: 300_000 }, () => {
-    // The vector table is at 0x100; alarm 0 of the timer goes off about every 29 µs and its handler counts in RAM. (The core leaves the low bit of the program counter set inside the handler, so the handler runs the long way.) The main loop keeps computing.
+    // The vector table is at 0x100; alarm 0 of the timer goes off about every 29 µs and its handler counts in RAM. The main loop keeps computing.
     const TIMER = 0x40054000;
     const code: number[] = new Array(0xe0).fill(t.nop());
     const at = (n: number) => FLASH + n * 2;
@@ -340,7 +435,7 @@ describe('Pico fast path against the full decoder', () => {
     put(t.memImm(0x6800, 3, 2, 0));
     put(t.addi8(3, 1));
     put(t.memImm(0x6000, 3, 2, 0));
-    put(t.bx(14)); // the return from the exception (0xfffffff9) goes back to the full decoder
+    put(t.bx(14)); // the return from the exception (0xfffffff9) goes back to the full decoder, the rest of the handler runs in the fast path
     // The vector table: the stack, then the exceptions; interrupt 0 is entry 16.
     for (let i = 0; i < 32; i++) {
       const value = i === 16 ? at(handler) | 1 : i === 0 ? RAM + 0x2000 : at(loop) | 1;
@@ -356,8 +451,118 @@ describe('Pico fast path against the full decoder', () => {
     const results = (['full', 'table', 'blocks'] as const).map((way) => run(program, way, slices));
     // About 18 interrupts in 2.5 ms, and the fast ways must see the same ones at the same instructions.
     expect(results[0].counter).toBeGreaterThan(10);
-    expect(results[1]).toEqual(results[0]);
-    expect({ ...results[2], blocks: 0 }).toEqual({ ...results[0], blocks: 0 });
+    expect(same(results[1])).toEqual(same(results[0]));
+    expect(same(results[2])).toEqual(same(results[0]));
     expect(results[2].blocks).toBeGreaterThan(0);
+  });
+  it('keeps going inside a block after accesses to the SIO, the timer and the UART: same pin changes, serial output, registers and time', { timeout: 300_000 }, () => {
+    let compiled = 0;
+    let changes = 0;
+    for (let seed = 1; seed <= 30; seed++) {
+      const program = peripheralProgram(seed);
+      const slices = slicesOf(seed * 13, 0.4);
+      const full = run(program, 'full', slices);
+      const table = run(program, 'table', slices);
+      const blocks = run(program, 'blocks', slices);
+      expect({ seed, ...same(table) }).toEqual({ seed, ...same(full) });
+      expect({ seed, ...same(blocks) }).toEqual({ seed, ...same(full) });
+      compiled += blocks.blocks;
+      changes += full.times.length;
+      // Nothing here needs the full decoder once the program is running.
+      expect(blocks.slow).toBeLessThan(40);
+    }
+    expect(compiled).toBeGreaterThan(60);
+    expect(changes).toBeGreaterThan(5000);
+  });
+
+  it('ends a block when an access arms an alarm that falls inside it, and takes the interrupt at the same instruction', { timeout: 300_000 }, () => {
+    // The main loop reads the timer and sets alarm 0 one microsecond ahead, with a long run of instructions after the write in the same block; the alarm
+    // lands anywhere in it. The handler counts in RAM and clears the interrupt.
+    const TIMER = 0x40054000;
+    const code: number[] = new Array(0xe0).fill(t.nop());
+    const at = (n: number) => FLASH + n * 2;
+    const lit = (n: number) => 0xc0 + n * 2;
+    const load = (slot: number, rt: number, n: number) => t.ldrLit(rt, (at(lit(n)) - ((at(slot) + 4) & ~3)) >> 2);
+    let s = 0;
+    const put = (value: number) => {
+      code[s++] = value;
+    };
+    put(load(s, 0, 0));
+    put(load(s, 1, 1));
+    put(t.memImm(0x6000, 1, 0, 0)); // VTOR
+    put(load(s, 5, 2)); // r5 = the timer
+    put(t.movs(1, 1));
+    put(t.memImm(0x6000, 1, 5, 0x38 / 4)); // INTE = 1
+    put(load(s, 2, 3));
+    put(t.memImm(0x6000, 1, 2, 0)); // NVIC enable interrupt 0
+    put(load(s, 4, 4)); // r4 = the counter
+    put(t.movs(2, 1));
+    put(t.movs(3, 3));
+    const loop = s;
+    put(t.memImm(0x6800, 0, 5, 3)); // r0 = TIMELR
+    put(t.addi8(0, 1));
+    put(t.memImm(0x6000, 0, 5, 0x10 / 4)); // ALARM0 = now + 1 �s
+    for (let i = 0; i < 24; i++) put([t.adds(2, 2, 3), t.alu(1, 2, 3), t.lsli(3, 2, 1), t.subi8(3, 1)][i % 4]);
+    put(t.memImm(0x6800, 1, 5, 0x28 / 4)); // TIMERAWL, in the middle of the work
+    put(t.adds(2, 2, 1));
+    put(t.b(at(s), at(loop)));
+    s = 0x40;
+    const handler = s;
+    put(load(s, 0, 2));
+    put(t.movs(1, 1));
+    put(t.memImm(0x6000, 1, 0, 0x34 / 4)); // INTR: clear
+    put(t.memImm(0x6800, 1, 4, 0));
+    put(t.addi8(1, 1));
+    put(t.memImm(0x6000, 1, 4, 0));
+    put(t.bx(14));
+    for (let i = 0; i < 32; i++) {
+      const value = i === 16 ? at(handler) | 1 : i === 0 ? RAM + 0x2000 : at(loop) | 1;
+      code[0x80 + i * 2] = value & 0xffff;
+      code[0x80 + i * 2 + 1] = (value >>> 16) & 0xffff;
+    }
+    [0xe000ed08, FLASH + 0x100, TIMER, 0xe000e100, RAM + 0x300].forEach((value, n) => {
+      code[lit(n)] = value & 0xffff;
+      code[lit(n) + 1] = (value >>> 16) & 0xffff;
+    });
+    const program = words(code);
+    const slices = slicesOf(5, 1.5);
+    const results = (['full', 'table', 'blocks'] as const).map((way) => run(program, way, slices));
+    expect(results[0].counter).toBeGreaterThan(20);
+    expect(same(results[1])).toEqual(same(results[0]));
+    expect(same(results[2])).toEqual(same(results[0]));
+    expect(results[2].blocks).toBeGreaterThan(0);
+    // The handler runs in the fast path: only the entry and the return take the long way.
+    expect(results[2].slow).toBeLessThan(results[2].counter * 6 + 30);
+  });
+
+  it('stops a block after an access that wrote the code it is running (a pin listener patches the flash)', { timeout: 120_000 }, () => {
+    const at = (n: number) => FLASH + n * 2;
+    let patched = 0;
+    const program = peripheralImage((code, pc) => {
+      if (code.length % 2 === 0) code.push(t.nop()); // the patched instruction goes at an even halfword, so a word write covers it
+      const top = code.length;
+      code.push(t.memImm(0x6000, 1, 7, 7)); // the pin changes: the listener may write the flash
+      patched = code.length;
+      code.push(t.addi8(0, 1), t.addi8(2, 2)); // the first is patched to add 5
+      for (let i = 0; i < 6; i++) code.push(t.adds(3, 3, 0), t.alu(1, 2, 3));
+      code.push(t.b(pc(), at(top)));
+    });
+    // A word at an even halfword: the patched instruction and its neighbour.
+    expect(patched % 2).toBe(0);
+    const slices = slicesOf(9, 0.5);
+    let calls = 0;
+    const listen = (chip: Inner) =>
+      chip.chip.gpio[25].addListener(() => {
+        if (++calls === 300) chip.chip.writeUint32(at(patched), (t.addi8(0, 5) | (t.addi8(2, 2) << 16)) >>> 0);
+      });
+    const results = (['full', 'table', 'blocks'] as const).map((way) => {
+      calls = 0;
+      return run(program, way, slices, {}, listen);
+    });
+    expect(same(results[1])).toEqual(same(results[0]));
+    expect(same(results[2])).toEqual(same(results[0]));
+    expect(results[2].blocks).toBeGreaterThan(0);
+    // The patch really took place (300 changes in half a millisecond are far less than what ran).
+    expect(calls).toBeGreaterThan(300);
   });
 });

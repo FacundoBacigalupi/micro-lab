@@ -38,9 +38,9 @@ interface Ins {
   through?: boolean;
 }
 
-const MAX_INSTRUCTIONS = 64;
+const MAX_INSTRUCTIONS = 160;
 /** How many calls deep a block follows into the functions. */
-const MAX_DEPTH = 2;
+const MAX_DEPTH = 6;
 
 const isTerminator = (id: number) => id === Op.Bcc || id === Op.B || id === Op.Bl || id === Op.Bx || id === Op.Blx || id === Op.PopPc;
 
@@ -241,15 +241,19 @@ export function compileBlock(env: BlockEnv, start: number): Block | null {
 
     const memory = (ins: Ins, address: string, kind: number, exit: string, spent: string) => {
       const size = kind === 1 || kind === 4 ? 4 : kind === 2 || kind === 5 || kind === 8 ? 2 : 1;
-      // The SIO and the peripherals: the chip's own code does the access (`io`, which brings the clock up to the time of the instruction
-      // first), and the block ends there, as the access may have set an alarm or an interrupt. Anything else, or a misaligned address, is left to the long way.
-      const io = (value: string) => `{ ${writeBack(false)} r[15] = ${ins.pc}; const v = io(t >>> 0, ${value}, ${kind}, ${spent});`;
+      // The SIO and the peripherals: the chip's own code does the access (`io`, which first brings the clock up to the time the instruction
+      // starts, so a pin that changes does so at the right instant). The block goes on after it unless the access changed what comes next
+      // (`st[6]`: an interrupt is pending, the clock changed, the program was written) or an alarm now falls inside the block (`st[3]` is the
+      // room again). The access takes the cycles the chip says, not the two of a RAM access that the block counted. Anything else, or a
+      // misaligned address, is left to the long way.
       const peripheral = `((t >>> 28) === 13 || (t >>> 28) === 4)` + (size > 1 ? ` && (t & ${size - 1}) === 0` : '');
+      const after = (assign: string) =>
+        `u += st[5] - 2; room = st[3]; ${assign}if (st[6] !== 0${careful ? '' : ` || !(u + ${pre} < room)`}) ${leave(String(ins.pc + 2), `u + ${prefix + 2}`, true)}`;
       if (kind <= 3) {
         const rt = rd(ins.a);
         const array = size === 4 ? 'ram32' : size === 2 ? 'ram16' : 'ram8';
         const shift = size === 4 ? ' >> 2' : size === 2 ? ' >> 1' : '';
-        return `{ const t = ${address}; const i = (t - ${RAM_START}) | 0; if (${inside('i', size, RB)}) ${array}[i${shift}] = ${rt}; else if (${peripheral}) ${io(`${rt} >>> 0`)} void v; ${leave(String(ins.pc + 2), 'st[5]', true)} } else ${exit} }`;
+        return `{ const t = ${address}; const i = (t - ${RAM_START}) | 0; if (${inside('i', size, RB)}) ${array}[i${shift}] = ${rt}; else if (${peripheral}) { io(t >>> 0, ${rt} >>> 0, ${kind}, ${spent}); ${after('')} } else ${exit} }`;
       }
       const rt = wr(ins.a);
       const ramRead = size === 4 ? 'ram32[i >> 2]' : size === 2 ? 'ram16[i >> 1]' : 'ram8[i]';
@@ -257,7 +261,7 @@ export function compileBlock(env: BlockEnv, start: number): Block | null {
       const extend = kind === 7 ? '(v << 24) >> 24' : kind === 8 ? '(v << 16) >> 16' : 'v | 0';
       return (
         `{ const t = ${address}; const i = (t - ${RAM_START}) | 0; let v; if (${inside('i', size, RB)}) v = ${ramRead}; else { const j = (t - ${FLASH_START}) | 0; ` +
-        `if (${inside('j', size, FB)}) v = ${flashRead}; else if (${peripheral}) ${io('0')} ${rt} = ${extend}; ${leave(String(ins.pc + 2), 'st[5]', true)} } else ${exit} } ${rt} = ${extend}; }`
+        `if (${inside('j', size, FB)}) v = ${flashRead}; else if (${peripheral}) { v = io(t >>> 0, 0, ${kind}, ${spent}); ${after(`${rt} = ${extend}; `)} } else ${exit} } ${rt} = ${extend}; }`
       );
     };
 
