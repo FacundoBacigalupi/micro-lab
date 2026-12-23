@@ -10,8 +10,7 @@
 
 ## Project
 
-- [ ] Tests for the editor: `npm run check:editor` drives the real page: point a note, frame a selection, resize it, drag a part, wire two pins, undo and redo, toggle a switch and delete. It also walks the side panel with the arrow keys. It also copies, pastes, duplicates (from the Edit menu) and cuts. It also makes a circuit from the selection. The other menus, opening chips and touch are not covered
-- [ ] Tests for the editor: the Simulation, Edit and File menus beyond the items already used, opening a chip from the palette, keyboard shortcuts, the pulses setting and the split pane with a second tab
+- [ ] Tests for the editor: the context menus of wires and of the tabs, the pulses of a clock, the code editor and serial monitor, and dragging a chip from the panel (only clicking it is tried)
 - [ ] `check:editor` and the tests that compile need `arduino-cli` and the cores: say clearly when they are skipped, so a green run is not read as all checked
 
 ## Extensions
@@ -58,7 +57,6 @@ Left over from the last round of work: each one can be fixed without a design de
 - [ ] The minimal computer is still small when opened (42 %) because its seven explanatory notes take half of the height: put the notes beside the circuit, or in fewer lines
 - [ ] Only the selection of the active tab is remembered between visits; keep one per tab
 - [ ] The OLED on SPI only has an Arduino example: add one for the Pico, and a reset pin (RES)
-- [ ] The editor checks do not cover copy and paste, chips opened inside a tab, the context menus of parts and wires, or touch
 - [ ] Not seen in a browser yet: the sensor of the Pico, the clock at midnight (Uno and Pico) and the single dots of the OLED
 - [ ] Keyboard navigation of the side panel (arrow keys through the folders and parts, Enter to place one)
 - [ ] The step «CPU» of the list above: the notes of every annotated example take a lot of room at the top; check the zoom at which each example opens and shrink the ones below 50 %

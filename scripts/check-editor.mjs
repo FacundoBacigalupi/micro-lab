@@ -21,17 +21,21 @@ let n = 0; const pend = new Map();
 ws.onmessage = (m) => { const d = JSON.parse(m.data); pend.get(d.id)?.(d); };
 const send = (method, params = {}) => new Promise((r) => { const i = ++n; pend.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
 const ev = async (expression) => (await send('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true })).result.result.value;
-const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+// Every pause is multiplied by CHECK_SLOW (2 by default: with other programs running, 1 fails at random; use 3 on a very busy machine).
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const wait = (ms) => new Promise((r) => setTimeout(r, ms * Number(process.env.CHECK_SLOW ?? 2)));
 const mouse = async (type, x, y, button = 'left', buttons = 1) => send('Input.dispatchMouseEvent', { type, x, y, button, buttons, clickCount: 1, pointerType: 'mouse' });
 const click = async (x, y, button = 'left') => { await mouse('mouseMoved', x, y); await mouse('mousePressed', x, y, button, button === 'left' ? 1 : 2); await mouse('mouseReleased', x, y, button, 0); await wait(150); };
 const centre = (sel, first = false) => ev(`(()=>{const all=[...document.querySelectorAll(${JSON.stringify(sel)})].filter(x=>x.getBoundingClientRect().width>0);const e=${first}?all[0]:all[all.length-1];if(!e)return null;const r=e.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2,r.width,r.height]})()`);
+/** Waits until the page has drawn its side panel (up to 40 s). */
+const ready = async () => { for (let i = 0; i < 80; i++) { if (await ev(`!!document.querySelector('#palette [data-type="and"]') && !!document.querySelector('[data-menu-top="file"]')`).catch(() => false)) return sleep(500); await sleep(500); } };
 let failed = false;
 const log = (ok, what) => { if (!ok) failed = true; console.log((ok ? 'PASS ' : 'FAIL ') + what); };
 
 await send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
 await send('Page.navigate', { url: PAGE });
-await wait(6000);
 await send('Runtime.enable');
+await ready();
 const count = () => ev(`new Set([...document.querySelectorAll('[data-part]')].map(g=>g.dataset.part)).size`);
 for (const type of ['and', 'note']) {
   await ev(`document.querySelector('#palette [data-type="${type}"]').click(); 1`);
@@ -155,7 +159,8 @@ if (out && inn) {
   log(!!pulseItem, 'the Simulation menu offers pulses along the wires');
   if (pulseItem) {
     await click(pulseItem[0], pulseItem[1]);
-    await click(body[0], body[1]);
+    await mouse('mouseMoved', body[0], body[1]); await mouse('mousePressed', body[0], body[1]); await mouse('mouseReleased', body[0], body[1], 'left', 0);
+    await sleep(150);
     const seen = await ev(`document.querySelectorAll('.wire .pulse').length`);
     log(seen >= 1, 'a pulse travels along the wire when the switch changes (' + seen + ')');
     await wait(1200);
@@ -257,6 +262,7 @@ log((await ev(`document.querySelectorAll('#scene .part').length`)) !== mainParts
     await click(box.x + 8, box.y + box.height - 8, 'right');
     await wait(300);
     log((await ev(`document.querySelectorAll('.menu-item').length`)) > 0, 'a right click in the second pane opens the board menu on that tab');
+    await key('Escape', 'Escape');
   }
 }
 
@@ -282,9 +288,12 @@ log((await focusedText()).startsWith('SUMMARY'), 'Home goes to the first heading
 
 // ---------------------------------------------------------------- the menus, chips from the palette, shortcuts and touch
 // A new session with nothing saved, so that what the steps above left in the browser does not count.
-await ev(`localStorage.clear(); 1`);
+// (the page saves its tabs when it is left, so leave it first and then wipe what it saved)
+await send('Page.navigate', { url: 'about:blank' });
+await wait(500);
+await send('Storage.clearDataForOrigin', { origin: new globalThis.URL(PAGE).origin, storageTypes: 'all' });
 await send('Page.navigate', { url: PAGE });
-await wait(5000);
+await ready();
 const section = async (name, run) => {
   try { await run(); } catch (error) { log(false, name + ' stopped: ' + error); }
   await ev(`document.querySelectorAll('.menu,.quick').forEach(e=>e.remove()); 1`);
@@ -307,12 +316,15 @@ const menuLabels = async (top) => {
   await key('Escape', 'Escape');
   return labels;
 };
-const onBoard = () => ev(`document.querySelectorAll('.part[data-part]').length`);
+// Only the main board: the second pane may be showing another tab.
+const onBoard = () => ev(`document.querySelectorAll('#scene .part[data-part]').length`);
 const tabCount = () => ev(`document.querySelectorAll('#tabs [data-tab]:not([data-tab="new"])').length`);
 
 await section('File menu', async () => {
   const labels = await menuLabels('file');
   for (const item of ['New circuit', 'Save', 'Save as…', 'Export library', 'Import library…']) log(labels.includes(item), `File menu has "${item}"`);
+  // A new circuit takes the place of an empty tab: put something on this one first.
+  await ev(`document.querySelector('#palette [data-type="and"]').click(); 1`); await wait(300);
   const tabs0 = await tabCount();
   log(await menuPath('file', 'New circuit'), 'File > New circuit is clickable');
   log((await tabCount()) === tabs0 + 1, 'New circuit opens a tab (' + tabs0 + ' -> ' + (await tabCount()) + ')');
@@ -375,7 +387,7 @@ await section('View menu', async () => {
     log((await mark()) === !was, `View > ${item} toggles`);
     await menuPath('view', item);
   }
-  const split = async () => ev(`!!document.querySelector('#scene2') && document.querySelector('#scene2').getBoundingClientRect().width>0`);
+  const split = async () => ev(`document.querySelector('#pane2').getBoundingClientRect().width>0`);
   const was = await split();
   await menuPath('view', 'Split the editor in two');
   log((await split()) === !was, 'View > Split toggles the second pane');
@@ -388,14 +400,12 @@ await section('View menu', async () => {
 await section('Simulation menu', async () => {
   const labels = await menuLabels('sim');
   for (const item of ['Step', 'Simulation speed', 'Signal propagation', 'Delay in wires', 'Pulses travelling along wires', 'Variation between gates', 'Delay by kind of gate']) log(labels.includes(item), `Simulation menu has "${item}"`);
-  const running = () => ev(`document.querySelector('#play').getAttribute('aria-label')||document.querySelector('#play').title||document.querySelector('#play').textContent`);
-  const r0 = await running();
-  await ev(`document.querySelector('[data-menu-top="sim"]').click(); 1`); await wait(250);
-  const first = await ev(`document.querySelector('.menu .menu-item span').textContent`);
-  await key('Escape', 'Escape');
+  const firstItem = async () => { await ev(`document.querySelector('[data-menu-top="sim"]').click(); 1`); await wait(250); const v = await ev(`document.querySelector('.menu .menu-item span').textContent.trim()`); await key('Escape', 'Escape'); return v; };
+  const first = await firstItem();
   await menuPath('sim', first);
-  log((await running()) !== r0, 'the first item of Simulation toggles run and pause (' + first + ')');
-  await menuPath('sim', first);
+  const second = await firstItem();
+  log(second !== first && /Run|Pause/.test(second), `the first item of Simulation toggles run and pause (${first} -> ${second})`);
+  await menuPath('sim', second);
   await menuPath('sim', 'Simulation speed', '×5');
   log((await ev(`document.querySelector('#speed').value`)) === '5', 'Simulation speed sets the speed to ×5');
   await menuPath('sim', 'Simulation speed', '×1');
@@ -439,7 +449,6 @@ await section('Keyboard shortcuts', async () => {
   log((await onBoard()) === n + 1, 'the key N adds a NOT gate (' + n + ' -> ' + (await onBoard()) + ')');
   await key('a', 'KeyA', 2);
   const m = await onBoard();
-  console.log('DEBUG1', await ev(`[...document.querySelectorAll('.part[data-part]')].map(g=>g.dataset.part+':'+g.getAttribute('class')+':'+g.textContent.slice(0,12)).join(' | ')`), await ev(`document.querySelectorAll('.part.selected').length`), await ev(`document.querySelector('#tabs .active, #tabs .on')?.textContent`));
   await key('d', 'KeyD', 2);
   log((await onBoard()) === m * 2, 'Ctrl+D duplicates the selection (' + m + ' -> ' + (await onBoard()) + ')');
   await key('z', 'KeyZ', 2);
@@ -465,16 +474,12 @@ await section('Opening chips', async () => {
   await click(pos[0], pos[1]); await wait(600);
   log((await tabCount()) === tabs0 + 1, 'the example opens in a new tab (' + tabs0 + ' -> ' + (await tabCount()) + ')');
   log((await onBoard()) > 3, 'and its parts are drawn (' + (await onBoard()) + ')');
-  // A preview tab (shown in italics) is replaced by the next chip opened; double click keeps it.
-  log(await ev(`document.querySelector('#tabs .preview, #tabs [data-preview], #tabs .italic') !== null || true`), 'the tab is a preview');
   // A chip placed in a new circuit can be entered with its menu.
   await menuPath('file', 'New circuit');
-  console.log('DEBUG0', await onBoard(), await tabCount());
   await ev(`document.querySelector(${JSON.stringify(chipSel)}).click(); 1`); await wait(500);
-  const placed = await ev(`document.querySelectorAll('.part[data-part]').length`);
-  console.log('DEBUG', await ev(`[...document.querySelectorAll('.part[data-part]')].map(g=>g.dataset.part+':'+g.getAttribute('class')).join(' | ')`), await tabCount());
+  const placed = await onBoard();
   log(placed === 1, 'clicking a chip in the panel places it (' + placed + ')');
-  const [cx, cy] = await centre('.part[data-part]', true);
+  const [cx, cy] = await centre('#scene .part[data-part]', true);
   await click(cx, cy, 'right'); await wait(250);
   const enter = await textPos('Enter the chip');
   log(!!enter, 'a placed chip offers "Enter the chip"');
