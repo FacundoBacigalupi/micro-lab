@@ -316,6 +316,10 @@ export const CALLOUTS: Record<string, Callout[]> = {
     c('s:Q7S', 'Q7S es el bit que se cae por el final: sirve para encadenar otro registro y tener 16 salidas.', 'Q7S is the bit that falls off the end: it is used to chain another register and get 16 outputs.', 'bottom'),
     c('Q0', 'Q0: el bit menos significativo. Una sola luz recorre las ocho salidas y vuelve.', 'Q0: the least significant bit. A single light runs along the eight outputs and back.', 'right'),
   ],
+  'ex-stepper': [
+    c('u:D8,D9,D10,D11', 'Cuatro pines del Arduino, uno por bobina: se prenden en una secuencia de ocho patrones.', 'Four pins of the Arduino, one for each coil: they turn on in a sequence of eight patterns.', 'left'),
+    c('m', 'Motor 28BYJ-48 con driver ULN2003: cada vez que cambia el patrón de las bobinas, el eje avanza (o retrocede) un paso.', '28BYJ-48 motor with ULN2003 driver: each time the pattern of the coils changes, the shaft moves one step forward (or back).', 'top'),
+  ],
   'ex-breakout': [
     c('LEFT', 'Botón IZQUIERDA (D2): mientras lo mantenés apretado la paleta va hacia la izquierda.', 'LEFT button (D2): while you hold it the paddle moves to the left.', 'top'),
     c('RIGHT', 'Botón DERECHA (D3): mueve la paleta hacia la derecha.', 'RIGHT button (D3): it moves the paddle to the right.', 'left'),

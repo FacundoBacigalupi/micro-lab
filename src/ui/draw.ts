@@ -14,7 +14,7 @@ export interface Point {
   y: number;
 }
 
-export const BUILTINS: BuiltinType[] = ['switch', 'button', 'clock', 'led', 'hex', 'probe', 'arduino', 'attiny85', 'pico', 'pot', 'matrix', 'servo', 'buzzer', 'oled', 'oledspi', 'thermo', 'shift595', 'rtc', 'eeprom', 'lcd', 'note', 'frame', 'high', 'low', 'seg7', 'not', 'and', 'or', 'nand', 'nor', 'xor', 'xnor'];
+export const BUILTINS: BuiltinType[] = ['switch', 'button', 'clock', 'led', 'hex', 'probe', 'arduino', 'attiny85', 'pico', 'pot', 'matrix', 'servo', 'buzzer', 'oled', 'oledspi', 'thermo', 'shift595', 'stepper', 'rtc', 'eeprom', 'lcd', 'note', 'frame', 'high', 'low', 'seg7', 'not', 'and', 'or', 'nand', 'nor', 'xor', 'xnor'];
 
 /** Gates are called the same in every language. */
 export function partName(type: BuiltinType): string {
@@ -56,6 +56,7 @@ export function size(part: Part): { w: number; h: number } {
   if (part.type === 'oled' || part.type === 'oledspi') return { w: 300, h: Math.max(part.rows === 32 ? 106 : part.rows === 48 ? 138 : 170, part.type === 'oledspi' ? 146 : 0) };
   if (part.type === 'eeprom') return { w: 200, h: 120 };
   if (part.type === 'thermo') return { w: 180, h: 120 };
+  if (part.type === 'stepper') return { w: 200, h: 130 };
   if (part.type === 'rtc') return { w: 180, h: 90 };
   if (part.type === 'lcd') return { w: 300, h: 160 };
   if (part.type === 'frame') return { w: part.w ?? 240, h: part.h ?? 160 };
@@ -85,7 +86,7 @@ export function pinPosition(part: Part, side: 'i' | 'o', index: number): Point {
   }
   if (isBox(part)) return { x, y: 40 + index * GRID };
   if (part.type === 'hex' || part.type === 'seg7') return { x, y: 20 + index * GRID };
-  if (part.type === 'matrix' || part.type === 'servo' || part.type === 'buzzer' || part.type === 'oled' || part.type === 'oledspi' || part.type === 'thermo' || part.type === 'rtc' || part.type === 'eeprom' || part.type === 'lcd') return { x, y: 40 + index * GRID };
+  if (part.type === 'matrix' || part.type === 'servo' || part.type === 'buzzer' || part.type === 'oled' || part.type === 'oledspi' || part.type === 'thermo' || part.type === 'stepper' || part.type === 'rtc' || part.type === 'eeprom' || part.type === 'lcd') return { x, y: 40 + index * GRID };
   return { x, y: count === 2 ? 10 + index * 20 : h / 2 };
 }
 
@@ -132,6 +133,8 @@ export interface Extra {
   temp?: number;
   /** What a chip says about its emulator while it is not running: still loading, or it could not be loaded. */
   chip?: 'loading' | 'failed';
+  /** Half steps a stepper motor has taken (the angle goes in `angle`). */
+  steps?: number;
   /** Frequency a buzzer sounds at, in Hz. */
   pitch?: number;
   /** 0 to 1, for a light driven with PWM. */
@@ -222,6 +225,12 @@ export function drawPart(part: Part, level: (side: 'i' | 'o', index: number) => 
     // 0 degrees points left, 180 right.
     svg += `<circle class="unlit" cx="56" cy="56" r="14"/><path class="horn" d="M56 56 V18" transform="rotate(${angle - 90} 56 56)"/>`;
     svg += `<text class="pin-name" x="9" y="44">SIG</text><text class="value" x="56" y="90">${angle}°</text>`;
+  } else if (part.type === 'stepper') {
+    svg += `<rect class="body" width="${w}" height="${h}" rx="6"/>`;
+    pins.inputs.forEach((name, i) => (svg += `<text class="pin-name" x="9" y="${44 + i * GRID}">${name}</text>`));
+    // The shaft with a mark that turns; the number is the half steps taken (4096 make a turn).
+    svg += `<circle class="unlit" cx="140" cy="56" r="34"/><circle class="body" cx="140" cy="56" r="8"/><path class="horn" d="M140 56 V28" transform="rotate(${(extra.angle ?? 0) % 360} 140 56)"/>`;
+    svg += `<text class="value" x="140" y="108" text-anchor="middle">${extra.steps ?? 0}</text><text class="value" x="${w - 8}" y="${h - 6}" text-anchor="end" style="font-size:9px">28BYJ-48</text>`;
   } else if (part.type === 'oled' || part.type === 'oledspi') {
     svg += `<rect class="body" width="${w}" height="${h}" rx="6"/><rect class="screen oled-bg" x="34" y="30" width="${part.rows === 48 ? 132 : 260}" height="${oledRows(part.rows) * 2 + 4}" rx="3"/>`;
     pins.inputs.forEach((name, i) => (svg += `<text class="pin-name" x="9" y="${44 + i * GRID}">${name}</text>`));

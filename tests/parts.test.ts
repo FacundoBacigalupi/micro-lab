@@ -86,3 +86,63 @@ describe('74HC595 shift register', () => {
     expect([...seen].sort()).toEqual([0, 1, 2, 3, 4, 5, 6, 7]);
   });
 });
+
+describe('stepper motor', () => {
+  const circuit: Circuit = { parts: [part('a', 'switch'), part('b', 'switch'), part('c', 'switch'), part('d', 'switch'), part('m', 'stepper')], wires: [wire('a', 'm', 0), wire('b', 'm', 1), wire('c', 'm', 2), wire('d', 'm', 3)] };
+  const coils = ['a', 'b', 'c', 'd'];
+  /** Powers the coils of a pattern (bit 0 is IN1) and lets 1 ms go by. */
+  const hold = (sim: Simulator, pattern: number) => {
+    coils.forEach((name, i) => sim.setSource(name, !!(pattern & (1 << i))));
+    sim.advance(1);
+  };
+  const FORWARD = [0b0001, 0b0011, 0b0010, 0b0110, 0b0100, 0b1100, 0b1000, 0b1001];
+
+  it('turns one half step each time the field moves to the next pattern, and back for the previous one', () => {
+    const sim = new Simulator(circuit, () => undefined);
+    for (let i = 0; i < 8; i++) hold(sim, FORWARD[i]);
+    expect(sim.shaft('m')?.steps).toBe(7);
+    hold(sim, FORWARD[0]);
+    expect(sim.shaft('m')?.steps).toBe(8);
+    for (let i = 7; i >= 0; i--) hold(sim, FORWARD[i]);
+    expect(sim.shaft('m')?.steps).toBe(0);
+    // 4096 half steps are one turn of the shaft.
+    for (let i = 1; i <= 4096; i++) hold(sim, FORWARD[i % 8]);
+    expect(sim.shaft('m')).toMatchObject({ steps: 4096, angle: 360 });
+  });
+
+  it('takes the two-coil sequence of the Stepper library as two half steps for each step', () => {
+    const sim = new Simulator(circuit, () => undefined);
+    hold(sim, 0b0011);
+    for (let i = 0; i < 4; i++) hold(sim, [0b0110, 0b1100, 0b1001, 0b0011][i]);
+    expect(sim.shaft('m')?.steps).toBe(8);
+  });
+
+  it('ignores a pattern that only lasts while the pins of a board change one by one', () => {
+    const sim = new Simulator(circuit, () => undefined);
+    hold(sim, 0b0011);
+    // From 0011 to 0110 through 0010: the middle one lasts no time at all.
+    sim.setSource('a', false);
+    sim.setSource('c', true);
+    sim.advance(1);
+    expect(sim.shaft('m')?.steps).toBe(2);
+    // No coil at all, or opposite coils, hold the shaft.
+    hold(sim, 0);
+    hold(sim, 0b0101);
+    expect(sim.shaft('m')?.steps).toBe(2);
+  });
+
+  it('is turned by the sketch of the example, a turn forward and then back', { timeout: 120_000 }, () => {
+    const example = EXAMPLES.find((e) => e.id === 'ex-stepper')!;
+    const sim = new Simulator(example.circuit, () => undefined);
+    sim.advance(2000);
+    const half = sim.shaft('m')!;
+    expect(half.steps).toBeGreaterThan(1900);
+    expect(half.steps).toBeLessThan(2100);
+    sim.advance(2700);
+    // The turn is over and the sketch waits (the first pattern it writes only tells where the rotor starts, so that step is not counted).
+    expect(sim.shaft('m')!.steps).toBeGreaterThanOrEqual(4095);
+    expect(sim.shaft('m')!.steps).toBeLessThanOrEqual(4096);
+    sim.advance(5500);
+    expect(Math.abs(sim.shaft('m')!.steps)).toBeLessThanOrEqual(2);
+  });
+});

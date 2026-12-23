@@ -7,6 +7,7 @@ import { Eeprom25 } from './eeprom';
 import { RealTimeClock } from './rtc';
 import { Thermometer } from './thermo';
 import { ShiftRegister } from './shift595';
+import { StepperMotor } from './stepper';
 import { Oled, OledSpi, oledRows } from './oled';
 import { Servo } from './servo';
 import { chipId, chipPorts, GATES, isGate, pinsOf } from './parts';
@@ -47,9 +48,9 @@ interface Source {
 }
 
 /** Something that only listens: it is told the levels of its pins when they may have changed. */
-type Device = Matrix | Servo | Lcd | Buzzer | Oled | OledSpi | Eeprom25 | Thermometer | RealTimeClock | ShiftRegister;
+type Device = Matrix | Servo | Lcd | Buzzer | Oled | OledSpi | Eeprom25 | Thermometer | RealTimeClock | ShiftRegister | StepperMotor;
 
-const DEVICES = { matrix: Matrix, servo: Servo, lcd: Lcd, buzzer: Buzzer, oled: Oled, oledspi: OledSpi, eeprom: Eeprom25, thermo: Thermometer, rtc: RealTimeClock, shift595: ShiftRegister };
+const DEVICES = { matrix: Matrix, servo: Servo, lcd: Lcd, buzzer: Buzzer, oled: Oled, oledspi: OledSpi, eeprom: Eeprom25, thermo: Thermometer, rtc: RealTimeClock, shift595: ShiftRegister, stepper: StepperMotor };
 
 /** A part with several output pins of its own: the levels they have now. The ones with a timer also say when they change next. */
 interface Driver {
@@ -778,6 +779,12 @@ export class Simulator {
   angle(path: string): number {
     const device = this.devices.get(path)?.device;
     return device instanceof Servo ? device.angle : 90;
+  }
+
+  /** The shaft of the stepper motor at a path: degrees from where it started, and half steps. */
+  shaft(path: string): { angle: number; steps: number } | undefined {
+    const device = this.devices.get(path)?.device;
+    return device instanceof StepperMotor ? device.at(this.time) : undefined;
   }
 
   /** Text on the screen at a path. */

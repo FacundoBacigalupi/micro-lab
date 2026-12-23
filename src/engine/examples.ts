@@ -7,7 +7,7 @@ import type { BuiltinType, ChipDef, Circuit, Part } from './types';
 type Ref = string | [string, number];
 
 /** How tall the parts that are taller than a gate are, so that the automatic layout leaves room for them. */
-const TALL: Partial<Record<BuiltinType, number>> = { arduino: 280, oled: 170, oledspi: 170, eeprom: 120, thermo: 120, shift595: 220, rtc: 90, lcd: 160, matrix: 160, servo: 100, buzzer: 80, hex: 100, seg7: 150 };
+const TALL: Partial<Record<BuiltinType, number>> = { arduino: 280, oled: 170, oledspi: 170, eeprom: 120, thermo: 120, shift595: 220, stepper: 130, rtc: 90, lcd: 160, matrix: 160, servo: 100, buzzer: 80, hex: 100, seg7: 150 };
 
 /**
  * Small builder for the built-in library: list the parts with what feeds each
@@ -931,6 +931,15 @@ const shiftLights = sketch(
   ]),
 );
 
+const stepperTurn = sketch(
+  'stepper',
+  chip('ex-stepper', 'Arduino: motor paso a paso', [
+    ['u', 'arduino'],
+    // IN1 to IN4 on D8 to D11.
+    ['m', 'stepper', ['u', 0], ['u', 1], ['u', 2], ['u', 3]],
+  ]),
+);
+
 const clockRead = sketch(
   'rtc',
   chip('ex-rtc', 'Arduino: reloj de tiempo real', [
@@ -1265,6 +1274,7 @@ export const EXAMPLES: ChipDef[] = [
   oledSh1106,
   thermoRead,
   shiftLights,
+  stepperTurn,
   clockRead,
   memoryEeprom,
   screenOledSpi,
