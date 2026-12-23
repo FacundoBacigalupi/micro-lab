@@ -6,7 +6,7 @@ Requires Node.js 22 or later.
 npm start         # install, build if needed, serve and open (what users run)
 npm install
 npm run dev       # dev server
-npm test          # Vitest
+npm test          # Vitest (says up front when arduino-cli or a core is missing and the compiling tests are skipped)
 npm run build     # type check and build to dist/
 npm run preview   # serve the build
 ```

@@ -5,8 +5,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { modelOf } from '../src/engine/models.ts';
-import { CORES, coreSteps, findCli } from '../scripts/cores.mjs';
+import { BOARDS, CORES, coreSteps, findCli } from '../scripts/cores.mjs';
 
 const run = promisify(execFile);
 const MAX_SOURCE = 100_000;
@@ -56,7 +55,7 @@ export async function installCore(board: string): Promise<{ ok: true } | { error
 
 /** `type` is the part type of the chip (`arduino`, `attiny85`); only the boards the program knows are compiled for. */
 export async function compile(source: string, type = 'arduino'): Promise<CompileResult> {
-  const model = modelOf(type);
+  const model = BOARDS[type];
   if (!model) return { error: 'Unknown board' };
   const folder = await mkdtemp(join(tmpdir(), 'micro-lab-'));
   try {
@@ -72,7 +71,7 @@ export async function compile(source: string, type = 'arduino'): Promise<Compile
     const { code, stderr, message } = error as { code?: string; stderr?: string; message: string };
     if (code === 'ENOENT') return { error: 'arduino-cli was not found. Install it and run: arduino-cli core install arduino:avr' };
     if (/platform not installed|Platform .* not found|Unknown FQBN/i.test(stderr ?? '')) {
-      return { error: `The core for the ${model.title} is not installed. Run: npm run core -- ${model.type}`, install: await offerOf(model.type) };
+      return { error: `The core for the ${model.title} is not installed. Run: npm run core -- ${type}`, install: await offerOf(type) };
     }
     // Show "sketch.ino:3:5: error" instead of temporary paths.
     return { error: (stderr || message).replaceAll(join(folder, 'sketch') + '\\', '').replaceAll(join(folder, 'sketch') + '/', '') };
