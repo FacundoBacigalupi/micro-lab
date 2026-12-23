@@ -12,8 +12,8 @@ export interface SplitHost {
   active(): number;
   /** The simulation of a tab that is not being edited; made if it has none. */
   simOf(index: number): Simulator;
-  /** Makes the tab the one being edited, in the main pane. */
-  activate(index: number): void;
+  /** Makes the tab the one being edited, in the main pane, with this view (fitted when none); gives back the view of the tab left. */
+  activate(index: number, view?: { x: number; y: number; zoom: number }): { x: number; y: number; zoom: number };
   /** What a part shows besides its pins (a screen, a servo...), read from that tab's simulation. */
   extra(sim: Simulator, part: Part): Extra;
   /** Clock speed factor and whether time is running. */
@@ -24,7 +24,7 @@ const KEY = 'micro-lab.split';
 
 /**
  * A second pane beside the board, with another tab in it: it runs live, so two circuits can be watched side by side.
- * Switches and buttons work in it, and the view can be moved and zoomed; to edit what it shows, make it the main one.
+ * Switches and buttons work in it, and the view can be moved and zoomed; pressing a part or a pin there makes it the main one in place (the panes swap) and the press goes on as an edit there.
  */
 export class Split {
   on = localStorage.getItem(KEY) === '1';
@@ -74,7 +74,12 @@ export class Split {
       if ((e.target as HTMLElement).closest('[data-edit]') && this.target) {
         // The tab swaps places with the one being edited, so that nothing jumps on screen.
         this.flipped = !this.flipped;
-        host.activate(this.index);
+        const left = host.tabs()[host.active()]?.doc;
+        this.view = host.activate(this.index, { ...this.view });
+        this.target = left;
+        this.barHtml = '';
+        this.sync();
+        this.draw();
       }
     });
   }
@@ -209,9 +214,11 @@ export class Split {
     const circuit = this.circuit();
     const sim = this.sim;
     if (!circuit || !sim) return;
-    this.svg.setPointerCapture(event.pointerId);
     const id = (event.target as Element).closest<SVGElement>('[data-part]')?.dataset.part;
     const part = id ? circuit.parts.find((p) => p.id === id) : undefined;
+    // Anything but a switch or a button is edited: the tab takes the place of the main board and gets this press.
+    if (part && part.type !== 'switch' && part.type !== 'button' && event.button === 0 && this.target) return this.takeOver(event);
+    this.svg.setPointerCapture(event.pointerId);
     if (part?.type === 'button') {
       sim.setSource(part.id, true);
       this.draw();
@@ -225,6 +232,23 @@ export class Split {
       return;
     }
     this.panning = { x: event.clientX, y: event.clientY, origin: { x: this.view.x, y: this.view.y }, moved: false };
+  }
+
+  /** Swaps the panes without moving anything on screen, and sends the press to the board that now holds this tab. */
+  private takeOver(event: PointerEvent): void {
+    const left = this.host.tabs()[this.host.active()]?.doc;
+    this.flipped = !this.flipped;
+    const before = this.host.activate(this.index, { ...this.view });
+    // The tab that was being edited takes the pane, as it was seen.
+    this.target = left;
+    this.view = before;
+    this.drawnEdges = -1;
+    this.barHtml = '';
+    this.sync();
+    this.draw();
+    const { clientX, clientY, pointerId, pointerType, button, buttons, ctrlKey, shiftKey, altKey, metaKey, isPrimary } = event;
+    const init = { bubbles: true, cancelable: true, clientX, clientY, pointerId, pointerType, button, buttons, ctrlKey, shiftKey, altKey, metaKey, isPrimary };
+    document.elementFromPoint(clientX, clientY)?.dispatchEvent(new PointerEvent('pointerdown', init));
   }
 
   private pressed: string | null = null;

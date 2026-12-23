@@ -159,10 +159,10 @@ export class Simulator {
         });
       }
     }
-    // The same for the parts that only show a level (lights, probes and displays). Screens and boards are left out: their
-    // pins are read as a bus, and a delay of its own on each wire would take them apart.
+    // The same for the parts that only show a level (lights, probes and displays), and for the digital pins of screens and
+    // boards. The delayed signal remembers the one it copies (`origin`), so that a screen is still found on the bus of a board.
     if (wireDelay > 0) {
-      for (const key of this.shown) {
+      for (const key of [...this.shown, ...this.delayedPins]) {
         const signal = this.pins.get(key);
         const length = this.lengthTo(key);
         if (!signal || length <= 0) continue;
@@ -170,6 +170,7 @@ export class Simulator {
         const output = this.signal(`${key}:w`);
         this.gates.push({ inputs: [signal], output, fn: (v) => v[0], token: 0, wire: length, speed: 1 });
         this.pins.set(key, output);
+        this.origin.set(output, this.origin.get(signal) ?? signal);
       }
     }
     this.hasOwnDelay = this.gates.some((gate) => (gate.own ?? 0) > 0 || gate.wire !== undefined);
@@ -249,15 +250,15 @@ export class Simulator {
         const signal = ({ pin, analog }: PinSpec): number | undefined => (analog ? board.analogOut[board.model.analog.indexOf(pin)] : board.outputs[board.model.outputs.indexOf(pin)]);
         const sda = signal(bus.sda);
         const scl = signal(bus.scl);
-        const wired = screens.filter(({ inputs }) => inputs[0] === sda && inputs[1] === scl).map(({ device }) => device as Oled | Thermometer | RealTimeClock);
+        const wired = screens.filter(({ inputs }) => this.rootOf(inputs[0]) === sda && this.rootOf(inputs[1]) === scl).map(({ device }) => device as Oled | Thermometer | RealTimeClock);
         board.arduino.attachI2c?.(index, wired);
         // The lines only matter to the circuit if a probe, a gate or the like is wired to them besides the screens.
-        const readers = (line?: number) => (line === undefined ? 0 : [...this.pins].filter(([key, value]) => value === line && /:i\d+$/.test(key)).length);
+        const readers = (line?: number) => (line === undefined ? 0 : [...this.pins].filter(([key, value]) => this.rootOf(value) === line && /:i\d+$/.test(key)).length);
         board.arduino.watchI2c?.(index, readers(sda) > wired.length || readers(scl) > wired.length);
       });
       board.model.spi?.forEach(({ sck, mosi }, index) => {
         const signal = ({ pin, analog }: PinSpec): number | undefined => (analog ? board.analogOut[board.model.analog.indexOf(pin)] : board.outputs[board.model.outputs.indexOf(pin)]);
-        const here = memories.filter(({ inputs }) => inputs[1] === signal(sck) && inputs[2] === signal(mosi));
+        const here = memories.filter(({ inputs }) => this.rootOf(inputs[1]) === signal(sck) && this.rootOf(inputs[2]) === signal(mosi));
         for (const entry of here) entry.spi = { board, bus: index };
         const wired = here.map(({ device }) => device as Eeprom25 | OledSpi);
         board.arduino.attachSpi?.(index, wired);
@@ -270,6 +271,11 @@ export class Simulator {
   private wireLength = new Map<string, number>();
   /** Input pins of the parts that only show a level. */
   private shown: string[] = [];
+  /** Digital input pins of screens and boards that get a delay too. */
+  private delayedPins: string[] = [];
+  /** The signal that a delayed one copies, to tell which pins are wired to the same line. */
+  private origin = new Map<number, number>();
+  private rootOf = (signal: number | undefined): number | undefined => (signal === undefined ? undefined : (this.origin.get(signal) ?? signal));
 
   private build(
     circuit: Circuit,
@@ -304,9 +310,16 @@ export class Simulator {
         this.build(chip.circuit, resolve, `${path}/`, pending, new Set(stack).add(id));
       } else if (part.type === 'matrix' || part.type === 'servo' || part.type === 'lcd' || part.type === 'buzzer' || part.type === 'oled' || part.type === 'oledspi' || part.type === 'thermo' || part.type === 'rtc' || part.type === 'eeprom') {
         this.pendingDevices.push({ path, type: part.type, pins: pins.inputs.length, rows: part.rows, controller: part.controller });
+        pins.inputs.forEach((_, i) => this.delayedPins.push(`${path}:i${i}`));
         if (pins.outputs.length) this.signal(`${path}:o0`);
       } else if (modelOf(part.type)) {
         this.pendingBoards.push({ path, part });
+        // The pins of an I²C bus are left alone: the board reads them while it drives them.
+        const mcu = modelOf(part.type)!;
+        const lines = new Set((mcu.i2c ?? []).flatMap((bus) => [mcu.inputs.indexOf(bus.sda.pin), mcu.inputs.indexOf(bus.scl.pin)]));
+        mcu.inputs.forEach((_, i) => {
+          if (!lines.has(i)) this.delayedPins.push(`${path}:i${i}`);
+        });
         pins.outputs.forEach((_, i) => this.signal(`${path}:o${i}`));
       } else if (isGate(part.type)) {
         this.gatePaths.push(path);

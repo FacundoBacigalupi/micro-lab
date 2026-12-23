@@ -43,3 +43,14 @@ export function busGroups(circuit: Circuit): Map<string, Wire[]> {
 /** Whether these wires could be one bus: they all go from one part to one other part. */
 export const canGroup = (wires: Wire[]): boolean =>
   wires.length >= 2 && wires.every((w) => w.from.part === wires[0].from.part && w.to.part === wires[0].to.part);
+
+/**
+ * The line that joins every pin of one end of a bus: from the first to the last of them along the side of the part, or null
+ * when they are one point. A bus is drawn along its middle wire plus a trunk at each end, so the thick line reaches all its pins.
+ */
+export function trunkOf(points: { x: number; y: number }[]): [{ x: number; y: number }, { x: number; y: number }] | null {
+  if (points.length < 2) return null;
+  const first = points.reduce((a, b) => (b.y < a.y || (b.y === a.y && b.x < a.x) ? b : a));
+  const last = points.reduce((a, b) => (b.y > a.y || (b.y === a.y && b.x > a.x) ? b : a));
+  return first.x === last.x && first.y === last.y ? null : [first, last];
+}

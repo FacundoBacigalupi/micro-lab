@@ -18,7 +18,7 @@ import { drawWaves, snapToEdge, timeAt } from './ui/waves';
 import { icon, type IconName } from './ui/icons';
 import { closeMenu, showMenu, type MenuItem } from './ui/menu';
 import { ask, notify, promptText } from './ui/notify';
-import { busGroups, busKey, busWires, canGroup } from './engine/bus';
+import { busGroups, busKey, busWires, canGroup, trunkOf } from './engine/bus';
 import { noteText } from './engine/notes';
 import * as sound from './ui/sound';
 import { openChallenges } from './ui/challenges';
@@ -798,7 +798,11 @@ function render(): void {
   const bus = (wires: Wire[]) => {
     const middle = wires[wires.length >> 1];
     const points = paths.get(middle.id)!;
-    const d = 'M' + points.map((p) => `${p.x} ${p.y}`).join(' L');
+    // A trunk along each end joins the pins of every wire of the bus to the line of the middle one.
+    const trunks = [trunkOf(wires.map((w) => pinPoint(w.from, 'o'))), trunkOf(wires.map((w) => pinPoint(w.to, 'i')))]
+      .map((t) => (t ? ` M${t[0].x} ${t[0].y} L${t[1].x} ${t[1].y}` : ''))
+      .join('');
+    const d = 'M' + points.map((p) => `${p.x} ${p.y}`).join(' L') + trunks;
     const high = wires.some((w) => sim.pin(pathOf(w.from.part), 'o', w.from.pin));
     // The label sits on the middle of the longest straight stretch.
     let best = [points[0], points[1] ?? points[0]];
@@ -2466,11 +2470,14 @@ const split = new Split({
     }
     return tab.sim;
   },
-  activate: (index) => {
+  activate: (index, shown) => {
+    const left = { ...view };
     switchTo(tabs[index]);
-    // The board is another width than when this tab was last shown.
-    fit();
+    // The tab keeps the view it had in the pane, so that nothing moves; otherwise the board may be another width.
+    if (shown) view = shown;
+    else fit();
     render();
+    return left;
   },
   extra: (s, part) => extraOf(part, s, part.id, false),
   running: () => running,

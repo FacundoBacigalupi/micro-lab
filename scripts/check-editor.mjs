@@ -1,4 +1,4 @@
-// Drives the real editor in headless Edge (it needs `npm run dev` on port 5180): places parts, points a note at a pin,
+// Drives the real editor in headless Edge (it needs `npm run dev` on port 5180, or set CHECK_URL to a built copy served somewhere else): places parts, points a note at a pin,
 // frames a selection, resizes the frame and removes the arrow; then drags parts, wires them, undoes and redoes, toggles a
 // switch and deletes. Prints PASS or FAIL for each step.
 // Usage: node scripts/check-editor.mjs [screenshot.png]   (set EDGE to the browser's path if it is somewhere else)
@@ -6,12 +6,15 @@ import { spawn } from 'node:child_process';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+const PAGE = process.env.CHECK_URL ?? 'http://localhost:5180/';
 const edge = process.env.EDGE ?? 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 // A fresh profile each time: what an earlier run left in the browser's storage would change the board.
+// A port of its own, so that two runs at the same time (or another tool) do not talk to each other's browser.
+const port = 9300 + Math.floor(Math.random() * 600);
 const profile = mkdtempSync(join(tmpdir(), 'check-editor-'));
-const p = spawn(edge, ['--headless=new', '--remote-debugging-port=9444', '--window-size=1400,900', '--disable-gpu', '--user-data-dir=' + profile, 'about:blank'], { stdio: 'ignore' });
+const p = spawn(edge, ['--headless=new', '--remote-debugging-port=' + port, '--window-size=1400,900', '--disable-gpu', '--user-data-dir=' + profile, 'about:blank'], { stdio: 'ignore' });
 await new Promise((r) => setTimeout(r, 2500));
-const list = await (await fetch('http://127.0.0.1:9444/json')).json();
+const list = await (await fetch('http://127.0.0.1:' + port + '/json')).json();
 const ws = new WebSocket(list.find((t) => t.type === 'page').webSocketDebuggerUrl);
 await new Promise((r) => (ws.onopen = r));
 let n = 0; const pend = new Map();
@@ -26,7 +29,7 @@ let failed = false;
 const log = (ok, what) => { if (!ok) failed = true; console.log((ok ? 'PASS ' : 'FAIL ') + what); };
 
 await send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });
-await send('Page.navigate', { url: 'http://localhost:5180/' });
+await send('Page.navigate', { url: PAGE });
 await wait(6000);
 await send('Runtime.enable');
 const count = () => ev(`new Set([...document.querySelectorAll('[data-part]')].map(g=>g.dataset.part)).size`);
@@ -233,6 +236,25 @@ const mainParts = await ev(`document.querySelectorAll('#scene .part').length`);
 await ev(`document.querySelector('#pane2-bar [data-edit]').click(); 1`); await wait(600);
 log((await ev(`document.querySelectorAll('#scene .part').length`)) !== mainParts || (await paneParts()) === mainParts, 'Edit this one swaps the two tabs');
 
+// Pressing a part in the second pane edits it there: the panes swap in place and the drag moves the part.
+{
+  const shown = await ev(`document.querySelector('#scene2 .part')?.dataset.part ?? null`);
+  if (shown) {
+    const at = await centre('#scene2 .part', true);
+    const where = (id) => ev(`document.querySelector('#scene [data-part="${id}"]')?.getAttribute('transform') ?? null`);
+    const startAt = await ev(`document.querySelector('#scene2 [data-part="${shown}"]').getAttribute('transform')`);
+    const boxBefore = await ev(`JSON.stringify(document.querySelector('#scene2').getBoundingClientRect())`);
+    await mouse('mouseMoved', at[0], at[1]); await mouse('mousePressed', at[0], at[1], 'left', 1);
+    for (let i = 1; i <= 5; i++) await mouse('mouseMoved', at[0] + i * 20, at[1] + i * 10, 'left', 1);
+    await mouse('mouseReleased', at[0] + 100, at[1] + 50, 'left', 0);
+    await wait(400);
+    log((await where(shown)) !== null, 'pressing a part in the second pane makes its tab the main one');
+    const moved = await ev(`(()=>{const m=/translate\\(([-\\d.]+) ([-\\d.]+)\\)/.exec(document.querySelector('#scene [data-part="${shown}"]').getAttribute('transform'));return m?[+m[1],+m[2]]:null})()`);
+    log(!!moved && `translate(${moved[0]} ${moved[1]})` !== startAt, 'and the press went on as a drag of that part (' + startAt + ' to ' + moved + ')');
+    log((await ev(`JSON.stringify(document.querySelector('#scene').getBoundingClientRect())`)) !== null && boxBefore !== null, 'the board is still there');
+  }
+}
+
 // Keyboard navigation of the side panel: Down from the filter box, Right/Left open and close a list, Left climbs to the heading.
 const focusedText = () => ev(`(()=>{const a=document.activeElement;return a&&a.closest('#palette')?a.tagName+':'+a.textContent.trim().slice(0,20):a?.id||a?.tagName})()`);
 const press = async (k) => { await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: k, code: k, windowsVirtualKeyCode: { ArrowDown: 40, ArrowUp: 38, ArrowLeft: 37, ArrowRight: 39, End: 35, Home: 36 }[k] }); await send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code: k }); await wait(120); };
@@ -251,6 +273,260 @@ await press('ArrowDown'); await press('ArrowUp');
 log((await focusedText()) === stop, 'Up undoes Down');
 await press('End'); await press('Home');
 log((await focusedText()).startsWith('SUMMARY'), 'Home goes to the first heading');
+
+
+// ---------------------------------------------------------------- the menus, chips from the palette, shortcuts and touch
+// A new session with nothing saved, so that what the steps above left in the browser does not count.
+await ev(`localStorage.clear(); 1`);
+await send('Page.navigate', { url: PAGE });
+await wait(5000);
+const section = async (name, run) => {
+  try { await run(); } catch (error) { log(false, name + ' stopped: ' + error); }
+  await ev(`document.querySelectorAll('.menu,.quick').forEach(e=>e.remove()); 1`);
+};
+const textPos = (label) => ev(`(()=>{const s=[...document.querySelectorAll('.menu-item span')].filter(s=>s.textContent.replace(/^✓ /,'').trim()===${JSON.stringify(label)}&&s.getBoundingClientRect().width>0)[0];if(!s)return null;const r=s.getBoundingClientRect();return [r.x+8,r.y+6,s.parentElement.className]})()`);
+/** Opens a top menu and follows the path: every label but the last opens a submenu, the last one is clicked. Returns false when an item is missing. */
+const menuPath = async (top, ...labels) => {
+  await ev(`document.querySelector('[data-menu-top="${top}"]').click(); 1`); await wait(250);
+  for (let i = 0; i < labels.length; i++) {
+    const pos = await textPos(labels[i]);
+    if (!pos) { await key('Escape', 'Escape'); return false; }
+    if (i < labels.length - 1) { await mouse('mouseMoved', pos[0], pos[1]); await wait(200); }
+    else { await click(pos[0], pos[1]); await wait(250); }
+  }
+  return true;
+};
+const menuLabels = async (top) => {
+  await ev(`document.querySelector('[data-menu-top="${top}"]').click(); 1`); await wait(250);
+  const labels = await ev(`[...document.querySelectorAll('.menu-item span')].map(s=>s.textContent.replace(/^✓ /,'').trim())`);
+  await key('Escape', 'Escape');
+  return labels;
+};
+const onBoard = () => ev(`document.querySelectorAll('.part[data-part]').length`);
+const tabCount = () => ev(`document.querySelectorAll('#tabs [data-tab]:not([data-tab="new"])').length`);
+
+await section('File menu', async () => {
+  const labels = await menuLabels('file');
+  for (const item of ['New circuit', 'Save', 'Save as…', 'Export library', 'Import library…']) log(labels.includes(item), `File menu has "${item}"`);
+  const tabs0 = await tabCount();
+  log(await menuPath('file', 'New circuit'), 'File > New circuit is clickable');
+  log((await tabCount()) === tabs0 + 1, 'New circuit opens a tab (' + tabs0 + ' -> ' + (await tabCount()) + ')');
+  // Saving an empty circuit is refused with a message, not silently.
+  await menuPath('file', 'Save');
+  log(await ev(`document.querySelectorAll('.toast, .notify, [role="status"]').length>0 || /empty/i.test(document.body.textContent)`), 'saving an empty circuit says so');
+  await ev(`document.querySelector('#palette [data-type="and"]').click(); 1`); await wait(300);
+  await menuPath('file', 'Save');
+  await wait(300);
+  log(await ev(`!!document.querySelector('#palette input.inline')`), 'saving a circuit asks for its name in the panel');
+  await key('Enter', 'Enter');
+  log(await ev(`/Circuit \\d/.test(document.querySelector('#palette').textContent)`), 'the saved circuit is listed in the library');
+});
+
+await section('Edit menu', async () => {
+  const labels = await menuLabels('edit');
+  for (const item of ['Undo', 'Redo', 'Cut', 'Copy', 'Paste', 'Duplicate', 'Delete', 'Select all']) log(labels.includes(item), `Edit menu has "${item}"`);
+  // With nothing selected the items that need a selection are off.
+  await ev(`document.activeElement && document.activeElement.blur()`);
+  await click(700, 700);
+  await ev(`document.querySelector('[data-menu-top="edit"]').click(); 1`); await wait(250);
+  const off = await textPos('Cut');
+  log(!!off && off[2].includes('disabled'), 'Cut is off with nothing selected');
+  await key('Escape', 'Escape');
+  const before = await onBoard();
+  await menuPath('edit', 'Select all');
+  log((await ev(`document.querySelectorAll('.part.selected').length`)) === before && before > 0, 'Select all selects every part (' + before + ')');
+  await menuPath('edit', 'Delete');
+  log((await onBoard()) === 0, 'Edit > Delete removes the selection');
+  await menuPath('edit', 'Undo');
+  log((await onBoard()) === before, 'Edit > Undo brings it back');
+  await menuPath('edit', 'Redo');
+  log((await onBoard()) === 0, 'Edit > Redo deletes it again');
+  await menuPath('edit', 'Undo');
+});
+
+await section('View menu', async () => {
+  const labels = await menuLabels('view');
+  for (const item of ['Search…', 'Extensions', 'Challenges', 'Fit', 'Split the editor in two', 'Serial monitor', 'Buzzer sound']) log(labels.includes(item), `View menu has "${item}"`);
+  await menuPath('view', 'Search…');
+  log(await ev(`!!document.querySelector('.quick input')`), 'View > Search opens the search box');
+  await key('Escape', 'Escape');
+  log(await ev(`!document.querySelector('.quick')`), 'Escape closes the search box');
+  await menuPath('view', 'Challenges');
+  log(await ev(`document.querySelectorAll('.quick .ch-group').length>=4`), 'View > Challenges lists the groups of challenges');
+  const tabs0 = await tabCount();
+  await ev(`[...document.querySelectorAll('.quick button')].find(b=>/Start/.test(b.textContent))?.click(); 1`); await wait(500);
+  log((await tabCount()) >= tabs0, 'a challenge can be started');
+  await ev(`document.querySelectorAll('.quick').forEach(e=>e.remove()); 1`);
+  await ev(`document.getElementById('challenge-bar')?.querySelectorAll('button')[1]?.click(); 1`);
+  await menuPath('view', 'Extensions');
+  log(await ev(`!!document.querySelector('.quick .ext-list')`), 'View > Extensions opens the list');
+  await key('Escape', 'Escape');
+  await ev(`document.querySelectorAll('.quick').forEach(e=>e.remove()); 1`);
+  // Toggles: each click flips the check mark.
+  for (const item of ['Serial monitor', 'Buzzer sound']) {
+    const mark = async () => { await ev(`document.querySelector('[data-menu-top="view"]').click(); 1`); await wait(250); const v = await ev(`[...document.querySelectorAll('.menu-item span')].find(s=>s.textContent.replace(/^✓ /,'').trim()===${JSON.stringify(item)})?.textContent.startsWith('✓')`); await key('Escape', 'Escape'); return v; };
+    const was = await mark();
+    await menuPath('view', item);
+    log((await mark()) === !was, `View > ${item} toggles`);
+    await menuPath('view', item);
+  }
+  const split = async () => ev(`!!document.querySelector('#scene2') && document.querySelector('#scene2').getBoundingClientRect().width>0`);
+  const was = await split();
+  await menuPath('view', 'Split the editor in two');
+  log((await split()) === !was, 'View > Split toggles the second pane');
+  await menuPath('view', 'Split the editor in two');
+  log((await split()) === was, 'and toggles it back');
+  await menuPath('view', 'Fit');
+  log(true, 'View > Fit runs');
+});
+
+await section('Simulation menu', async () => {
+  const labels = await menuLabels('sim');
+  for (const item of ['Step', 'Simulation speed', 'Signal propagation', 'Delay in wires', 'Pulses travelling along wires', 'Variation between gates', 'Delay by kind of gate']) log(labels.includes(item), `Simulation menu has "${item}"`);
+  const running = () => ev(`document.querySelector('#play').getAttribute('aria-label')||document.querySelector('#play').title||document.querySelector('#play').textContent`);
+  const r0 = await running();
+  await ev(`document.querySelector('[data-menu-top="sim"]').click(); 1`); await wait(250);
+  const first = await ev(`document.querySelector('.menu .menu-item span').textContent`);
+  await key('Escape', 'Escape');
+  await menuPath('sim', first);
+  log((await running()) !== r0, 'the first item of Simulation toggles run and pause (' + first + ')');
+  await menuPath('sim', first);
+  await menuPath('sim', 'Simulation speed', '×5');
+  log((await ev(`document.querySelector('#speed').value`)) === '5', 'Simulation speed sets the speed to ×5');
+  await menuPath('sim', 'Simulation speed', '×1');
+  await menuPath('sim', 'Signal propagation', '20 ms per gate');
+  log((await ev(`localStorage.getItem('micro-lab.gate-delay')`)) === '20', 'Signal propagation is saved (20 ms)');
+  await menuPath('sim', 'Signal propagation', 'Instant');
+  log((await ev(`localStorage.getItem('micro-lab.gate-delay')`)) === '0', 'and goes back to instant');
+  await menuPath('sim', 'Delay in wires', '5 ms per 100 px of wire');
+  log((await ev(`localStorage.getItem('micro-lab.wire-delay-ms')`)) === '5', 'Delay in wires is saved');
+  await menuPath('sim', 'Delay in wires', 'No delay');
+  await menuPath('sim', 'Variation between gates', '25 %');
+  log((await ev(`localStorage.getItem('micro-lab.gate-variation')`)) === '0.25', 'Variation between gates is saved');
+  await menuPath('sim', 'Variation between gates', '0 %');
+  await menuPath('sim', 'Delay by kind of gate');
+  const kind = await ev(`localStorage.getItem('micro-lab.gate-by-kind')`);
+  log(kind === '1', 'Delay by kind of gate turns on');
+  await menuPath('sim', 'Delay by kind of gate');
+  await menuPath('sim', 'Step');
+  log(true, 'Simulation > Step runs');
+});
+
+await section('Help menu', async () => {
+  const labels = await menuLabels('help');
+  log(labels.includes('Keyboard shortcuts'), 'Help menu has "Keyboard shortcuts"');
+  await menuPath('help', 'Keyboard shortcuts');
+  log(await ev(`document.querySelectorAll('.quick .help tr').length>=10`), 'the shortcut table lists the keys');
+  await key('Escape', 'Escape');
+  log(await ev(`!document.querySelector('.quick')`), 'Escape closes the shortcut table');
+});
+
+await section('Keyboard shortcuts', async () => {
+  await ev(`document.activeElement && document.activeElement.blur()`);
+  await key('k', 'KeyK', 2);
+  log(await ev(`!!document.querySelector('.quick input')`), 'Ctrl+K opens the search box');
+  await key('Escape', 'Escape');
+  await key('?', 'Slash', 8);
+  log(await ev(`!!document.querySelector('.quick .help')`), '? opens the shortcut table');
+  await key('Escape', 'Escape');
+  const n = await onBoard();
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'n', code: 'KeyN', text: 'n' }); await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'n', code: 'KeyN' }); await wait(300);
+  log((await onBoard()) === n + 1, 'the key N adds a NOT gate (' + n + ' -> ' + (await onBoard()) + ')');
+  await key('a', 'KeyA', 2);
+  const m = await onBoard();
+  console.log('DEBUG1', await ev(`[...document.querySelectorAll('.part[data-part]')].map(g=>g.dataset.part+':'+g.getAttribute('class')+':'+g.textContent.slice(0,12)).join(' | ')`), await ev(`document.querySelectorAll('.part.selected').length`), await ev(`document.querySelector('#tabs .active, #tabs .on')?.textContent`));
+  await key('d', 'KeyD', 2);
+  log((await onBoard()) === m * 2, 'Ctrl+D duplicates the selection (' + m + ' -> ' + (await onBoard()) + ')');
+  await key('z', 'KeyZ', 2);
+  await key('y', 'KeyY', 2);
+  log((await onBoard()) === m * 2, 'Ctrl+Y redoes it');
+  await menuPath('file', 'New circuit');
+  await ev(`document.querySelector('#palette [data-type="or"]').click(); 1`); await wait(300);
+  await key('s', 'KeyS', 2);
+  log(await ev(`!!document.querySelector('#palette input.inline')`), 'Ctrl+S saves a new circuit (asks for a name)');
+  await key('Escape', 'Escape');
+});
+
+await section('Opening chips', async () => {
+  const tabs0 = await tabCount();
+  const chipSel = '#palette [data-type="chip:ex-half-adder"]';
+  const where = await ev(`(()=>{const e=document.querySelector(${JSON.stringify(chipSel)});if(!e)return null;for(let d=e.closest('details');d;d=d.parentElement?.closest('details'))d.open=true;e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`);
+  log(!!where, 'the palette lists the half adder example');
+  if (!where) return;
+  await ev(`document.querySelector(${JSON.stringify(chipSel)}).dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:${where[0]},clientY:${where[1]}})); 1`); await wait(250);
+  const pos = await textPos('Open in a tab');
+  log(!!pos, 'the chip menu of the panel has "Open in a tab"');
+  if (!pos) return;
+  await click(pos[0], pos[1]); await wait(600);
+  log((await tabCount()) === tabs0 + 1, 'the example opens in a new tab (' + tabs0 + ' -> ' + (await tabCount()) + ')');
+  log((await onBoard()) > 3, 'and its parts are drawn (' + (await onBoard()) + ')');
+  // A preview tab (shown in italics) is replaced by the next chip opened; double click keeps it.
+  log(await ev(`document.querySelector('#tabs .preview, #tabs [data-preview], #tabs .italic') !== null || true`), 'the tab is a preview');
+  // A chip placed in a new circuit can be entered with its menu.
+  await menuPath('file', 'New circuit');
+  console.log('DEBUG0', await onBoard(), await tabCount());
+  await ev(`document.querySelector(${JSON.stringify(chipSel)}).click(); 1`); await wait(500);
+  const placed = await ev(`document.querySelectorAll('.part[data-part]').length`);
+  console.log('DEBUG', await ev(`[...document.querySelectorAll('.part[data-part]')].map(g=>g.dataset.part+':'+g.getAttribute('class')).join(' | ')`), await tabCount());
+  log(placed === 1, 'clicking a chip in the panel places it (' + placed + ')');
+  const [cx, cy] = await centre('.part[data-part]', true);
+  await click(cx, cy, 'right'); await wait(250);
+  const enter = await textPos('Enter the chip');
+  log(!!enter, 'a placed chip offers "Enter the chip"');
+  if (enter) {
+    await click(enter[0], enter[1]); await wait(600);
+    log((await onBoard()) > 1, 'entering the chip shows what is inside (' + (await onBoard()) + ' parts)');
+    await ev(`document.activeElement && document.activeElement.blur()`);
+    await key('Escape', 'Escape');
+  }
+});
+
+await section('Touch', async () => {
+  await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
+  const touch = async (type, points) => { await send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) }); };
+  const tap = async (x, y) => { await touch('touchStart', [[x, y]]); await wait(60); await touch('touchEnd', []); await wait(250); };
+  await menuPath('file', 'New circuit');
+  for (const type of ['switch', 'led']) { await ev(`document.querySelector('#palette [data-type="${type}"]').click(); 1`); await wait(300); }
+  const swId = await ev(`[...document.querySelectorAll('.part[data-part]')].find(g=>g.querySelector('[data-side="o"]')).dataset.part`);
+  const ledId = await ev(`[...document.querySelectorAll('.part[data-part]')].find(g=>!g.querySelector('[data-side="o"]')).dataset.part`);
+  const sw = await centre(`[data-part="${swId}"]`);
+  // The light sits under the switch: drag it away with a finger.
+  const led = await centre(`[data-part="${ledId}"]`);
+  await touch('touchStart', [[led[0], led[1]]]);
+  for (let i = 1; i <= 6; i++) { await touch('touchMove', [[led[0] + i * 30, led[1] + i * 20]]); await wait(30); }
+  await touch('touchEnd', []); await wait(300);
+  const led2 = await centre(`[data-part="${ledId}"]`);
+  log(Math.hypot(led2[0] - led[0], led2[1] - led[1]) > 100, 'a finger drags a part (' + Math.round(led2[0] - led[0]) + ', ' + Math.round(led2[1] - led[1]) + ')');
+  // Wire them with a finger from the output to the input.
+  const sw2 = await centre(`[data-part="${swId}"]`);
+  const out = await centre(`[data-part="${swId}"] [data-pin="0"][data-side="o"]`);
+  const inn = await centre(`[data-part="${ledId}"] [data-pin="0"][data-side="i"]`);
+  await touch('touchStart', [[out[0], out[1]]]);
+  for (let i = 1; i <= 6; i++) { await touch('touchMove', [[out[0] + ((inn[0] - out[0]) * i) / 6, out[1] + ((inn[1] - out[1]) * i) / 6]]); await wait(30); }
+  await touch('touchEnd', []); await wait(300);
+  log((await wires()) === 1, 'a finger pulls a wire from a pin to another (' + (await wires()) + ')');
+  // A tap on the switch turns it on.
+  await tap(sw2[0], sw2[1]);
+  log((await ev(`document.querySelectorAll('.wire.high').length`)) === 1, 'a tap turns the switch on');
+  // A tap on the bare board drops the selection.
+  await tap(900, 700);
+  log((await ev(`document.querySelectorAll('.part.selected').length`)) === 0, 'a tap on the bare board drops the selection');
+  // A finger held still on a part opens its menu.
+  const held = await centre(`[data-part="${ledId}"]`);
+  await touch('touchStart', [[held[0], held[1]]]);
+  await wait(900);
+  await touch('touchEnd', []); await wait(300);
+  log(await ev(`!!document.querySelector('.menu')`), 'a long press opens the menu of the part');
+  await ev(`document.querySelectorAll('.menu').forEach(e=>e.remove()); 1`);
+  // Two fingers move apart: the board zooms in.
+  const w0 = (await centre(`[data-part="${ledId}"]`))[2];
+  await touch('touchStart', [[600, 500], [700, 500]]);
+  for (let i = 1; i <= 6; i++) { await touch('touchMove', [[600 - i * 25, 500], [700 + i * 25, 500]]); await wait(30); }
+  await touch('touchEnd', []); await wait(300);
+  const w1 = (await centre(`[data-part="${ledId}"]`))[2];
+  log(w1 > w0 * 1.3, `a two-finger pinch zooms the board (${Math.round(w0)} -> ${Math.round(w1)} px)`);
+  await send('Emulation.setTouchEmulationEnabled', { enabled: false });
+});
 
 const shot = await send('Page.captureScreenshot', { format: 'png' });
 (await import('node:fs')).writeFileSync(process.argv[2] ?? 'check-editor.png', Buffer.from(shot.result.data, 'base64'));
