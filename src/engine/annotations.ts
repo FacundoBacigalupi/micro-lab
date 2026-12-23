@@ -170,6 +170,17 @@ export const CALLOUTS: Record<string, Callout[]> = {
     c('hex', 'El valor del acumulador, como un dígito.', 'The value of the accumulator, as a digit.', 'top'),
     c('JUMP', 'Se prende cuando el salto se cumple.', 'Turns on when the jump is taken.', 'right'),
   ],
+  'ex-cpu-ram': [
+    c('rom', 'La memoria de programa: según el contador de programa saca la palabra actual (operación y número).', 'The program memory: from the program counter it gives the current word (operation and number).', 'top'),
+    c('p0', 'Contador de programa: tres flip-flops, la dirección de la palabra que se ejecuta.', 'Program counter: three flip-flops, the address of the word being run.', 'left'),
+    c('store', 'Se cumple cuando la operación es «guardar».', 'It holds when the operation is "store".', 'top'),
+    c('take', '¿Se cumple el salto?', 'Is the jump taken?', 'top'),
+    c('ram0', 'Palabra 0 de la RAM: un registro de 4 bits que toma el acumulador al guardar.', 'Word 0 of the RAM: a 4-bit register that takes the accumulator when storing.', 'right'),
+    c('rd0', 'Multiplexor: elige cuál de las cuatro palabras de la RAM se lee.', 'Multiplexer: picks which of the four words of the RAM is read.', 'top'),
+    c('add', 'Sumador: acumulador más un número o una palabra de la RAM.', 'Adder: accumulator plus a number or a word of the RAM.', 'top'),
+    c('acc', 'Acumulador: guarda el resultado hasta el próximo ciclo.', 'Accumulator: keeps the result until the next cycle.', 'top'),
+    c('hex', 'El valor del acumulador, como un dígito.', 'The value of the accumulator, as a digit.', 'top'),
+  ],
   'ex-blink': [
     c('u', 'Arduino Uno: un microcontrolador, una computadora chica que corre un programa y maneja sus pines. Clic derecho → Editar código.', 'Arduino Uno: a microcontroller, a small computer that runs a program and drives its pins. Right click → Edit code.', 'left'),
     c('u:D13', 'Pin 13: el programa lo prende y lo apaga. Es una salida.', 'Pin 13: the program turns it on and off. It is an output.', 'right'),
