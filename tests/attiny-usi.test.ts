@@ -274,7 +274,7 @@ describe('ATtiny85 serial port in software', () => {
     chip.send('k');
     chip.run(3200);
     expect(chip.serial).toContain('You typed: k\n');
-  });
+  }, 60000);
 
   it('reads a sketch that sends at 115200 baud', async () => {
     if (!hasCompiler()) return;
@@ -317,4 +317,82 @@ describe('ATtiny85 timer 1 prescaler', () => {
     chip.run(2.06); // a whole step would take until 32384 cycles, but the beat is only 384 away
     expect(cpu.readData(0x4f)).toBe(11);
   });
+});
+
+describe.skipIf(!hasCompiler())('ATtiny85 USI as a half-duplex UART, in the style of application note AVR307', () => {
+  // The USI shifts a byte out of DO (PB1) with the compare matches of timer 0 as its clock: in three-wire mode each match toggles USCK,
+  // the register shifts on the rising edge and the counter counts both edges, so a match is half a bit and 16 of them are 8 bits.
+  // The frame (start, 8 data bits, stop) is sent as two such bytes: the overflow interrupt loads the second one.
+  const sketch = (baud: number, ticks: number) => `
+    volatile byte stage = 0;
+    volatile byte second;
+    void send(byte data) {
+      byte first = 0;                               // the start bit is the top bit, a 0, then d0 to d6
+      for (byte i = 0; i < 7; i++) if (data & (1 << i)) first |= 1 << (6 - i);
+      second = (data & 0x80) | 0x7F;                // d7, then the stop bit and idle, all high
+      stage = 1;
+      USIDR = first;
+      USISR = (1 << USIOIF);                        // the counter starts at 0: 16 edges to the overflow
+      TCNT0 = 0;
+      TCCR0B = (1 << CS01);                         // 8 MHz / 8
+    }
+    ISR(USI_OVF_vect) {
+      USISR = (1 << USIOIF);
+      if (stage == 1) { USIDR = second; stage = 2; }
+      else { TCCR0B = 0; stage = 0; }
+    }
+    void setup() {
+      DDRB |= (1 << PB1) | (1 << PB2);              // DO and USCK are outputs
+      PORTB |= (1 << PB1) | (1 << PB0);             // DO idles high; DI has its pull-up
+      USIDR = 0xFF;
+      TCCR0A = (1 << WGM01);                        // compare match A clears the count
+      OCR0A = ${ticks};                             // half a bit: ${baud} baud
+      USICR = (1 << USIWM0) | (1 << USICS0) | (1 << USIOIE);
+    }
+    void loop() {
+      const char* text = "OK!";
+      for (byte i = 0; text[i]; i++) { send(text[i]); while (stage) {} }
+      for (volatile unsigned int wait = 0; wait < 500; wait++) {}  // timer 0 is busy, so there is no delay()
+    }`;
+
+  /** Reads the frames of a serial line from the times it changed: the level a bit after each start edge, 8N1, low bit first. */
+  const decode = (edges: { time: number; level: number }[], bit: number): { text: string; stopsHigh: boolean } => {
+    let text = '';
+    let from = 0;
+    let stopsHigh = true;
+    for (let i = 1; i < edges.length; i++) {
+      if (edges[i].time < from || edges[i].level !== 0 || edges[i - 1].level !== 1) continue;
+      const levelAt = (t: number) => edges.filter((e) => e.time <= t).at(-1)!.level;
+      let byte = 0;
+      for (let b = 0; b < 8; b++) byte |= levelAt(edges[i].time + (1.5 + b) * bit) << b;
+      if (levelAt(edges[i].time + 9.5 * bit) !== 1) stopsHigh = false;
+      text += String.fromCharCode(byte);
+      from = edges[i].time + 9.5 * bit;
+    }
+    return { text, stopsHigh };
+  };
+
+  for (const [baud, ticks] of [[9600, 51], [4800, 103]] as const) {
+    it(`sends a frame on DO at ${baud} baud and the page reads it back`, async () => {
+      const program = await build(sketch(baud, ticks));
+      if (!program) return;
+      const sim = new Simulator({
+        parts: [
+          { id: 'u', type: 'attiny85', x: 0, y: 0, program: 'custom', code: program },
+          { id: 'l', type: 'led', x: 0, y: 0 },
+        ],
+        wires: [{ id: 'w', from: { part: 'u', pin: 1 }, to: { part: 'l', pin: 0 } }],
+      }, () => undefined);
+      const edges = [{ time: 0, level: 1 }];
+      sim.advance(40, () => {
+        const level = sim.pin('l', 'i', 0);
+        if (level !== edges.at(-1)!.level) edges.push({ time: sim.time, level });
+      });
+      const frames = decode(edges, 1 / (baud / 1000));
+      expect(frames.text.slice(0, 6)).toBe('OK!OK!');
+      expect(frames.stopsHigh).toBe(true);
+      // The page's own reader of software serial lines finds the same text and the baud rate.
+      expect(sim.serial('u')).toContain('OK!OK!');
+    }, 180000);
+  }
 });

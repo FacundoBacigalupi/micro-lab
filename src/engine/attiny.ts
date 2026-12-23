@@ -131,8 +131,8 @@ export class Attiny85 implements Mcu {
     this.startTimer1();
     this.startUsi();
     this.port.addListener(() => {
-      this.watchSerial();
       this.refreshLines();
+      this.watchSerial();
       // The pin may have just become an output: the PWM of timer 1 starts driving it then.
       if (!this.pwmEvent && CHANNELS.some((channel) => this.cpu.data[channel.control] & 0x40)) this.plan();
       this.onChange(this.time);
@@ -364,6 +364,7 @@ export class Attiny85 implements Mcu {
       cpu.data[USI.USIDR] = value;
       this.updateLatch();
       this.refreshLines();
+      this.watchSerial();
       this.onChange(this.time);
       return true;
     };
@@ -511,7 +512,10 @@ export class Attiny85 implements Mcu {
     const { cpu } = this;
     const { data } = cpu;
     for (let pin = 0; pin < 5; pin++) {
-      const level = data[portB.DDR] & (1 << pin) && data[portB.PORT] & (1 << pin) ? 1 : 0;
+      // The USI owns some pins: its clock and bus lines are not text, and in the three-wire mode DO shows the shift register, not the port.
+      if ((pin === 2 && (this.spiOn() || this.usiOn())) || (pin === 0 && this.usiOn())) continue;
+      const bit = 1 << pin;
+      const level = pin === 1 && this.spiOn() && data[portB.DDR] & bit ? this.latch : data[portB.DDR] & bit && data[portB.PORT] & bit ? 1 : 0;
       if (level === this.serialLevel[pin]) continue;
       this.serialLevel[pin] = level;
       if (level) this.serialRise[pin] = cpu.cycles;
