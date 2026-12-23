@@ -320,6 +320,13 @@ export const CALLOUTS: Record<string, Callout[]> = {
     c('u:D8,D9,D10,D11', 'Cuatro pines del Arduino, uno por bobina: se prenden en una secuencia de ocho patrones.', 'Four pins of the Arduino, one for each coil: they turn on in a sequence of eight patterns.', 'left'),
     c('m', 'Motor 28BYJ-48 con driver ULN2003: cada vez que cambia el patrón de las bobinas, el eje avanza (o retrocede) un paso.', '28BYJ-48 motor with ULN2003 driver: each time the pattern of the coils changes, the shaft moves one step forward (or back).', 'top'),
   ],
+  'ex-ranger': [
+    c('P1', 'La perilla es la distancia al objeto: de 2 cm (a la izquierda) a 400 cm (a la derecha).', 'The knob is the distance to the object: from 2 cm (left) to 400 cm (right).', 'top'),
+    c('r', 'Sensor HC-SR04: con un pulso en TRIG manda sonido y levanta ECHO el tiempo que tarda el eco en volver.', 'HC-SR04 sensor: a pulse on TRIG makes it send sound, and it raises ECHO for the time the echo takes to come back.', 'top'),
+    c('u:D8', 'D8 manda el pulso de disparo (10 microsegundos).', 'D8 sends the trigger pulse (10 microseconds).', 'left'),
+    c('echo', 'Sonda en ECHO: mientras más lejos el objeto, más ancho el pulso.', 'Probe on ECHO: the farther the object, the wider the pulse.', 'bottom'),
+    c('D13', 'Se prende si el objeto está a menos de 30 cm.', 'It turns on if the object is closer than 30 cm.', 'top'),
+  ],
   'ex-breakout': [
     c('LEFT', 'Botón IZQUIERDA (D2): mientras lo mantenés apretado la paleta va hacia la izquierda.', 'LEFT button (D2): while you hold it the paddle moves to the left.', 'top'),
     c('RIGHT', 'Botón DERECHA (D3): mueve la paleta hacia la derecha.', 'RIGHT button (D3): it moves the paddle to the right.', 'left'),

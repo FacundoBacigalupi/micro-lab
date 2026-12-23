@@ -83,6 +83,8 @@ export function pinsOf(part: Part, resolve: ChipResolver): Pins {
       return { inputs: ['SDA', 'SCL'], outputs: ['SQW'] };
     case 'thermo':
       return { inputs: ['SDA', 'SCL', 'T'], outputs: [] };
+    case 'ranger':
+      return { inputs: ['TRIG', 'DIST'], outputs: ['ECHO'] };
     case 'stepper':
       return { inputs: ['IN1', 'IN2', 'IN3', 'IN4'], outputs: [] };
     case 'shift595':

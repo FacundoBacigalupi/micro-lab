@@ -146,3 +146,72 @@ describe('stepper motor', () => {
     expect(Math.abs(sim.shaft('m')!.steps)).toBeLessThanOrEqual(2);
   });
 });
+
+describe('HC-SR04 distance sensor', () => {
+  const circuit: Circuit = { parts: [part('t', 'switch'), { ...part('k', 'pot'), value: 0 }, part('r', 'ranger'), part('p', 'probe')], wires: [wire('t', 'r', 0), wire('k', 'r', 1), wire('r', 'p', 0)] };
+
+  it('raises ECHO after its burst for 58 microseconds a centimetre, once TRIG has pulsed', () => {
+    const sim = new Simulator(circuit, () => undefined);
+    // 1023 is 400 cm.
+    sim.setLevel('k', 1023);
+    expect(sim.distance('r')).toBe(400);
+    sim.setSource('t', true);
+    sim.advance(0.012);
+    sim.setSource('t', false);
+    expect(sim.pin('p', 'i', 0)).toBe(0);
+    sim.advance(0.1);
+    expect(sim.pin('p', 'i', 0)).toBe(0);
+    sim.advance(0.2);
+    expect(sim.pin('p', 'i', 0)).toBe(1);
+    // 400 cm is 23.3 ms of echo: still high after 20, low after 24.
+    sim.advance(20);
+    expect(sim.pin('p', 'i', 0)).toBe(1);
+    sim.advance(4);
+    expect(sim.pin('p', 'i', 0)).toBe(0);
+  });
+
+  it('measures the width of the pulse to the centimetre, and ignores a TRIG that is too short', () => {
+    const sim = new Simulator(circuit, () => undefined);
+    sim.setLevel('k', 256);
+    const edges: number[] = [];
+    const watch = () => sim.advance(0.01, () => {});
+    sim.setSource('t', true);
+    sim.advance(0.003);
+    sim.setSource('t', false);
+    sim.advance(1);
+    expect(sim.flips('r', 'o', 0)).toBe(0);
+    sim.setSource('t', true);
+    sim.advance(0.012);
+    sim.setSource('t', false);
+    const start = sim.time;
+    let rose = -1;
+    let fell = -1;
+    for (let i = 0; i < 4000 && fell < 0; i++) {
+      sim.advance(0.01, () => {});
+      if (rose < 0 && sim.pin('r', 'o', 0)) rose = sim.time;
+      if (rose >= 0 && !sim.pin('r', 'o', 0)) fell = sim.time;
+    }
+    void edges;
+    void watch;
+    const centimetres = sim.distance('r')!;
+    expect((fell - rose) / 0.0583).toBeGreaterThan(centimetres - 1);
+    expect((fell - rose) / 0.0583).toBeLessThan(centimetres + 1);
+    expect(rose - start).toBeGreaterThan(0.15);
+    expect(rose - start).toBeLessThan(0.3);
+  });
+
+  it('is read by pulseIn in the sketch of the example: the serial port says the distance and D13 warns when it is near', { timeout: 120_000 }, () => {
+    const example = EXAMPLES.find((e) => e.id === 'ex-ranger')!;
+    const sim = new Simulator(example.circuit, () => undefined);
+    // 512 is 201 cm; 51 is 22 cm.
+    sim.setLevel('P1', 512);
+    sim.advance(1000);
+    const far = sim.serial('u').trim().split('\n').at(-2)!;
+    expect(far).toMatch(/Distance: 20[01] cm/);
+    expect(sim.pin('D13', 'i', 0)).toBe(0);
+    sim.setLevel('P1', 51);
+    sim.advance(1000);
+    expect(sim.serial('u').trim().split('\n').at(-2)).toMatch(/Distance: 2[12] cm/);
+    expect(sim.pin('D13', 'i', 0)).toBe(1);
+  });
+});

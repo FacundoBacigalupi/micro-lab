@@ -8,6 +8,7 @@ import { RealTimeClock } from './rtc';
 import { Thermometer } from './thermo';
 import { ShiftRegister } from './shift595';
 import { StepperMotor } from './stepper';
+import { Ranger } from './ranger';
 import { Oled, OledSpi, oledRows } from './oled';
 import { Servo } from './servo';
 import { chipId, chipPorts, GATES, isGate, pinsOf } from './parts';
@@ -48,9 +49,9 @@ interface Source {
 }
 
 /** Something that only listens: it is told the levels of its pins when they may have changed. */
-type Device = Matrix | Servo | Lcd | Buzzer | Oled | OledSpi | Eeprom25 | Thermometer | RealTimeClock | ShiftRegister | StepperMotor;
+type Device = Matrix | Servo | Lcd | Buzzer | Oled | OledSpi | Eeprom25 | Thermometer | RealTimeClock | ShiftRegister | StepperMotor | Ranger;
 
-const DEVICES = { matrix: Matrix, servo: Servo, lcd: Lcd, buzzer: Buzzer, oled: Oled, oledspi: OledSpi, eeprom: Eeprom25, thermo: Thermometer, rtc: RealTimeClock, shift595: ShiftRegister, stepper: StepperMotor };
+const DEVICES = { matrix: Matrix, servo: Servo, lcd: Lcd, buzzer: Buzzer, oled: Oled, oledspi: OledSpi, eeprom: Eeprom25, thermo: Thermometer, rtc: RealTimeClock, shift595: ShiftRegister, stepper: StepperMotor, ranger: Ranger };
 
 /** A part with several output pins of its own: the levels they have now. The ones with a timer also say when they change next. */
 interface Driver {
@@ -94,6 +95,8 @@ export const getWireDelay = (): number => wireDelay;
 const SLICE = 1;
 /** The step while a chip hears another one (their wires meet): a bit of a bus at 400 kHz lasts 1.25 us, so the chips must look at each other that often. */
 const COUPLED_SLICE = 0.001;
+/** The step while a part answers a pulse after a time of its own (an ultrasonic sensor): a board that runs a whole slice before the answer is due would hear it late. */
+const TIMED_SLICE = 0.005;
 
 /**
  * Flattens a circuit (chips included) into gates and signals, then propagates
@@ -108,6 +111,8 @@ export class Simulator {
   private boards: Board[] = [];
   /** Whether a chip's pins reach the inputs of another one (through wires and gates): then the chips run in fine steps. */
   private coupled = false;
+  /** Whether a part wired to a board answers it after a time of its own (the board then runs in short slices). */
+  private timed = false;
   private devices = new Map<string, { inputs: number[]; device: Device; /** Signal of the output pin of a device that has one. */ output?: number; /** The signals of all its output pins. */ outputs: number[]; /** The board and SPI bus it answers on. */ spi?: { board: Board; bus: number } }>();
   private pendingBoards: { path: string; part: Part }[] = [];
   private onEvent?: () => void;
@@ -231,6 +236,7 @@ export class Simulator {
     }
     this.attachBuses();
     this.coupled = this.findCoupled();
+    this.timed = this.boards.length > 0 && [...this.devices.values()].some(({ device }) => device instanceof Ranger);
     for (const source of this.sources) {
       if (source.part.type === 'switch') this.values[source.signal] = source.part.on ? 1 : 0;
       else if (source.part.type === 'clock') this.values[source.signal] = this.clocks.find((c) => c.signal === source.signal)?.level ?? 0;
@@ -719,6 +725,8 @@ export class Simulator {
     for (const { inputs, device } of this.devices.values()) {
       // The sensor reads a voltage, not a level: a knob wired to its pin T gives it the whole range.
       if (device instanceof Thermometer) device.level = this.levels.get(inputs[2]) ?? this.values[inputs[2]] * 1023;
+      // The same for the distance of an ultrasonic sensor; with nothing wired the object stays where it was put (100 cm).
+      else if (device instanceof Ranger && inputs[1]) device.level = this.levels.get(inputs[1]) ?? this.values[inputs[1]] * 1023;
       // The reset pin of an SPI screen is active low: with no wire on it the screen is not in reset.
       device.step(inputs.map((signal, index) => ((device instanceof OledSpi && index === 4 && !signal) || (device instanceof ShiftRegister && index === 4 && !signal) ? 1 : this.values[signal])), this.time);
     }
@@ -781,6 +789,12 @@ export class Simulator {
     return device instanceof Servo ? device.angle : 90;
   }
 
+  /** The distance in centimetres that the ultrasonic sensor at a path measures. */
+  distance(path: string): number | undefined {
+    const device = this.devices.get(path)?.device;
+    return device instanceof Ranger ? device.centimetres : undefined;
+  }
+
   /** The shaft of the stepper motor at a path: degrees from where it started, and half steps. */
   shaft(path: string): { angle: number; steps: number } | undefined {
     const device = this.devices.get(path)?.device;
@@ -839,8 +853,9 @@ export class Simulator {
     while (now < end) {
       const due = this.events.length ? Math.max(now, this.events[0].time) : Infinity;
       const edge = this.nextEdge();
-      const square = this.nextSquare();
-      now = Math.min(end, edge, due, square, this.boards.length ? now + (this.coupled ? COUPLED_SLICE : SLICE) : end);
+      // A change the board caused while it ran can already be due: it goes out now, and time does not go back.
+      const square = Math.max(this.nextSquare(), now);
+      now = Math.min(end, edge, due, square, this.boards.length ? now + (this.coupled ? COUPLED_SLICE : this.timed ? TIMED_SLICE : SLICE) : end);
       for (const board of this.boards) board.arduino.run(now);
       this.time = now;
       if (this.flushEvents(now)) onEdge?.();

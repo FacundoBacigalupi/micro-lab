@@ -7,7 +7,7 @@ import type { BuiltinType, ChipDef, Circuit, Part } from './types';
 type Ref = string | [string, number];
 
 /** How tall the parts that are taller than a gate are, so that the automatic layout leaves room for them. */
-const TALL: Partial<Record<BuiltinType, number>> = { arduino: 280, oled: 170, oledspi: 170, eeprom: 120, thermo: 120, shift595: 220, stepper: 130, rtc: 90, lcd: 160, matrix: 160, servo: 100, buzzer: 80, hex: 100, seg7: 150 };
+const TALL: Partial<Record<BuiltinType, number>> = { arduino: 280, oled: 170, oledspi: 170, eeprom: 120, thermo: 120, shift595: 220, stepper: 130, ranger: 110, rtc: 90, lcd: 160, matrix: 160, servo: 100, buzzer: 80, hex: 100, seg7: 150 };
 
 /**
  * Small builder for the built-in library: list the parts with what feeds each
@@ -940,6 +940,19 @@ const stepperTurn = sketch(
   ]),
 );
 
+const distance = sketch(
+  'ranger',
+  chip('ex-ranger', 'Arduino: sensor de distancia', [
+    ['P1', 'pot'],
+    ['u', 'arduino'],
+    // TRIG on D8; the echo comes back to D9. The knob is how far the object is.
+    ['r', 'ranger', ['u', 0], ['P1', 0]],
+    ['D13', 'led', ['u', 5]],
+    ['echo', 'probe', ['r', 0]],
+  ]),
+  [{ id: 'echo-wire', from: { part: 'r', pin: 0 }, to: { part: 'u', pin: 7 } }],
+);
+
 const clockRead = sketch(
   'rtc',
   chip('ex-rtc', 'Arduino: reloj de tiempo real', [
@@ -1275,6 +1288,7 @@ export const EXAMPLES: ChipDef[] = [
   thermoRead,
   shiftLights,
   stepperTurn,
+  distance,
   clockRead,
   memoryEeprom,
   screenOledSpi,

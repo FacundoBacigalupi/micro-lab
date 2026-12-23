@@ -768,6 +768,7 @@ const GLOW_WINDOW = 20.4;
 function extraOf(part: Part, s: Simulator = sim, path: string = pathOf(part.id), main = true): Extra {
   if (part.type === 'matrix') return { pixels: s.pixels(path) };
   if (part.type === 'servo') return { angle: s.angle(path) };
+  if (part.type === 'ranger') return { distance: s.distance(path) };
   if (part.type === 'stepper') return { angle: s.shaft(path)?.angle, steps: s.shaft(path)?.steps };
   if (part.type === 'buzzer') return { pitch: running ? (s.pitches().get(path) ?? 0) : 0 };
   if (part.type === 'lcd') return { lines: s.lines(path) };
