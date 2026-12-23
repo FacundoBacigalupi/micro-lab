@@ -19,7 +19,6 @@
 - [ ] ATtiny85 USI: with timer 0 as the clock (`USICS0`) and a pin mode, each compare match toggles USCK and the register shifts on the rising edge (with no pin each match is a full step, as in the application note AVR307); the datasheet is vague here, so check it against a real chip or the AVR307 sketch
 - [ ] Uno pins 0 and 1: the serial frame on D1 is tested with a hand-made program only; check it with a real sketch and `Serial.print`
 
-
 ## Running it locally
 
 Everyone hosts it on their own machine, so it has to be easy to install and open.
@@ -39,9 +38,6 @@ Everyone hosts it on their own machine, so it has to be easy to install and open
 - [ ] The 64×48 screen: scrolling wraps over its 64 columns, but the real chip wraps over the 128 of its memory
 - [ ] The SH1106 has some scroll-like commands this emulation ignores, and neither of the other controllers (SSD1309, SSD1327, SSD1305) is there
 
-## Editor comfort
-
-
 ## Known limitations to fix
 
 Left over from the last round of work: each one can be fixed without a design decision.
@@ -56,7 +52,7 @@ Left over from the last round of work: each one can be fixed without a design de
 - [ ] The OLED on SPI only has an Arduino example: add one for the Pico, and a reset pin (RES)
 - [ ] Not seen in a browser yet: the sensor of the Pico, the clock at midnight (Uno and Pico) and the single dots of the OLED
 - [ ] Keyboard navigation of the side panel (arrow keys through the folders and parts, Enter to place one)
-- [ ] The step «CPU» of the list above: the notes of every annotated example take a lot of room at the top; check the zoom at which each example opens and shrink the ones below 50 %
+- [ ] The notes of every annotated example take a lot of room at the top: check the zoom at which each example opens and shrink the ones below 50 %
 - [ ] The clocks of the examples (counters, registers, waves, the CPU) all follow the default 1 Hz since each clock got its own frequency: give each example a frequency that suits it and check that its notes do not name a rate that is no longer true
 - [ ] The SPI bus still wakes and recomputes the whole circuit on every clock edge (the I²C bus looks only at its two pins through `onLines`): do the same for SCK, MOSI and SO
 - [ ] The I²C bus is fixed at 100 kHz and the devices cannot stretch the clock: take the speed from the controller (`Wire.setClock`, TWBR) and let a device hold SCL low
