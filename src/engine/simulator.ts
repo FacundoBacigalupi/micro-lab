@@ -10,6 +10,7 @@ import { ShiftRegister } from './shift595';
 import { StepperMotor } from './stepper';
 import { Ranger } from './ranger';
 import { Encoder } from './encoder';
+import { Keypad } from './keypad';
 import { Oled1327 } from './oled1327';
 import { Oled, OledSpi, oledRows } from './oled';
 import { Servo } from './servo';
@@ -51,9 +52,9 @@ interface Source {
 }
 
 /** Something that only listens: it is told the levels of its pins when they may have changed. */
-type Device = Matrix | Servo | Lcd | Buzzer | Oled | OledSpi | Eeprom25 | Thermometer | RealTimeClock | ShiftRegister | StepperMotor | Ranger | Encoder | Oled1327;
+type Device = Matrix | Servo | Lcd | Buzzer | Oled | OledSpi | Eeprom25 | Thermometer | RealTimeClock | ShiftRegister | StepperMotor | Ranger | Encoder | Keypad | Oled1327;
 
-const DEVICES = { matrix: Matrix, servo: Servo, lcd: Lcd, buzzer: Buzzer, oled: Oled, oledspi: OledSpi, eeprom: Eeprom25, thermo: Thermometer, rtc: RealTimeClock, shift595: ShiftRegister, stepper: StepperMotor, ranger: Ranger, encoder: Encoder, oled1327: Oled1327 };
+const DEVICES = { matrix: Matrix, servo: Servo, lcd: Lcd, buzzer: Buzzer, oled: Oled, oledspi: OledSpi, eeprom: Eeprom25, thermo: Thermometer, rtc: RealTimeClock, shift595: ShiftRegister, stepper: StepperMotor, ranger: Ranger, encoder: Encoder, keypad: Keypad, oled1327: Oled1327 };
 
 /** A part with several output pins of its own: the levels they have now. The ones with a timer also say when they change next. */
 interface Driver {
@@ -723,8 +724,28 @@ export class Simulator {
     return changed;
   }
 
+  /** Whether the board pin that drives a signal is left alone by its program (it is an input), so that it pulls nothing; a wire from nowhere is the same. */
+  private released(signal: number): boolean {
+    const root = this.rootOf(signal);
+    if (!signal || root === undefined) return true;
+    for (const { model, arduino, outputs, lateOut, analogOut } of this.boards) {
+      const digital = outputs.indexOf(root);
+      if (digital >= 0) return arduino.floating?.(model.outputs[digital]) ?? false;
+      const late = lateOut.indexOf(root);
+      if (late >= 0) return arduino.floating?.(model.late![late]) ?? false;
+      const analog = analogOut.indexOf(root);
+      if (analog >= 0) return arduino.analogOutput(model.analog[analog]) === null;
+    }
+    return false;
+  }
+
   private stepDevices(): void {
     for (const { inputs, device } of this.devices.values()) {
+      // A keypad only feels a column that a board really pulls low: one that is an input does not count as low.
+      if (device instanceof Keypad) {
+        device.step(inputs.map((signal) => (this.released(signal) ? 1 : this.values[signal])));
+        continue;
+      }
       // The sensor reads a voltage, not a level: a knob wired to its pin T gives it the whole range.
       if (device instanceof Thermometer) device.level = this.levels.get(inputs[2]) ?? this.values[inputs[2]] * 1023;
       // The same for the distance of an ultrasonic sensor; with nothing wired the object stays where it was put (100 cm).
@@ -807,6 +828,12 @@ export class Simulator {
   knob(path: string): { position: number; pushed: boolean } | undefined {
     const device = this.devices.get(path)?.device;
     return device instanceof Encoder ? { position: device.position, pushed: device.pushed } : undefined;
+  }
+
+  /** The keys held down on the keypad at a path, as bits (`row * 4 + column`). */
+  held(path: string): number | undefined {
+    const device = this.devices.get(path)?.device;
+    return device instanceof Keypad ? device.held : undefined;
   }
 
   /** The shaft of the stepper motor at a path: degrees from where it started, and half steps. */
@@ -907,10 +934,10 @@ export class Simulator {
     this.propagate();
   }
 
-  /** Holds down (or lets go of) what can be pressed on a part: bit 0 is the push switch of an encoder. */
+  /** Holds down (or lets go of) what can be pressed on a part: bit 0 is the push switch of an encoder, and bit `row * 4 + column` a key of a keypad. */
   press(path: string, mask: number): void {
     const device = this.devices.get(path)?.device;
-    if (!(device instanceof Encoder)) return;
+    if (!(device instanceof Encoder || device instanceof Keypad)) return;
     device.press(mask);
     this.propagate();
   }

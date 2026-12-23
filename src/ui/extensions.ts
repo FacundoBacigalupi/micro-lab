@@ -44,13 +44,13 @@ const BUILT_IN: Extension[] = [
     ],
   },
   { id: 'displays', name: 'extDisplays', description: 'extDisplaysText', parts: ['hex', 'seg7'], examples: [{ id: 'displays', title: 'displayExamples', ids: ['seg7'] }] },
-  { id: 'peripherals', name: 'extPeripherals', description: 'extPeripheralsText', parts: ['pot', 'servo', 'buzzer', 'matrix', 'lcd', 'oled', 'oledspi', 'oled1327', 'thermo', 'rtc', 'eeprom', 'shift595', 'stepper', 'ranger', 'encoder'], examples: [] },
+  { id: 'peripherals', name: 'extPeripherals', description: 'extPeripheralsText', parts: ['pot', 'servo', 'buzzer', 'matrix', 'lcd', 'oled', 'oledspi', 'oled1327', 'thermo', 'rtc', 'eeprom', 'shift595', 'stepper', 'ranger', 'encoder', 'keypad'], examples: [] },
   {
     id: 'arduino-uno',
     name: 'extArduino',
     description: 'extArduinoText',
     parts: ['arduino'],
-    examples: [{ id: 'arduino', title: 'arduinoExamples', ids: ['blink', 'binary', 'echo', 'knob', 'serial', 'fade', 'servo', 'matrix', 'lcd', 'buzzer', 'oled', 'oled-spi', 'oled-pixels', 'oled-scroll', 'oled-small', 'oled-64x48', 'oled-sh1106', 'thermo', 'rtc', 'eeprom', 'shift', 'stepper', 'ranger', 'encoder', 'oled-gray', 'breakout'] }],
+    examples: [{ id: 'arduino', title: 'arduinoExamples', ids: ['blink', 'binary', 'echo', 'knob', 'serial', 'fade', 'servo', 'matrix', 'lcd', 'buzzer', 'oled', 'oled-spi', 'oled-pixels', 'oled-scroll', 'oled-small', 'oled-64x48', 'oled-sh1106', 'thermo', 'rtc', 'eeprom', 'shift', 'stepper', 'ranger', 'encoder', 'keypad', 'oled-gray', 'breakout'] }],
   },
   { id: 'analyzer', name: 'extAnalyzer', description: 'extAnalyzerText', parts: ['probe'], examples: [] },
   {

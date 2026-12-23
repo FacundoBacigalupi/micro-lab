@@ -877,6 +877,30 @@ await section('Rotary encoder', async () => {
   log((await readout()) === '0', 'the cap does not turn the knob');
 });
 
+await section('Matrix keypad', async () => {
+  await fresh();
+  if (!(await openExample('ex-keypad'))) return;
+  const keyAt = async (key) => {
+    const [cx, cy, w] = await centre('#scene [data-part="k"]');
+    const s = w / 200;
+    return [cx - w / 2 + (44 + (key % 4) * 31 + 13) * s, cy - (150 * s) / 2 + (24 + Math.floor(key / 4) * 31 + 13) * s];
+  };
+  const litKeys = () => ev(`document.querySelectorAll('#scene [data-part="k"] rect.lit').length`);
+  const d13 = () => ev(`!!document.querySelector('#scene [data-part="D13"] .led-on')`);
+  log((await litKeys()) === 0 && !(await d13()), 'no key is held and D13 is off');
+  const five = await keyAt(5);
+  await mouse('mouseMoved', five[0], five[1]); await mouse('mousePressed', five[0], five[1], 'left', 1); await wait(700);
+  log((await litKeys()) === 1, 'holding a key lights it (' + (await litKeys()) + ')');
+  log(await d13(), 'and the sketch sees it: D13 turns on');
+  await mouse('mouseReleased', five[0], five[1], 'left', 0); await wait(700);
+  log((await litKeys()) === 0 && !(await d13()), 'letting go raises the key and D13 turns off');
+  // Between two keys, or off the grid, nothing is pressed.
+  const gap = await keyAt(0);
+  await mouse('mouseMoved', gap[0] - 40, gap[1]); await mouse('mousePressed', gap[0] - 40, gap[1], 'left', 1); await wait(500);
+  log((await litKeys()) === 0, 'a press beside the keys holds nothing');
+  await mouse('mouseReleased', gap[0] - 40, gap[1], 'left', 0);
+});
+
 await section('Panel keys place a part, and every tab keeps its own selection', async () => {
   await fresh();
   // Enter on an entry of the panel places it.

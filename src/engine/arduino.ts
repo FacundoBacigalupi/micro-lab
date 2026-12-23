@@ -267,6 +267,14 @@ export class Arduino implements Mcu {
     return state === PinState.High ? 1 : state === PinState.Low ? 0 : null;
   }
 
+  /** A digital pin is floating while the program has it as an input (the pull-up only holds it weakly), and not while the transmitter owns D1. */
+  floating(pin: number): boolean {
+    if (pin === 1 && this.cpu.data[usart0Config.UCSRB] & 0x08) return false;
+    const [port, bit] = this.port(pin);
+    const state = port.pinState(bit);
+    return state === PinState.Input || state === PinState.InputPullUp;
+  }
+
   private port(pin: number): [AVRIOPort, number] {
     return pin < 8 ? [this.portD, pin] : [this.portB, pin - 8];
   }

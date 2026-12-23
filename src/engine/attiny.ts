@@ -814,6 +814,11 @@ export class Attiny85 implements Mcu {
     return null;
   }
 
+  floating(pin: number): boolean {
+    const state = this.port.pinState(pin);
+    return state === PinState.Input || state === PinState.InputPullUp;
+  }
+
   drive(pin: number, external: number | null): number {
     if (pin <= 2) this.listen(pin, external);
     // In the two-wire mode of the USI, SDA and SCL are the lines of the bus, which a device (or another chip) may hold low as well:

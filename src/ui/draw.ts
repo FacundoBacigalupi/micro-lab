@@ -1,3 +1,4 @@
+import { KEYS } from '../engine/keypad';
 import { slotCount, slotOf } from '../engine/mcu';
 import { modelOf } from '../engine/models';
 import { oledRows } from '../engine/oled';
@@ -14,7 +15,7 @@ export interface Point {
   y: number;
 }
 
-export const BUILTINS: BuiltinType[] = ['switch', 'button', 'clock', 'led', 'hex', 'probe', 'arduino', 'attiny85', 'pico', 'pot', 'matrix', 'servo', 'buzzer', 'oled', 'oledspi', 'oled1327', 'thermo', 'shift595', 'stepper', 'ranger', 'encoder', 'rtc', 'eeprom', 'lcd', 'note', 'frame', 'high', 'low', 'seg7', 'not', 'and', 'or', 'nand', 'nor', 'xor', 'xnor'];
+export const BUILTINS: BuiltinType[] = ['switch', 'button', 'clock', 'led', 'hex', 'probe', 'arduino', 'attiny85', 'pico', 'pot', 'matrix', 'servo', 'buzzer', 'oled', 'oledspi', 'oled1327', 'thermo', 'shift595', 'stepper', 'ranger', 'encoder', 'keypad', 'rtc', 'eeprom', 'lcd', 'note', 'frame', 'high', 'low', 'seg7', 'not', 'and', 'or', 'nand', 'nor', 'xor', 'xnor'];
 
 /** Gates are called the same in every language. */
 export function partName(type: BuiltinType): string {
@@ -59,6 +60,7 @@ export function size(part: Part): { w: number; h: number } {
   if (part.type === 'stepper') return { w: 200, h: 130 };
   if (part.type === 'ranger') return { w: 200, h: 110 };
   if (part.type === 'encoder') return { w: 160, h: 120 };
+  if (part.type === 'keypad') return { w: 200, h: 150 };
   if (part.type === 'oled1327') return { w: 300, h: 310 };
   if (part.type === 'rtc') return { w: 180, h: 90 };
   if (part.type === 'lcd') return { w: 300, h: 160 };
@@ -89,7 +91,7 @@ export function pinPosition(part: Part, side: 'i' | 'o', index: number): Point {
   }
   if (isBox(part)) return { x, y: 40 + index * GRID };
   if (part.type === 'hex' || part.type === 'seg7') return { x, y: 20 + index * GRID };
-  if (part.type === 'matrix' || part.type === 'servo' || part.type === 'buzzer' || part.type === 'oled' || part.type === 'oledspi' || part.type === 'oled1327' || part.type === 'thermo' || part.type === 'stepper' || part.type === 'ranger' || part.type === 'encoder' || part.type === 'rtc' || part.type === 'eeprom' || part.type === 'lcd') return { x, y: 40 + index * GRID };
+  if (part.type === 'matrix' || part.type === 'servo' || part.type === 'buzzer' || part.type === 'oled' || part.type === 'oledspi' || part.type === 'oled1327' || part.type === 'thermo' || part.type === 'stepper' || part.type === 'ranger' || part.type === 'encoder' || part.type === 'keypad' || part.type === 'rtc' || part.type === 'eeprom' || part.type === 'lcd') return { x, y: 40 + index * GRID };
   return { x, y: count === 2 ? 10 + index * 20 : h / 2 };
 }
 
@@ -144,6 +146,8 @@ export interface Extra {
   steps?: number;
   /** The shaft of an encoder is pushed in. */
   pushed?: boolean;
+  /** The keys of a keypad that are held down, as bits (`row * 4 + column`). */
+  keys?: number;
   /** Frequency a buzzer sounds at, in Hz. */
   pitch?: number;
   /** 0 to 1, for a light driven with PWM. */
@@ -159,6 +163,18 @@ export function encoderZone(x: number, y: number): 'push' | 'left' | 'right' | n
   if (distance > ENCODER_KNOB.r + 6) return null;
   if (distance <= ENCODER_KNOB.cap) return 'push';
   return x < ENCODER_KNOB.x ? 'left' : 'right';
+}
+
+/** Where the keys of a keypad are on the part: the corner of the first one, the distance between two and the size of each. */
+export const KEYPAD_GRID = { x: 44, y: 24, pitch: 31, key: 26 };
+
+/** The key (0 to 15, by row) of a keypad that a point of the part (from its top-left corner) is on, if any. */
+export function keypadKey(x: number, y: number): number | null {
+  const column = Math.floor((x - KEYPAD_GRID.x) / KEYPAD_GRID.pitch);
+  const row = Math.floor((y - KEYPAD_GRID.y) / KEYPAD_GRID.pitch);
+  if (column < 0 || column > 3 || row < 0 || row > 3) return null;
+  const inside = (value: number, start: number) => value - start >= 0 && value - start <= KEYPAD_GRID.key;
+  return inside(x, KEYPAD_GRID.x + column * KEYPAD_GRID.pitch) && inside(y, KEYPAD_GRID.y + row * KEYPAD_GRID.pitch) ? row * 4 + column : null;
 }
 
 export function drawPart(part: Part, level: (side: 'i' | 'o', index: number) => number, extra: Extra = {}): string {
@@ -273,6 +289,15 @@ export function drawPart(part: Part, level: (side: 'i' | 'o', index: number) => 
     // The two transducers of the module (one sends, one listens), and the distance it measures.
     svg += `<circle class="${level('o', 0) ? 'seg-on' : 'unlit'}" cx="76" cy="62" r="22"/><circle class="${level('o', 0) ? 'seg-on' : 'unlit'}" cx="142" cy="62" r="22"/><circle class="body" cx="76" cy="62" r="9"/><circle class="body" cx="142" cy="62" r="9"/>`;
     svg += `<text class="value" x="${w / 2 + 16}" y="${h - 8}" text-anchor="middle">${extra.distance ?? 0} cm</text><text class="value" x="${w - 8}" y="${h - 8}" text-anchor="end" style="font-size:9px">HC-SR04</text>`;
+  } else if (part.type === 'keypad') {
+    svg += `<rect class="body" width="${w}" height="${h}" rx="6"/>`;
+    pins.inputs.forEach((name, i) => (svg += `<text class="pin-name" x="9" y="${44 + i * GRID}">${name}</text>`));
+    pins.outputs.forEach((name, i) => (svg += `<text class="pin-name" x="${w - 9}" y="${44 + i * GRID}" text-anchor="end">${name}</text>`));
+    KEYS.forEach((label, key) => {
+      const x = KEYPAD_GRID.x + (key % 4) * KEYPAD_GRID.pitch;
+      const y = KEYPAD_GRID.y + Math.floor(key / 4) * KEYPAD_GRID.pitch;
+      svg += `<rect class="${(extra.keys ?? 0) >> key & 1 ? 'lit' : 'unlit'}" x="${x}" y="${y}" width="${KEYPAD_GRID.key}" height="${KEYPAD_GRID.key}" rx="4"/><text class="pin-name" x="${x + KEYPAD_GRID.key / 2}" y="${y + KEYPAD_GRID.key / 2 + 4}" text-anchor="middle">${label}</text>`;
+    });
   } else if (part.type === 'encoder') {
     svg += `<rect class="body" width="${w}" height="${h}" rx="6"/>`;
     pins.outputs.forEach((name, i) => (svg += `<text class="pin-name" x="${w - 9}" y="${44 + i * GRID}" text-anchor="end">${name}</text>`));

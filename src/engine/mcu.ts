@@ -32,6 +32,8 @@ export interface Mcu {
   setAnalog(pin: number, level: number): void;
   /** Connects what the circuit puts on a pin (`null` if nothing is wired) and returns the level it ends up at. */
   drive(pin: number, external: number | null): number;
+  /** Whether the program leaves a digital pin alone (it is an input, with or without a pull-up) and so pulls nothing low or high: a part that is wired to it must not take its level for something the board drives. */
+  floating?(pin: number): boolean;
   /** The level the program drives on an analog pin once it is an output; `null` while it is an input. */
   analogOutput(pin: number): number | null;
   /** Puts these devices on I²C bus number `bus` of the chip (see `McuModel.i2c`), in place of the ones before. */

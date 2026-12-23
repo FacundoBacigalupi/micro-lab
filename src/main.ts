@@ -11,7 +11,7 @@ import { parseHex } from './engine/programs';
 import { Simulator, getWireDelay, setWireDelay } from './engine/simulator';
 import { Pulses, crossing, type Track } from './ui/pulses';
 import type { BuiltinType, ChipDef, Circuit, Part, PinRef, Wire } from './engine/types';
-import { arrowPath, BUILTINS, drawPart, encoderZone, escapeHtml, GRID, partName, pinLabel, pinPosition, size, wirePath, type Extra, type Point } from './ui/draw';
+import { arrowPath, BUILTINS, drawPart, encoderZone, escapeHtml, keypadKey, GRID, partName, pinLabel, pinPosition, size, wirePath, type Extra, type Point } from './ui/draw';
 import { language, setLanguage, t, type Key } from './ui/i18n';
 import { elbow, junctions, route } from './ui/router';
 import { compileSketch, findAll, highlight, installCore, issuesOf, lineOf, shiftLines, type CompileIssue } from './ui/code';
@@ -774,6 +774,7 @@ function extraOf(part: Part, s: Simulator = sim, path: string = pathOf(part.id),
   if (part.type === 'oled1327') return { gray: s.gray(path)?.levels, contrast: s.gray(path)?.contrast };
   if (part.type === 'ranger') return { distance: s.distance(path) };
   if (part.type === 'stepper') return { angle: s.shaft(path)?.angle, steps: s.shaft(path)?.steps };
+  if (part.type === 'keypad') return { keys: s.held(path) };
   if (part.type === 'encoder') return { angle: (s.knob(path)?.position ?? 0) * (360 / DETENTS), steps: s.knob(path)?.position, pushed: s.knob(path)?.pushed };
   if (part.type === 'buzzer') return { pitch: running ? (s.pitches().get(path) ?? 0) : 0 };
   if (part.type === 'lcd') return { lines: s.lines(path) };
@@ -1367,6 +1368,14 @@ board.addEventListener('pointerdown', (event) => {
       sim.setSource(partId, true);
       record();
     }
+    // A key of a keypad is held down while the pointer is.
+    const keypad = findPart(partId);
+    const key = keypad?.type === 'keypad' && !readOnly() ? keypadKey(at.x - keypad.x, at.y - keypad.y) : null;
+    if (key !== null) {
+      sim.press(partId, 1 << key);
+      held = true;
+      record();
+    }
     // The cap of an encoder is held down while the pointer is.
     if (findPart(partId)?.type === 'encoder' && !readOnly() && encoderZone(at.x - findPart(partId)!.x, at.y - findPart(partId)!.y) === 'push') {
       sim.press(partId, 1);
@@ -1517,7 +1526,7 @@ function release(event: PointerEvent): void {
       sim.setSource(part.id, false);
       record();
     }
-    if (part?.type === 'encoder') {
+    if (part?.type === 'encoder' || part?.type === 'keypad') {
       sim.press(part.id, 0);
       held = false;
       record();

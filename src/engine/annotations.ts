@@ -334,6 +334,13 @@ export const CALLOUTS: Record<string, Callout[]> = {
     c('D13', 'Se prende mientras el pulsador está apretado.', 'It turns on while the push switch is held down.', 'top'),
     c('A', 'Sonda en A: cada muesca da un ciclo completo.', 'Probe on A: each detent gives a whole cycle.', 'bottom'),
   ],
+  'ex-keypad': [
+    c('k', 'Teclado de 4×4 teclas: mantené una apretada con el mouse. Cada tecla une una fila con una columna.', '4×4 keypad: hold a key down with the mouse. Each key joins a row to a column.', 'top'),
+    c('u:D2,D3,D4,D5', 'Las columnas: el programa baja una por vez y las suelta enseguida.', 'The columns: the sketch pulls one low at a time and lets it go right away.', 'left'),
+    c('u:D6,D7,D8,D9', 'Las filas: entradas con resistencia interna. Una baja cuando hay una tecla apretada en la columna que está baja.', 'The rows: inputs with a pull-up. One goes low when a key is held in the column that is low.', 'right'),
+    c('D13', 'Se prende mientras haya una tecla apretada.', 'It turns on while a key is held down.', 'top'),
+    c('R1', 'Sonda en la fila R1: baja solo cuando se aprieta una tecla de la primera fila y su columna está baja.', 'Probe on row R1: it goes low only when a key of the first row is held and its column is low.', 'bottom'),
+  ],
   'ex-oled-gray': [
     c('d', 'Pantalla SSD1327: 128×128 puntos, cada uno con 16 niveles de gris. Las barras de arriba van del negro al blanco.', 'SSD1327 screen: 128×128 dots, each with 16 levels of gray. The bars at the top go from black to white.', 'right'),
     c('u:A4,A5', 'A4 es SDA y A5 es SCL, el bus I²C del Arduino.', 'A4 is SDA and A5 is SCL, the I²C bus of the Arduino.', 'left'),

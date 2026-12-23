@@ -101,6 +101,10 @@ class LazyPico implements Mcu {
     // With no chip yet nothing drives the pins: an I²C line idles high (its pull-up), and every other pin is as wired.
     return external ?? (PICO.i2c!.some((bus) => bus.sda.pin === pin || bus.scl.pin === pin) ? 1 : 0);
   }
+  floating(pin: number): boolean {
+    // With no chip yet nothing drives any pin.
+    return this.inner?.floating?.(pin) ?? true;
+  }
   analogOutput(pin: number): number | null {
     return this.inner ? this.inner.analogOutput(pin) : null;
   }

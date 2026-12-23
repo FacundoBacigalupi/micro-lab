@@ -7,7 +7,7 @@ import type { BuiltinType, ChipDef, Circuit, Part } from './types';
 type Ref = string | [string, number];
 
 /** How tall the parts that are taller than a gate are, so that the automatic layout leaves room for them. */
-const TALL: Partial<Record<BuiltinType, number>> = { arduino: 280, oled: 170, oledspi: 170, eeprom: 120, thermo: 120, shift595: 220, stepper: 130, ranger: 110, encoder: 120, oled1327: 310, rtc: 90, lcd: 160, matrix: 160, servo: 100, buzzer: 80, hex: 100, seg7: 150 };
+const TALL: Partial<Record<BuiltinType, number>> = { arduino: 280, oled: 170, oledspi: 170, eeprom: 120, thermo: 120, shift595: 220, stepper: 130, ranger: 110, encoder: 120, keypad: 150, oled1327: 310, rtc: 90, lcd: 160, matrix: 160, servo: 100, buzzer: 80, hex: 100, seg7: 150 };
 
 /**
  * Small builder for the built-in library: list the parts with what feeds each
@@ -965,6 +965,19 @@ const knobTurn = sketch(
   ]),
 );
 
+const keypadScan = sketch(
+  'keypad',
+  chip('ex-keypad', 'Arduino: teclado matricial', [
+    ['u', 'arduino'],
+    // The columns C1 to C4 are driven by D2 to D5 (outputs 6 to 9 of the board); the rows R1 to R4 come back to D6 to D9.
+    ['k', 'keypad', ['u', 6], ['u', 7], ['u', 8], ['u', 9]],
+    ['D13', 'led', ['u', 5]],
+    ['C1', 'probe', ['u', 6]],
+    ['R1', 'probe', ['k', 0]],
+  ]),
+  [0, 1, 2, 3].map((row) => ({ id: `row${row + 1}`, from: { part: 'k', pin: row }, to: { part: 'u', pin: 4 + row } })),
+);
+
 const screenOledGray = sketch(
   'oled-gray',
   chip('ex-oled-gray', 'Arduino: pantalla OLED de 16 grises', [
@@ -1338,6 +1351,7 @@ export const EXAMPLES: ChipDef[] = [
   stepperTurn,
   distance,
   knobTurn,
+  keypadScan,
   screenOledGray,
   clockRead,
   memoryEeprom,

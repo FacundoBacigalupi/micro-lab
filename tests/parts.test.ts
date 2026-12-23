@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { ATTINY85 } from '../src/engine/attiny';
+import { UNO } from '../src/engine/arduino';
 import { EXAMPLES } from '../src/engine/examples';
+import { Keypad } from '../src/engine/keypad';
 import { Oled1327 } from '../src/engine/oled1327';
+import { PICO, PICO_TEST_BLINK, loadPico } from '../src/engine/pico';
 import { Simulator } from '../src/engine/simulator';
 import type { Circuit, Part } from '../src/engine/types';
 
@@ -421,5 +425,99 @@ describe('rotary encoder', () => {
     sim.press('e', 0);
     sim.advance(20);
     expect(sim.pin('D13', 'i', 0)).toBe(0);
+  });
+});
+
+describe('pins that a program leaves alone', () => {
+  it('are floating on the Uno until the sketch makes them outputs', () => {
+    const chip = UNO.create(UNO.programs.blink, 0);
+    expect(chip.floating!(13)).toBe(true);
+    chip.run(5);
+    // The blink program makes D13 an output; D2 stays an input.
+    expect(chip.floating!(13)).toBe(false);
+    expect(chip.floating!(2)).toBe(true);
+    // Whatever the board reads on an input is not something it drives.
+    chip.drive(2, 0);
+    expect(chip.floating!(2)).toBe(true);
+  });
+
+  it('are floating on the ATtiny85 until the program makes them outputs', () => {
+    const chip = ATTINY85.create(ATTINY85.programs.tinyAlternate, 0);
+    chip.run(5);
+    expect(chip.floating!(0)).toBe(false);
+    expect(chip.floating!(1)).toBe(false);
+    expect(chip.floating!(3)).toBe(true);
+  });
+
+  it('are floating on the Pico until the program makes them outputs', async () => {
+    const { createPico } = await loadPico();
+    const chip = createPico(PICO_TEST_BLINK, 0);
+    expect(chip.floating!(25)).toBe(true);
+    chip.run(2);
+    expect(chip.floating!(25)).toBe(false);
+    expect(chip.floating!(2)).toBe(true);
+    expect(PICO.outputs).toContain(25);
+  });
+});
+
+describe('4x4 keypad', () => {
+  it('pulls a row low only while a key of that row is held and its column is low', () => {
+    const pad = new Keypad();
+    pad.press(1 << 6);
+    // Key 6 is row 2, column 3 (the 6 of the keys).
+    pad.step([1, 1, 1, 1]);
+    expect(pad.levels()).toEqual([1, 1, 1, 1]);
+    pad.step([1, 1, 0, 1]);
+    expect(pad.levels()).toEqual([1, 0, 1, 1]);
+    pad.step([0, 1, 1, 0]);
+    expect(pad.levels()).toEqual([1, 1, 1, 1]);
+    pad.press(0);
+    pad.step([0, 0, 0, 0]);
+    expect(pad.levels()).toEqual([1, 1, 1, 1]);
+  });
+
+  const circuit: Circuit = {
+    parts: [part('c1', 'switch'), part('c2', 'switch'), part('c3', 'switch'), part('c4', 'switch'), part('k', 'keypad'), part('r1', 'probe'), part('r2', 'probe'), part('r3', 'probe'), part('r4', 'probe')],
+    wires: [wire('c1', 'k', 0), wire('c2', 'k', 1), wire('c3', 'k', 2), wire('c4', 'k', 3), wire('k', 'r1', 0, 0), wire('k', 'r2', 0, 1), wire('k', 'r3', 0, 2), wire('k', 'r4', 0, 3)],
+  };
+  const rows = (sim: Simulator) => [1, 2, 3, 4].map((n) => sim.pin('r' + n, 'i', 0)).join('');
+
+  it('joins a row to a column that a source holds low', () => {
+    const sim = new Simulator(circuit, () => undefined);
+    // A switch that is off is a low level: every column is low, so a held key shows on its row.
+    expect(rows(sim)).toBe('1111');
+    sim.press('k', 1 << 9);
+    expect(sim.held('k')).toBe(1 << 9);
+    expect(rows(sim)).toBe('1101');
+    sim.setSource('c2', true);
+    expect(rows(sim)).toBe('1111');
+    sim.setSource('c2', false);
+    sim.press('k', 0);
+    expect(rows(sim)).toBe('1111');
+  });
+
+  it('is scanned by the sketch of the example, which lets go of each column it has looked at', { timeout: 120_000 }, () => {
+    const example = EXAMPLES.find((e) => e.id === 'ex-keypad')!;
+    const sim = new Simulator(example.circuit, () => undefined);
+    sim.advance(200);
+    // With no key held nothing is reported, although every column is low at some moment of the scan.
+    expect(sim.serial('u')).toBe('Press a key\r\n');
+    expect(sim.pin('D13', 'i', 0)).toBe(0);
+    // The 7 is the first key of the third row, on column 1; the D is the last key.
+    sim.press('k', 1 << 8);
+    sim.advance(200);
+    expect(sim.serial('u')).toContain('Key: 7\r\n');
+    expect(sim.pin('D13', 'i', 0)).toBe(1);
+    sim.press('k', 0);
+    sim.advance(200);
+    expect(sim.pin('D13', 'i', 0)).toBe(0);
+    sim.press('k', 1 << 15);
+    sim.advance(200);
+    expect(sim.serial('u')).toContain('Key: D\r\n');
+    sim.press('k', 1 << 0);
+    sim.advance(200);
+    expect(sim.serial('u').trim().split('\n').at(-1)).toContain('Key: 1');
+    // The sketch scanned thirty times or more without once mistaking a floating column for a low one.
+    expect(sim.serial('u').match(/Key:/g)).toHaveLength(3);
   });
 });
