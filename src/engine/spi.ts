@@ -18,6 +18,11 @@ export class SpiBus {
     this.devices = devices;
   }
 
+  /** Whether any device on the bus has its chip-select low. */
+  selected(): boolean {
+    return this.devices.some((d) => d.selected());
+  }
+
   transfer(byte: number): number {
     const device = this.devices.find((d) => d.selected());
     return device ? device.transfer(byte) : 0xff;

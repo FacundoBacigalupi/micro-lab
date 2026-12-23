@@ -1,5 +1,6 @@
 import { AVRADC, AVRIOPort, AVRTimer, ADCMuxInputType, ADCReference, avrInstruction, CPU, PinState, timer0Config, type ADCConfig, type AVRPortConfig, type AVRTimerConfig } from 'avr8js';
 import { I2cBus, type I2cDevice } from './i2c';
+import { SpiBus, type SpiDevice } from './spi';
 import type { Mcu, McuModel } from './mcu';
 
 type AVRInterruptConfig = Parameters<CPU['queueInterrupt']>[0];
@@ -82,7 +83,7 @@ const CHANNELS = [
  * The USI, as far as the I²C master of the usual libraries (TinyWireM, the application note AVR310) uses it: two-wire mode
  * with the clock strobed by software. Registers: USICR 0x2D (USIWM1:0 are bits 5:4, USICS1:0 bits 3:2, USICLK bit 1, USITC
  * bit 0), USISR 0x2E (flags USISIF, USIOIF and USIPF in bits 7:5, the 4-bit counter in bits 3:0) and USIDR 0x2F.
- * SDA is PB0 and SCL is PB2.
+ * SDA is PB0 and SCL is PB2. In three-wire mode (USIWM = 1, SPI) DI is PB0, DO is PB1 and USCK is PB2.
  */
 const USI = { USICR: 0x2d, USISR: 0x2e, USIDR: 0x2f };
 const SDA = 1 << 0;
@@ -133,6 +134,17 @@ export class Attiny85 implements Mcu {
   private reading = false;
   private acked = false;
   private masterAck = false;
+
+  // The SPI bus of the three-wire mode: the chip is the master, DO (PB1) is MOSI and DI (PB0) is MISO.
+  private readonly spiBus = new SpiBus();
+  /** The byte the selected device answers to the one being shifted out, and how many bits of it have been sampled. */
+  private answer: number | null = null;
+  private sampled = 0;
+
+  /** USIWM = 1: the three-wire mode, in which DO (PB1) carries the top bit of the shift register. */
+  private spiOn(): boolean {
+    return ((this.cpu.data[USI.USICR] >> 4) & 3) === 1;
+  }
 
   /** USIWM = 2: the two-wire mode, in which SDA and SCL are open-drain and belong to the USI. */
   private usiOn(): boolean {
@@ -235,6 +247,9 @@ export class Attiny85 implements Mcu {
     const { cpu } = this;
     // Writing one to a flag clears it; the counter takes the four low bits written.
     cpu.writeHooks[USI.USISR] = (value) => {
+      // Clearing the counter starts a new byte.
+      this.sampled = 0;
+      this.answer = null;
       const old = cpu.data[USI.USISR];
       cpu.data[USI.USISR] = (old & 0xe0 & ~(value & 0xe0)) | (value & 0x0f);
       return true;
@@ -243,6 +258,7 @@ export class Attiny85 implements Mcu {
       cpu.data[USI.USIDR] = value;
       // The output latch follows the register while SCL is low.
       if (this.scl === 0 || !this.usiOn()) this.latch = (value >> 7) & 1;
+      if (this.spiOn()) this.onChange(this.time);
       this.refreshLines();
       this.onChange(this.time);
       return true;
@@ -266,6 +282,10 @@ export class Attiny85 implements Mcu {
     cpu.writeData(portB.PIN, SCL);
     this.refreshLines();
     if (!(value & 2) || !source) return;
+    if (this.spiOn()) {
+      this.strobeSpi(source === 2);
+      return;
+    }
     const rising = this.scl === 1;
     // The register shifts in the level of SDA on a rising edge (source 2); the counter counts both edges.
     if (rising && source === 2) cpu.data[USI.USIDR] = ((cpu.data[USI.USIDR] << 1) | this.sda) & 0xff;
@@ -275,6 +295,30 @@ export class Attiny85 implements Mcu {
     // The counter going from 15 to 0 raises USIOIF.
     if (count === 0) cpu.data[USI.USISR] |= 0x40;
     this.refreshLines();
+  }
+
+  /**
+   * Three-wire mode: each edge of USCK counts, and the register shifts on the sampling edge (the rising one for source 2, the
+   * falling one for source 3): the bit on DI goes in at the bottom and the output latch takes the top bit on the other edge.
+   * The selected device is given the whole byte on the first sample, as on the SPI of the other chips, and answers bit by bit.
+   */
+  private strobeSpi(positive: boolean): void {
+    const { cpu } = this;
+    const rising = (cpu.data[portB.PORT] & SCL) !== 0;
+    if (rising === positive) {
+      if (this.sampled === 0) this.answer = this.spiBus.selected() ? this.spiBus.transfer(cpu.data[USI.USIDR]) : null;
+      // With no device selected whatever is wired to PB0 is read.
+      const bit = this.answer === null ? cpu.data[portB.PIN] & 1 : (this.answer >> (7 - this.sampled)) & 1;
+      cpu.data[USI.USIDR] = ((cpu.data[USI.USIDR] << 1) | bit) & 0xff;
+      if (++this.sampled === 8) {
+        this.sampled = 0;
+        this.answer = null;
+      }
+    } else this.latch = (cpu.data[USI.USIDR] >> 7) & 1;
+    const count = ((cpu.data[USI.USISR] & 0x0f) + 1) & 0x0f;
+    cpu.data[USI.USISR] = (cpu.data[USI.USISR] & 0xf0) | count;
+    if (count === 0) cpu.data[USI.USISR] |= 0x40;
+    this.onChange(this.time);
   }
 
   /** The level timer 1 puts on each of its pins while its PWM is on, and the cycle at which its count was last at zero. */
@@ -452,6 +496,15 @@ export class Attiny85 implements Mcu {
     this.bus.set(devices);
   }
 
+  attachSpi(_bus: number, devices: SpiDevice[]): void {
+    this.spiBus.set(devices);
+  }
+
+  /** The bit the selected device is about to put on DI: the next one of its answer while a byte is going through. */
+  spiMiso(): number {
+    return this.answer === null ? 0 : (this.answer >> (7 - this.sampled)) & 1;
+  }
+
   setAnalog(pin: number, level: number): void {
     // The middle of the step, so that analogRead returns exactly `level`.
     this.adc.channelValues[pin] = ((level + 0.5) / 1024) * 5;
@@ -468,6 +521,8 @@ export class Attiny85 implements Mcu {
       this.port.setPin(pin, level === 1);
       return level;
     }
+    // In the three-wire mode DO (PB1) shows the top bit of the shift register while the pin is an output.
+    if (pin === 1 && this.spiOn() && this.cpu.data[portB.DDR] & 2) return this.latch;
     // While the PWM of timer 1 is on, it drives PB1 or PB4 whatever the port says.
     const channel = CHANNELS.findIndex((c) => c.pin === pin);
     if (channel >= 0 && this.pwmOn(channel)) return this.pwm[channel];
@@ -520,6 +575,8 @@ export const ATTINY85: McuModel = {
   analog: [1, 2, 3],
   // The USI as I²C: SDA on PB0 and SCL on PB2.
   i2c: [{ sda: { pin: 0, analog: false }, scl: { pin: 2, analog: false } }],
+  // The USI as SPI master: DO (PB1) is MOSI, DI (PB0) is MISO and USCK (PB2) is the clock.
+  spi: [{ mosi: { pin: 1, analog: false }, miso: { pin: 0, analog: false }, sck: { pin: 2, analog: false } }],
   rows: 5,
   // As in the package: PB3 and PB4 on the left, PB0 to PB2 on the right.
   place: (pin, analog) => (analog ? { right: false, row: 1 + pin } : pin >= 3 ? { right: false, row: pin - 3 } : { right: true, row: pin }),

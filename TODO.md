@@ -13,7 +13,7 @@
 
 ## Extensions
 
-- [ ] ATtiny85: the rest of the USI (its interrupts, the three-wire mode for SPI, and acting as an I²C slave)
+- [ ] ATtiny85: the rest of the USI (its interrupts, the slave side of SPI and I²C, and the timer 0 compare as the clock source of the shift register)
 - [ ] Pico: the cost of busy loops (about 22 million instructions a second in JavaScript, against 125 million on the chip)
 - [ ] ESP32: no emulator in JavaScript that I know of
 - [ ] Extensions that add parts, which needs code: decide how to run it safely, and ask before installing a toolchain

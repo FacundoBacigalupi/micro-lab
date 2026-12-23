@@ -423,6 +423,20 @@ const tinyI2c = sketch(
   ]),
 );
 
+const tinySpi = sketch(
+  'tiny-spi',
+  chip('ex-tiny-spi', 'ATtiny85: SPI con el USI', [
+    ['u', 'attiny85'],
+    // CS on PB3, SCK on PB2 (USCK) and SI on PB1 (DO), the pins of the USI in three-wire mode; the answer comes back to PB0 (DI).
+    ['m', 'eeprom', ['u', 3], ['u', 2], ['u', 1]],
+    ['PB4', 'led', ['u', 4]],
+    ['sck', 'probe', ['u', 2]],
+    ['mosi', 'probe', ['u', 1]],
+    ['miso', 'probe', ['m', 0]],
+  ]),
+  [{ id: 'so', from: { part: 'm', pin: 0 }, to: { part: 'u', pin: 0 } }],
+);
+
 const picoBlink = sketch(
   'pico-blink',
   chip('ex-pico-blink', 'Raspberry Pi Pico: parpadeo', [
@@ -662,6 +676,7 @@ const picoEeprom = sketch(
 // Room between the memory and the probes, so that the frames around them do not touch.
 place(screenOledSpi, { d: [420, 100], sck: [860, 80], mosi: [860, 180], dc: [860, 280] });
 place(memoryEeprom, { sck: [500, 260], mosi: [500, 360], miso: [500, 460] });
+place(tinySpi, { m: [560, 60], PB4: [560, 300], sck: [560, 400], mosi: [560, 500], miso: [560, 600] });
 place(picoEeprom, { sck: [500, 160], mosi: [500, 260], miso: [500, 360] });
 
 // Seven-segment displays: one lit by hand, one by constants.
@@ -905,6 +920,7 @@ export const EXAMPLES: ChipDef[] = [
   tinyCode,
   tinyKnob,
   tinyI2c,
+  tinySpi,
   picoBlink,
   binary,
   echo,

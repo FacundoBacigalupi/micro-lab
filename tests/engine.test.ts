@@ -1167,6 +1167,27 @@ describe.skipIf(!hasCompiler())('ATtiny85 I²C through the USI', () => {
   }, 180000);
 });
 
+describe('ATtiny85 SPI through the USI', () => {
+  it('stores and reads a text on the EEPROM, from the compiled sketch of the example', () => {
+    const example = EXAMPLES.find((e) => e.id === 'ex-tiny-spi')!;
+    const sim = new Simulator(example.circuit, () => undefined);
+    let pulses = 0;
+    let before = 0;
+    let answers = 0;
+    sim.advance(100, () => {
+      const sck = sim.pin('sck', 'i', 0);
+      if (sck && !before) pulses++;
+      before = sck;
+      if (sim.pin('miso', 'i', 0)) answers++;
+    });
+    expect(new TextDecoder().decode(sim.eeprom('m')!.slice(0, 9))).toBe('MICRO LAB');
+    // The light says that what came back is what went out; each byte is eight clock pulses.
+    expect(sim.pin('PB4', 'i', 0)).toBe(1);
+    expect(pulses).toBeGreaterThan(100);
+    expect(answers).toBeGreaterThan(0);
+  }, 60000);
+});
+
 describe('ATtiny85 I²C example', () => {
   it('draws on the screen and follows the temperature, from the compiled sketch', () => {
     const example = EXAMPLES.find((e) => e.id === 'ex-tiny-i2c')!;

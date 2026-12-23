@@ -194,6 +194,14 @@ export const CALLOUTS: Record<string, Callout[]> = {
     c('t', 'Sensor de temperatura LM75 en la dirección 0x48: el programa le pregunta cuántos grados hay.', 'LM75 temperature sensor at address 0x48: the sketch asks it how many degrees it is.', 'bottom'),
     c('PB1', 'Se prende cuando hacen 30 grados o más.', 'It turns on at 30 degrees or more.', 'top'),
   ],
+  'ex-tiny-spi': [
+    c('u:PB0', 'PB0 es DI (data in): por aquí vuelve la respuesta de la memoria. Es el MISO de SPI.', 'PB0 is DI (data in): the answer of the memory comes back here. It is the MISO of SPI.', 'right'),
+    c('u:PB1', 'PB1 es DO (data out): por aquí el ATtiny le manda bytes a la memoria. Es el MOSI.', 'PB1 is DO (data out): the ATtiny sends bytes to the memory here. It is the MOSI.', 'right'),
+    c('u:PB2', 'PB2 es USCK: el reloj, que el programa mueve a mano con el USI.', 'PB2 is USCK: the clock, which the sketch moves by hand with the USI.', 'right'),
+    c('u:PB3', 'PB3 es CS: el programa lo baja para hablarle a la memoria. No es parte del USI, es un pin común.', 'PB3 is CS: the sketch pulls it low to talk to the memory. It is not part of the USI, just a plain pin.', 'left'),
+    c('m', 'Memoria EEPROM de 32 kB: guarda «MICRO LAB» en los primeros bytes.', '32 kB EEPROM: it keeps "MICRO LAB" in its first bytes.', 'bottom'),
+    c('PB4', 'Se prende si lo que el programa leyó de vuelta es igual a lo que escribió.', 'It turns on if what the sketch read back is the same as what it wrote.', 'top'),
+  ],
   'ex-tiny-knob': [
     c('P1', 'Perilla (potenciómetro): da un valor de 0 a 1023. Girala con el mouse o la rueda.', 'Knob (potentiometer): gives a value from 0 to 1023. Turn it with the mouse or the wheel.', 'top'),
     c('u:A1', 'A1 (PB2) es una entrada analógica: analogRead la convierte en un número.', 'A1 (PB2) is an analog input: analogRead turns it into a number.', 'left'),
@@ -380,6 +388,7 @@ export const GROUPS: Record<string, Group[]> = {
   'ex-seg7': [g('A mano', 'By hand', ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'hand']), g('Con constantes', 'With constants', ['one', 'zero', 'fixed'])],
   'ex-ring': [g('El anillo', 'The ring', ['n1', 'n2', 'n3'])],
   'ex-oled-spi': [g('Bus SPI', 'SPI bus', ['d']), g('Analizador', 'Analyzer', ['sck', 'mosi', 'dc'])],
+  'ex-tiny-spi': [g('Bus SPI', 'SPI bus', ['m']), g('Analizador', 'Analyzer', ['sck', 'mosi', 'miso'])],
   'ex-eeprom': [g('Bus SPI', 'SPI bus', ['m']), g('Analizador', 'Analyzer', ['sck', 'mosi', 'miso'])],
   'ex-pico-eeprom': [g('Bus SPI', 'SPI bus', ['m']), g('Analizador', 'Analyzer', ['sck', 'mosi', 'miso'])],
 };
