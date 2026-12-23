@@ -126,7 +126,7 @@ With «Signal propagation» set to something other than instant, every gate answ
 
 ## Notes in the examples
 
-Every example opens with notes above the circuit that say what it does and how to try it. They follow the interface language. Select one and use the name box to edit it; once you change it, it becomes plain text in your copy.
+Every example opens with notes that say what it does and how to try it: in a column above the circuit, beside it or in a gap of it, wherever the example opens at the biggest zoom without covering a part or a wire. They follow the interface language. Select one and use the name box to edit it; once you change it, it becomes plain text in your copy.
 
 ### Frames and notes that point
 

@@ -219,8 +219,21 @@ function rom(id: string, name: string, words: number[]): ChipDef {
   for (const [name, bit] of outputs) {
     const lines = [...Array(8).keys()].filter((a) => ((words[a] ?? 0) >> bit) & 1).map((a) => `w${a}`);
     if (!lines.length) parts.push([`${name}-low`, 'low']);
-    lines.slice(1).forEach((line, i) => parts.push([`${name}-or${i}`, 'or', i ? `${name}-or${i - 1}` : lines[0], line]));
-    parts.push([name, 'led', !lines.length ? `${name}-low` : lines.length === 1 ? lines[0] : `${name}-or${lines.length - 2}`]);
+    // The lines are joined in pairs, level by level (a tree, not a chain), so that the circuit stays narrow.
+    let level = lines;
+    let n = 0;
+    while (level.length > 1) {
+      const next: string[] = [];
+      for (let i = 0; i < level.length; i += 2) {
+        if (i + 1 === level.length) next.push(level[i]);
+        else {
+          parts.push([`${name}-or${n}`, 'or', level[i], level[i + 1]]);
+          next.push(`${name}-or${n++}`);
+        }
+      }
+      level = next;
+    }
+    parts.push([name, 'led', !lines.length ? `${name}-low` : level[0]]);
   }
   return chip(id, name, parts);
 }
@@ -436,8 +449,12 @@ const cpuRam = (() => {
     Object.assign(at, { [`rm${i}`]: [1500, 60 + i * 180], [`I${i}`]: [1760, 60 + i * 180], [`M${i}`]: [1760, 120 + i * 180], [`B${i}`]: [1880, 60 + i * 180], [`A${i}`]: [1880, 120 + i * 180] });
   }
   for (let i = 0; i < 3; i++) Object.assign(at, { [`j${i}`]: [420, 700 + i * 60], [`k${i}`]: [540, 700 + i * 60], [`n${i}`]: [660, 700 + i * 60] });
-  // The processor below, the program memory above it.
-  for (const spot of Object.values(at)) spot[1] += 1100;
+  // The processor below, the program memory above it; the right half of the processor (the multiplexers, the adder and the
+  // accumulator) goes beside the memory instead, so that the whole fits a screen with a shape closer to its own.
+  for (const spot of Object.values(at)) {
+    if (spot[0] >= 1500) Object.assign(spot, [spot[0] + 160, spot[1]]);
+    else spot[1] += 1100;
+  }
   for (let a = 0; a < 8; a++) {
     at[`l${a}`] = [600, 60 + a * 60];
     at[`w${a}`] = [720, 60 + a * 60];
@@ -476,9 +493,9 @@ clockAt(cpuRam, 1);
 // Two rows instead of one long one, so that the whole computer fits on the screen at a readable size: the counter and the
 // program memory on top, the accumulator loop below.
 place(cpu, {
-  CLK: [60, 560], nclk: [200, 560], p0: [340, 560], p1: [520, 560], p2: [700, 560], rom: [900, 560],
-  a0: [60, 800], a1: [60, 870], a2: [60, 940], a3: [60, 1010], zero: [60, 1080],
-  add: [260, 800], acc: [460, 800], shown: [660, 800], hex: [860, 800], ADD: [860, 940], PC0: [860, 1020], PC1: [860, 1100], PC2: [860, 1180],
+  CLK: [60, 40], nclk: [200, 40], p0: [340, 40], p1: [520, 40], p2: [700, 40], rom: [900, 40],
+  a0: [60, 280], a1: [60, 350], a2: [60, 420], a3: [60, 490], zero: [60, 560],
+  add: [260, 280], acc: [460, 280], shown: [660, 280], hex: [860, 280], ADD: [860, 420], PC0: [860, 500], PC1: [860, 580], PC2: [860, 660],
 });
 
 /** An example with an Arduino running one of the built-in programs. */

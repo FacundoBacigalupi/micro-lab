@@ -2,8 +2,7 @@
 
 ## Gates
 
-- [ ] The computer with memory (`ex-cpu-ram`) opens at 27 % (2600 px wide, program memory above the processor) and its notes and arrows were only looked at once in a browser: shorten the notes or put them beside the circuit
-- [ ] Annotations of the heavy examples (more than 120 wires, like `ex-cpu-jump`): the notes are placed without avoiding the wires, so an arrow can cross one
+- [ ] Three big examples still open below 50 % in a laptop-sized window: the computer with memory (`ex-cpu-ram`, about 30 %, 450 wires in 2700 × 2100 px), the one with jumps (about 40 %) and, with its callouts, the program memory (`ex-rom-8`, 55 %). Their notes now sit in a gap of the circuit; only a more compact layout of the circuits themselves would raise them
 - [ ] Compare the wires of the existing examples before and after the faster router (the tests pass, but nobody has looked at them side by side)
 - [ ] Look at the broken D latch challenge (`fix-d-latch`) in a browser (the flip-flop one was looked at)
 
@@ -36,13 +35,10 @@ Everyone hosts it on their own machine, so it has to be easy to install and open
 Left over from the last round of work: each one can be fixed without a design decision.
 
 - [ ] The Pico chip sits idle until its emulator arrives (a moment after the first Pico appears) and does not show that it is loading; show it, and keep the idle chip from answering I²C or SPI as if nobody were there
-- [ ] The test of the arrows does not look at wires: an arrow can still run over one. In the Pico EEPROM example the four arrows to the pins run along the edge of the notes; spread them
-- [ ] The minimal computer is still small when opened (42 %) because its seven explanatory notes take half of the height: put the notes beside the circuit, or in fewer lines
 - [ ] Only the selection of the active tab is remembered between visits; keep one per tab
 - [ ] The OLED on SPI only has an Arduino example: add one for the Pico, and a reset pin (RES)
 - [ ] Not seen in a browser yet: the sensor of the Pico, the clock at midnight (Uno and Pico) and the single dots of the OLED
 - [ ] Keyboard navigation of the side panel (arrow keys through the folders and parts, Enter to place one)
 - [ ] The notes of every annotated example take a lot of room at the top: check the zoom at which each example opens and shrink the ones below 50 %
-- [ ] The clocks of the examples (counters, registers, waves, the CPU) all follow the default 1 Hz since each clock got its own frequency: give each example a frequency that suits it and check that its notes do not name a rate that is no longer true
 - [ ] The I²C bus is fixed at 100 kHz and the devices cannot stretch the clock: take the speed from the controller (`Wire.setClock`, TWBR) and let a device hold SCL low
 - [ ] At ×10 a busy board (the Pico, a heavy Uno sketch) cannot keep up with the page: measure it, and either lower the speed shown as available for a circuit with a board or run the boards in smaller steps
