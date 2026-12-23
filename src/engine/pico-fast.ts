@@ -1,4 +1,6 @@
 import type { RP2040 } from 'rp2040js';
+import { compileBlock, type Block, type BlockEnv } from './pico-blocks';
+import { CONDITIONS, FLASH_START, HEAD, NEVER, Op, RAM_START } from './pico-ops';
 
 /** The clock the chip creates for itself: a counter of simulated nanoseconds with alarms. */
 export interface SimClock {
@@ -10,99 +12,11 @@ export interface SimClock {
   createAlarm(callback: () => void): { schedule(deltaNanos: number): void };
 }
 
-const FLASH_START = 0x10000000;
-const RAM_START = 0x20000000;
-
-/**
- * The instructions of the fast path, as the decoder numbers them. They are written in the `switch` of `run` as plain numbers
- * in the same order, because a `switch` over literal numbers becomes a jump table and one over names may not.
- */
-const enum Op {
-  Undecoded = 0,
-  Stop = 1, // anything the fast path does not run: the long way takes it
-  LslI = 2,
-  LsrI = 3,
-  AsrI = 4,
-  AddR = 5,
-  SubR = 6,
-  AddI3 = 7,
-  SubI3 = 8,
-  MovI = 9,
-  CmpI = 10,
-  AddI8 = 11,
-  SubI8 = 12,
-  And = 13,
-  Eor = 14,
-  LslR = 15,
-  LsrR = 16,
-  AsrR = 17,
-  Adc = 18,
-  Sbc = 19,
-  Ror = 20,
-  Tst = 21,
-  Rsb = 22,
-  Cmp = 23,
-  Cmn = 24,
-  Orr = 25,
-  Mul = 26,
-  Bic = 27,
-  Mvn = 28,
-  AddH = 29,
-  AddSp = 30, // ADD SP, Rm: the stack pointer stays aligned
-  CmpH = 31,
-  MovH = 32,
-  MovSp = 33,
-  Bx = 34,
-  Blx = 35,
-  Adr = 36,
-  AddSpI = 37, // ADD Rd, sp, #imm
-  SpAdd = 38, // ADD sp, sp, #imm
-  SpSub = 39,
-  Sxth = 40,
-  Sxtb = 41,
-  Uxth = 42,
-  Uxtb = 43,
-  Push = 44,
-  Pop = 45,
-  PopPc = 46,
-  Nop = 47,
-  Bcc = 48,
-  B = 49,
-  Bl = 50,
-  MemI = 51, // loads and stores: address from a register and an immediate
-  MemR = 52, // ... from two registers
-  MemSp = 53, // ... from the stack pointer and an immediate
-  MemLit = 54, // ... from a fixed address (LDR Rt, [pc, #imm], worked out when decoded)
-  Rev = 55,
-  Rev16 = 56,
-  Revsh = 57,
-}
+/** How many times the program reaches a place by a jump before it is compiled into a block. */
+const HOT = 24;
 
 /** The kind of access of the loads and stores with a register offset, by bits 11-9 of the instruction. */
 const MEMORY_KINDS = [1, 2, 3, 7, 4, 5, 6, 8];
-
-/** For each condition code, the flag combinations (bit 3 N, bit 2 Z, bit 1 C, bit 0 V) in which it holds. */
-const CONDITIONS = new Int32Array(16);
-for (let cond = 0; cond < 15; cond++) {
-  for (let flags = 0; flags < 16; flags++) {
-    const n = !!(flags & 8);
-    const z = !!(flags & 4);
-    const c = !!(flags & 2);
-    const v = !!(flags & 1);
-    let holds = false;
-    switch (cond >> 1) {
-      case 0: holds = z; break;
-      case 1: holds = c; break;
-      case 2: holds = n; break;
-      case 3: holds = v; break;
-      case 4: holds = c && !z; break;
-      case 5: holds = n === v; break;
-      case 6: holds = n === v && !z; break;
-      default: holds = true;
-    }
-    if (cond & 1 && cond !== 15 ? !holds : holds) CONDITIONS[cond] |= 1 << flags;
-  }
-}
 
 /**
  * The fast path of the Pico: it runs the instructions of a busy loop (moves, arithmetic, logic, shifts, compares, branches, and loads
@@ -117,6 +31,8 @@ for (let cond = 0; cond < 15; cond++) {
 export class PicoFast {
   /** The length of one cycle of the system clock; the chip changes it when the program sets the clock. */
   cycleNanos: number;
+  /** Turn off to run only the table of decoded instructions, without compiling blocks (the tests compare the ways). */
+  blocksEnabled = true;
   private readonly core: RP2040["core"];
   private readonly r: Uint32Array;
   private readonly flash16: Uint16Array;
@@ -127,6 +43,11 @@ export class PicoFast {
   /** Per halfword of the program: the instruction number (bits 0-7), registers (4 bits each from bit 8) and the access kind (bits 20-23); 0 when not decoded yet. */
   private readonly ins: Uint32Array;
   private readonly imm: Int32Array;
+  /** The compiled blocks by the halfword they start at, how often each place was reached, and where a block leaves the flags and the next program counter. */
+  private readonly blocks: (Block | undefined)[];
+  private readonly heat: Uint8Array;
+  private readonly state = new Float64Array(2);
+  private readonly env: BlockEnv;
   /** How many bytes of the flash from its start the tables cover: the program, and nothing else is ever run here. */
   private readonly bytes: number;
 
@@ -147,6 +68,17 @@ export class PicoFast {
     this.bytes = Math.min(programBytes + 4, chip.flash.length);
     this.ins = new Uint32Array(this.bytes >> 1);
     this.imm = new Int32Array(this.bytes >> 1);
+    this.blocks = new Array<Block | undefined>(this.bytes >> 1).fill(undefined);
+    this.heat = new Uint8Array(this.bytes >> 1);
+    this.env = {
+      entryAt: (index) => this.ins[index] || this.decode(index),
+      imm: this.imm,
+      limit: this.bytes >> 1,
+      ramBytes: this.ram8.length,
+      flashBytes: this.flash16.length * 2,
+      flash32: this.flash32,
+      arrays: { r: this.r, ram8: this.ram8, ram16: this.ram16, ram32: this.ram32, flash16: this.flash16, flash32: this.flash32, st: this.state },
+    };
     // A store to the flash through the chip (a program writing its own code, or a copy by the DMA) must not leave stale instructions behind.
     const target = chip as unknown as Record<string, (address: number, value: number) => void>;
     for (const [name, size] of [['writeUint32', 4], ['writeUint16', 2], ['writeUint8', 1]] as const) {
@@ -158,12 +90,26 @@ export class PicoFast {
     }
   }
 
-  /** Forgets what was decoded for the `size` bytes at `address` (and the halfword before, which may be the first half of a BL). */
+  /**
+   * Forgets what was decoded, and every block, when the `size` bytes at `address` are part of the program: a block holds the literals and the
+   * jumps of the code it came from, so there is no telling which ones a write touches. Writing to the flash is rare.
+   */
   invalidate(address: number, size: number): void {
     const offset = address & 0xffffff;
-    const from = Math.max(0, (offset >> 1) - 1);
-    const to = Math.min(this.ins.length - 1, (offset + size - 1) >> 1);
-    for (let i = from; i <= to; i++) this.ins[i] = 0;
+    // The halfword before may be the first half of a BL.
+    if ((offset >> 1) - 1 >= this.ins.length || size <= 0) return;
+    this.ins.fill(0);
+    this.blocks.fill(undefined);
+    this.heat.fill(0);
+  }
+
+  /** Makes the block that starts at `index`; when it is not worth it, the place is marked so that it is not tried again. */
+  private compile(index: number): void {
+    const block = compileBlock(this.env, index);
+    if (block) {
+      this.blocks[index] = block;
+      this.ins[index] |= HEAD;
+    } else this.ins[index] |= NEVER;
   }
 
   /** Works out the entry of the halfword at `index`. */
@@ -379,7 +325,7 @@ export class PicoFast {
    * ran any (the caller runs the next one the long way when it did not).
    */
   run(end: number): boolean {
-    const { core, clock, r, ins, imm, flash16, flash32, ram8, ram16, ram32, bytes } = this;
+    const { core, clock, r, ins, imm, flash16, flash32, ram8, ram16, ram32, bytes, blocks, heat, state } = this;
     if (core.interruptsUpdated) return false;
     // The program can change the clock with an access to a peripheral, so this is read again after each one.
     let cycleNanos = this.cycleNanos;
@@ -391,6 +337,9 @@ export class PicoFast {
     let budget = (Math.min(end, clock.nextAlarm ? clock.nextAlarm.nanos : Infinity) - clock.nanos) / cycleNanos;
     let cycles = 0;
     let ran = false;
+    // Whether the instruction is where a jump went: the places that are reached often are compiled into blocks.
+    const blocksOn = this.blocksEnabled;
+    let fresh = blocksOn;
     loop: while (cycles < budget) {
       // Only the program in the flash is run here; anywhere else (RAM, the boot ROM) goes the long way.
       const offset = pc - FLASH_START;
@@ -398,6 +347,25 @@ export class PicoFast {
       const index = offset >> 1;
       let entry = ins[index];
       if (entry === 0) entry = this.decode(index);
+      if (fresh && blocksOn) {
+        fresh = false;
+        if ((entry & (HEAD | NEVER)) === 0 && ++heat[index] === HOT) {
+          this.compile(index);
+          entry = ins[index];
+        }
+        if (entry & HEAD) {
+          state[0] = flags;
+          const used = blocks[index]!(budget - cycles);
+          if (used > 0) {
+            cycles += used;
+            pc = state[1];
+            flags = state[0];
+            ran = true;
+            fresh = true;
+            continue;
+          }
+        }
+      }
       const a = (entry >> 8) & 0xf;
       const b = (entry >> 12) & 0xf;
       let memKind = 0; // 1..3: store word, halfword, byte; 4..8: load word, halfword, byte, signed byte, signed halfword
@@ -671,6 +639,7 @@ export class PicoFast {
           pc = target & ~1;
           cycles += 2;
           ran = true;
+          fresh = true;
           continue;
         }
         case 35: {
@@ -681,6 +650,7 @@ export class PicoFast {
           pc = target & ~1;
           cycles += 2;
           ran = true;
+          fresh = true;
           continue;
         }
         case 36: // Adr: ADR Rd, label
@@ -748,6 +718,7 @@ export class PicoFast {
           pc = target & ~1;
           cycles += 3 + a;
           ran = true;
+          fresh = true;
           continue;
         }
         case 47: // Nop
@@ -761,17 +732,20 @@ export class PicoFast {
             cycles++;
           }
           ran = true;
+          fresh = true;
           continue;
         case 49: // B
           pc = imm[index];
           cycles += 2;
           ran = true;
+          fresh = true;
           continue;
         case 50: // Bl
           r[14] = (pc + 4) | 1;
           pc = imm[index];
           cycles += 3;
           ran = true;
+          fresh = true;
           continue;
         case 51: // MemI
           memKind = (entry >> 20) & 0xf;
@@ -875,6 +849,7 @@ export class PicoFast {
           if (!store) r[reg] = memKind === 7 ? (value << 24) >> 24 : memKind === 8 ? (value << 16) >> 16 : value;
           pc += 2;
           cycles += 1 + extra;
+          fresh = true;
           // An interrupt that the access raised is taken before the next instruction, by the full decoder.
           if (core.interruptsUpdated) break;
           continue;

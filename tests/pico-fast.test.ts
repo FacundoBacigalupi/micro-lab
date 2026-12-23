@@ -1,0 +1,338 @@
+import { beforeAll, describe, expect, it } from 'vitest';
+import { loadPico } from '../src/engine/pico';
+import type { Mcu } from '../src/engine/mcu';
+
+// The fast path of the Pico has two layers above the full decoder: a table of decoded instructions, and blocks compiled from the places
+// that jumps reach often. Both must give exactly what the full decoder gives: registers, flags, RAM and time, whatever the slices
+// the simulation is cut into, with alarms and interrupts landing anywhere, and after the program changes its own code.
+
+const FLASH = 0x10000000;
+const RAM = 0x20000000;
+
+type Way = 'full' | 'table' | 'blocks';
+type Inner = {
+  fast: boolean;
+  fastPath: { blocksEnabled: boolean; blocks: unknown[] };
+  chip: { core: { registers: Uint32Array; N: boolean; Z: boolean; C: boolean; V: boolean }; sram: Uint8Array; writeUint32(address: number, value: number): void };
+  clock: { nanos: number };
+};
+
+let createPico: (program: number[], start: number) => Mcu;
+beforeAll(async () => {
+  createPico = (await loadPico()).createPico;
+});
+
+/** Words from halfwords, little-endian, padded. */
+function words(halves: number[]): number[] {
+  const out: number[] = [];
+  for (let i = 0; i < halves.length; i += 2) out.push((((halves[i + 1] ?? 0xe7fe) << 16) | halves[i]) >>> 0);
+  return out;
+}
+
+/** A small deterministic random generator (mulberry32). */
+function random(seed: number): () => number {
+  return () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// The instructions the programs are made of.
+const t = {
+  movs: (rd: number, imm: number) => 0x2000 | (rd << 8) | imm,
+  cmpi: (rn: number, imm: number) => 0x2800 | (rn << 8) | imm,
+  addi8: (rd: number, imm: number) => 0x3000 | (rd << 8) | imm,
+  subi8: (rd: number, imm: number) => 0x3800 | (rd << 8) | imm,
+  adds: (rd: number, rn: number, rm: number) => 0x1800 | (rm << 6) | (rn << 3) | rd,
+  subs: (rd: number, rn: number, rm: number) => 0x1a00 | (rm << 6) | (rn << 3) | rd,
+  addi3: (rd: number, rn: number, imm: number) => 0x1c00 | (imm << 6) | (rn << 3) | rd,
+  subi3: (rd: number, rn: number, imm: number) => 0x1e00 | (imm << 6) | (rn << 3) | rd,
+  lsli: (rd: number, rm: number, imm: number) => (imm << 6) | (rm << 3) | rd,
+  lsri: (rd: number, rm: number, imm: number) => 0x0800 | (imm << 6) | (rm << 3) | rd,
+  asri: (rd: number, rm: number, imm: number) => 0x1000 | (imm << 6) | (rm << 3) | rd,
+  alu: (op: number, rd: number, rm: number) => 0x4000 | (op << 6) | (rm << 3) | rd,
+  hi: (op: number, rd: number, rm: number) => 0x4400 | (op << 8) | ((rd & 8) << 4) | (rm << 3) | (rd & 7),
+  ldrLit: (rt: number, imm: number) => 0x4800 | (rt << 8) | imm,
+  memReg: (op: number, rt: number, rn: number, rm: number) => 0x5000 | (op << 9) | (rm << 6) | (rn << 3) | rt,
+  memImm: (op: number, rt: number, rn: number, imm5: number) => op | (imm5 << 6) | (rn << 3) | rt,
+  strSp: (rt: number, imm8: number) => 0x9000 | (rt << 8) | imm8,
+  ldrSp: (rt: number, imm8: number) => 0x9800 | (rt << 8) | imm8,
+  adr: (rd: number, imm8: number) => 0xa000 | (rd << 8) | imm8,
+  addSpi: (rd: number, imm8: number) => 0xa800 | (rd << 8) | imm8,
+  spAdd: (imm7: number) => 0xb000 | imm7,
+  spSub: (imm7: number) => 0xb080 | imm7,
+  ext: (op: number, rd: number, rm: number) => 0xb200 | (op << 6) | (rm << 3) | rd,
+  rev: (op: number, rd: number, rm: number) => 0xba00 | (op << 6) | (rm << 3) | rd,
+  push: (list: number, lr: boolean) => 0xb400 | (lr ? 0x100 : 0) | list,
+  pop: (list: number, pc: boolean) => 0xbc00 | (pc ? 0x100 : 0) | list,
+  nop: () => 0xbf00,
+  bcc: (cond: number, from: number, to: number) => 0xd000 | (cond << 8) | (((to - from - 4) >> 1) & 0xff),
+  b: (from: number, to: number) => 0xe000 | (((to - from - 4) >> 1) & 0x7ff),
+  bl: (from: number, to: number): [number, number] => {
+    const offset = (to - from - 4) >> 1;
+    const s = (offset >> 23) & 1;
+    const i1 = (offset >> 22) & 1;
+    const i2 = (offset >> 21) & 1;
+    return [0xf000 | (s << 10) | ((offset >> 11) & 0x3ff), 0xd000 | ((1 - (i1 ^ s)) << 13) | ((1 - (i2 ^ s)) << 11) | (offset & 0x7ff)];
+  },
+  bx: (rm: number) => 0x4700 | (rm << 3),
+  blx: (rm: number) => 0x4780 | (rm << 3),
+  loop: 0xe7fe,
+};
+
+/**
+ * A program of random instructions that runs forever: it sets the registers from a table, then repeats a body of ALU instructions,
+ * loads and stores, forward branches, counted loops and calls to small functions. R5 and R6 point into the RAM, R4 is a small offset
+ * and none of them is written; the stack pointer is in the RAM too.
+ */
+function randomProgram(seed: number): number[] {
+  const next = random(seed);
+  const pick = (n: number) => Math.floor(next() * n);
+  const dest = () => [0, 1, 2, 3, 7][pick(5)];
+  const source = () => [0, 1, 2, 3, 4, 7][pick(6)];
+  const code: number[] = [];
+  const pc = () => FLASH + code.length * 2;
+  const initial = [0, 1, 2, 3, 7].map(() => (next() < 0.3 ? pick(256) : (next() * 4294967296) >>> 0));
+  // Halfwords 0-9 load the registers from the constants at 12-29, and 10 jumps over them to the body at 30.
+  const table = 12;
+  const literals = [...initial.slice(0, 4), RAM + 0x400, RAM + 0x800, initial[4], pick(2) ? pick(30) : 2 * pick(15), RAM + 0xc00];
+  const load = (slot: number, rt: number, index: number) => t.ldrLit(rt, (FLASH + (table + index * 2) * 2 - ((FLASH + slot * 2 + 4) & ~3)) >> 2);
+  code.push(load(0, 0, 0), load(1, 1, 1), load(2, 2, 2), load(3, 3, 3), load(4, 5, 4), load(5, 6, 5));
+  code.push(load(6, 7, 8), t.hi(2, 13, 7)); // the stack pointer through R7
+  code.push(load(8, 7, 6), load(9, 4, 7));
+  code.push(t.b(FLASH + 20, FLASH + 60));
+  code.push(t.nop());
+  for (const value of literals) code.push(value & 0xffff, (value >>> 16) & 0xffff);
+  const body = code.length;
+  const calls: number[] = []; // where the BL instructions are, to patch
+  const item = () => {
+    const kind = pick(20);
+    const rd = dest();
+    const rm = source();
+    const rn = source();
+    switch (kind) {
+      case 0: code.push(t.movs(rd, pick(256))); break;
+      case 1: code.push(t.adds(rd, rn, rm)); break;
+      case 2: code.push(t.subs(rd, rn, rm)); break;
+      case 3: code.push(t.addi3(rd, rn, pick(8))); break;
+      case 4: code.push(t.subi3(rd, rn, pick(8))); break;
+      case 5: code.push(t.addi8(rd, pick(256))); break;
+      case 6: code.push(t.subi8(rd, pick(256))); break;
+      case 7: code.push(t.cmpi(rn, pick(256))); break;
+      case 8: code.push([t.lsli, t.lsri, t.asri][pick(3)](rd, rm, pick(32))); break;
+      case 9: code.push(t.alu(pick(16), rd, rm)); break; // the register-to-register group (CMP and TST write no register, which is fine)
+      case 10: code.push(t.hi(pick(3), pick(2) ? rd : 8 + pick(2), pick(2) ? rm : 8 + pick(2))); break; // ADD, CMP and MOV on high registers
+      case 11: code.push(t.ext(pick(4), rd, rm)); break;
+      case 12: code.push(t.rev([0, 1, 3][pick(3)], rd, rm)); break;
+      case 13: code.push(t.memImm([0x6000, 0x6800, 0x7000, 0x7800, 0x8000, 0x8800][pick(6)], rd, 5 + pick(2), pick(8))); break; // a word, halfword or byte of the RAM
+      case 14: code.push(t.memReg(pick(8), rd, 5 + pick(2), 4)); break; // by register from R4, which is small and sometimes odd: unaligned accesses leave the fast path
+      case 15: code.push(pick(2) ? t.strSp(rd, pick(8)) : t.ldrSp(rd, pick(8))); break;
+      case 16: {
+        // A forward branch over a few instructions.
+        const skip = 1 + pick(3);
+        const at = code.length;
+        code.push(0);
+        for (let i = 0; i < skip; i++) code.push([t.adds(dest(), source(), source()), t.movs(dest(), pick(256)), t.alu(0, dest(), source())][pick(3)]);
+        code[at] = pick(5) === 0 ? t.b(FLASH + at * 2, pc()) : t.bcc(pick(14), FLASH + at * 2, pc());
+        break;
+      }
+      case 17: {
+        // A counted loop that runs a few times: a block that jumps to itself.
+        code.push(t.movs(3, 2 + pick(40)));
+        const top = pc();
+        const inner = 1 + pick(3);
+        for (let i = 0; i < inner; i++) {
+          const d = dest();
+          code.push([t.adds(d === 3 ? 0 : d, source(), source()), t.alu(1, 0, 1), t.lsli(1, 1, 1 + pick(5))][pick(3)]);
+        }
+        code.push(t.subi8(3, 1));
+        code.push(t.bcc(1, pc(), top));
+        break;
+      }
+      case 18:
+        // A call to a function (placed after the body).
+        calls.push(code.length);
+        code.push(0, 0);
+        break;
+      default: code.push(t.nop()); break;
+    }
+  };
+  const count = 25 + pick(40);
+  for (let i = 0; i < count; i++) item();
+  // Back to the start of the body.
+  code.push(t.b(pc(), FLASH + body * 2));
+  // The functions: a few instructions and a return, by BX LR or by POP {PC}.
+  const targets: number[] = [];
+  for (let f = 0; f < 3; f++) {
+    targets.push(pc());
+    const viaStack = pick(2) === 0;
+    if (viaStack) code.push(t.push(0x80, true));
+    const inner = 1 + pick(6);
+    for (let i = 0; i < inner; i++) code.push([t.adds(dest(), source(), source()), t.alu(pick(16), dest(), source()), t.memImm(0x6000, dest(), 6, pick(8)), t.lsli(dest(), source(), pick(32))][pick(4)]);
+    code.push(viaStack ? t.pop(0x80, true) : t.bx(14));
+  }
+  for (const at of calls) {
+    const [first, second] = t.bl(FLASH + at * 2, targets[pick(targets.length)]);
+    code[at] = first;
+    code[at + 1] = second;
+  }
+  return words(code);
+}
+
+/** Runs a program in one of the three ways and returns everything that can tell them apart. */
+function run(program: number[], way: Way, slices: number[], actions: Record<number, (chip: Inner) => void> = {}) {
+  const chip = createPico(program, 0);
+  const inner = chip as unknown as Inner;
+  inner.fast = way !== 'full';
+  inner.fastPath.blocksEnabled = way === 'blocks';
+  const times: number[] = [];
+  chip.onChange = (time) => times.push(time);
+  slices.forEach((until, i) => {
+    chip.run(until);
+    actions[i]?.(inner);
+  });
+  const { core, sram } = inner.chip;
+  let sum = 0;
+  for (let i = 0; i < sram.length; i++) sum = (sum * 31 + sram[i]) >>> 0;
+  const counter = sram[0x300] | (sram[0x301] << 8);
+  return { registers: [...core.registers], flags: [core.N, core.Z, core.C, core.V], nanos: inner.clock.nanos, ram: sum, times, counter, blocks: inner.fastPath.blocks.filter(Boolean).length };
+}
+
+const slicesOf = (seed: number, total: number) => {
+  const next = random(seed);
+  const out: number[] = [];
+  for (let t = 0.1; t < total; t += 0.013 + next() * 0.2) out.push(t);
+  return out;
+};
+
+describe('Pico fast path against the full decoder', () => {
+  it('gives the same registers, flags, RAM and time for random programs, cut into slices of any size', { timeout: 300_000 }, () => {
+    let compiled = 0;
+    for (let seed = 1; seed <= 40; seed++) {
+      const program = randomProgram(seed);
+      const slices = slicesOf(seed * 7, 0.6);
+      const full = run(program, 'full', slices);
+      const table = run(program, 'table', slices);
+      const blocks = run(program, 'blocks', slices);
+      expect({ seed, ...table, blocks: 0 }).toEqual({ seed, ...full, blocks: 0 });
+      expect({ seed, ...blocks, blocks: 0 }).toEqual({ seed, ...full, blocks: 0 });
+      compiled += blocks.blocks;
+    }
+    // The programs repeat their body, so blocks must have been made, or the test would prove nothing.
+    expect(compiled).toBeGreaterThan(100);
+  });
+
+  it('drops the decoded instructions and the blocks when the code in the flash is written', { timeout: 120_000 }, () => {
+    // A loop that adds 1 to R0; after a while the ADDS #1 is overwritten by ADDS #3 from outside, as a DMA transfer or a debugger would.
+    const program = words([t.movs(0, 0), t.addi8(0, 1), t.nop(), t.b(FLASH + 6, FLASH + 2), t.loop]);
+    const slices = [0.2, 0.4, 0.6, 0.8];
+    const edit = (chip: Inner) => chip.chip.writeUint32(FLASH, (t.movs(0, 0) | (t.addi8(0, 3) << 16)) >>> 0);
+    const results = (['full', 'table', 'blocks'] as const).map((way) => run(program, way, slices, { 1: edit }));
+    expect(results[1]).toEqual(results[0]);
+    expect({ ...results[2], blocks: 0 }).toEqual({ ...results[0], blocks: 0 });
+    expect(results[2].blocks).toBeGreaterThan(0);
+    // The loop was not run with 1 for all of the time.
+    expect(results[0].registers[0]).not.toBe(0);
+  });
+
+  it('follows a program that changes its own code with a store to the flash', { timeout: 120_000 }, () => {
+    const at = (n: number) => FLASH + n * 2;
+    const code: number[] = [];
+    code.push(0, 0); // the loads of R1 and R2, patched below
+    code.push(t.movs(0, 0), t.movs(3, 0));
+    const top = code.length;
+    code.push(t.addi8(0, 1), t.addi8(3, 1), t.cmpi(3, 200));
+    code.push(t.bcc(1, at(code.length), at(top)));
+    code.push(t.memImm(0x6000, 2, 1, 0)); // str r2,[r1]: overwrites the first two instructions of the loop
+    code.push(t.movs(3, 0));
+    code.push(t.b(at(code.length), at(top)));
+    while (code.length % 2) code.push(t.nop());
+    const literal = code.length;
+    code.push(at(top) & 0xffff, (at(top) >>> 16) & 0xffff); // the address of the loop
+    code.push(t.addi8(0, 5), t.addi8(3, 0)); // what goes there: R0 grows by 5 and R3 stays
+    code[0] = t.ldrLit(1, (at(literal) - ((at(0) + 4) & ~3)) >> 2);
+    code[1] = t.ldrLit(2, (at(literal + 2) - ((at(1) + 4) & ~3)) >> 2);
+    const program = words(code);
+    const slices = slicesOf(3, 0.4);
+    const results = (['full', 'table', 'blocks'] as const).map((way) => run(program, way, slices));
+    expect(results[1]).toEqual(results[0]);
+    expect({ ...results[2], blocks: 0 }).toEqual({ ...results[0], blocks: 0 });
+    // R0 passed 200 with steps of 1 and then went on with steps of 5, a long way past anything the old loop could give.
+    expect(results[0].registers[0]).toBeGreaterThan(400);
+    expect(results[2].blocks).toBeGreaterThan(0);
+  });
+
+  it('takes timer interrupts in the middle of a compiled loop', { timeout: 300_000 }, () => {
+    // The vector table is at 0x100; alarm 0 of the timer goes off every 137 µs and its handler counts in RAM. The main loop keeps computing.
+    const TIMER = 0x40054000;
+    const code: number[] = new Array(0xe0).fill(t.nop());
+    const at = (n: number) => FLASH + n * 2;
+    // Halfwords: 0 setup and main loop, 0x40 handler, 0x80 vector table (32 entries), 0xc0 constants.
+    const lit = (n: number) => 0xc0 + n * 2;
+    const load = (slot: number, rt: number, n: number) => t.ldrLit(rt, (at(lit(n)) - ((at(slot) + 4) & ~3)) >> 2);
+    let s = 0;
+    const put = (value: number) => {
+      code[s++] = value;
+    };
+    put(load(s, 0, 0)); // r0 = the address of VTOR
+    put(load(s, 1, 1)); // r1 = the vector table
+    put(t.memImm(0x6000, 1, 0, 0));
+    put(load(s, 0, 2)); // r0 = the timer
+    put(t.movs(1, 1));
+    put(t.memImm(0x6000, 1, 0, 0x38 / 4)); // INTE = 1
+    put(load(s, 2, 3)); // r2 = NVIC ISER
+    put(t.memImm(0x6000, 1, 2, 0)); // enable interrupt 0
+    put(t.memImm(0x6800, 1, 0, 0x0c / 4)); // r1 = TIMELR
+    put(t.addi8(1, 137));
+    put(t.memImm(0x6000, 1, 0, 0x10 / 4)); // ALARM0
+    put(load(s, 4, 4)); // r4 = the counter, in RAM
+    put(t.movs(0, 0));
+    put(t.movs(1, 7));
+    put(t.movs(2, 3));
+    const loop = s;
+    put(t.adds(0, 0, 1));
+    put(t.alu(1, 1, 0));
+    put(t.lsli(2, 0, 3));
+    put(t.adds(3, 2, 1));
+    put(t.memImm(0x6000, 3, 4, 2));
+    put(t.memImm(0x6800, 2, 4, 2));
+    put(t.addi8(2, 1));
+    put(t.cmpi(2, 200));
+    put(t.bcc(1, at(s), at(loop)));
+    put(t.b(at(s), at(loop)));
+    // The handler clears the alarm, arms the next one and counts in RAM at [r4].
+    s = 0x40;
+    const handler = s;
+    put(load(s, 0, 2));
+    put(t.movs(1, 1));
+    put(t.memImm(0x6000, 1, 0, 0x34 / 4)); // INTR: clear
+    put(t.memImm(0x6800, 1, 0, 0x0c / 4));
+    put(t.addi8(1, 137));
+    put(t.memImm(0x6000, 1, 0, 0x10 / 4));
+    put(load(s, 2, 4));
+    put(t.memImm(0x6800, 3, 2, 0));
+    put(t.addi8(3, 1));
+    put(t.memImm(0x6000, 3, 2, 0));
+    put(t.bx(14)); // the return from the exception (0xfffffff9) goes back to the full decoder
+    // The vector table: the stack, then the exceptions; interrupt 0 is entry 16.
+    for (let i = 0; i < 32; i++) {
+      const value = i === 16 ? at(handler) | 1 : i === 0 ? RAM + 0x2000 : at(loop) | 1;
+      code[0x80 + i * 2] = value & 0xffff;
+      code[0x80 + i * 2 + 1] = (value >>> 16) & 0xffff;
+    }
+    [0xe000ed08, FLASH + 0x100, TIMER, 0xe000e100, RAM + 0x300].forEach((value, n) => {
+      code[lit(n)] = value & 0xffff;
+      code[lit(n) + 1] = (value >>> 16) & 0xffff;
+    });
+    const program = words(code);
+    const slices = slicesOf(11, 2.5);
+    const results = (['full', 'table', 'blocks'] as const).map((way) => run(program, way, slices));
+    // About 18 interrupts in 2.5 ms, and the fast ways must see the same ones at the same instructions.
+    expect(results[0].counter).toBeGreaterThan(10);
+    expect(results[1]).toEqual(results[0]);
+    expect({ ...results[2], blocks: 0 }).toEqual({ ...results[0], blocks: 0 });
+    expect(results[2].blocks).toBeGreaterThan(0);
+  });
+});
