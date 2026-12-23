@@ -37,6 +37,7 @@ const CROSS = 3;
 const OVERLAP = 40;
 const NEAR_PART = 2;
 const FOREIGN_PIN = 40;
+const WINDOW = 8; // cells of room around the box that holds both ends of a wire
 
 /** A plain three-segment wire, used while dragging and when there is no way through. */
 export function elbow(from: Point, to: Point): Point[] {
@@ -70,6 +71,12 @@ export function route(boxes: Box[], requests: Request[]): Point[][] {
         else base[y * cols + x] = NEAR_PART;
       }
     }
+  }
+
+  // A pin squeezed between two parts still has to be reachable: its stub cell is free even inside the margin of a neighbour.
+  for (const r of requests) {
+    blocked[cellOf(r.from) + (r.fromSide ?? 1)] = 0;
+    blocked[cellOf(r.to) + (r.toSide ?? -1)] = 0;
   }
 
   // The cell right after an output and right before an input belong to that net.
@@ -153,52 +160,62 @@ export function route(boxes: Box[], requests: Request[]): Point[][] {
     const heading = fromSide > 0 ? 0 : 2;
     const gx = goal % cols;
     const gy = Math.floor(goal / cols);
-    const estimate = (cell: number) => Math.abs((cell % cols) - gx) + Math.abs(Math.floor(cell / cols) - gy);
+    const estimate = (cell: number) => (Math.abs((cell % cols) - gx) + Math.abs(Math.floor(cell / cols) - gy));
 
-    best.fill(Infinity);
-    heapSize = 0;
-    best[start * 4 + heading] = 0;
-    parent[start * 4 + heading] = -1;
-    push(estimate(start), 0, start * 4 + heading);
     let end = -1;
+    const sx = start % cols;
+    const sy = Math.floor(start / cols);
+    // Most wires fit in a window around their two ends: search there first and widen it only if there is no way through.
+    for (const room of [WINDOW, WINDOW * 3, Infinity]) {
+      const x0 = Math.max(0, Math.min(sx, gx) - room);
+      const x1 = Math.min(cols - 1, Math.max(sx, gx) + room);
+      const y0 = Math.max(0, Math.min(sy, gy) - room);
+      const y1 = Math.min(rows - 1, Math.max(sy, gy) + room);
+      best.fill(Infinity);
+      heapSize = 0;
+      best[start * 4 + heading] = 0;
+      parent[start * 4 + heading] = -1;
+      push(estimate(start), 0, start * 4 + heading);
 
-    while (heapSize) {
-      pop();
-      const cost = topCost;
-      const state = topState;
-      if (cost > best[state]) continue;
-      const cell = state >> 2;
-      const dir = state & 3;
-      if (cell === goal) {
-        end = state;
-        break;
-      }
-      for (let next = 0; next < 4; next++) {
-        if (next === (dir + 2) % 4) continue;
-        const x = (cell % cols) + DIRS[next][0];
-        const y = Math.floor(cell / cols) + DIRS[next][1];
-        if (x < 0 || y < 0 || x >= cols || y >= rows) continue;
-        const to = y * cols + x;
-        if (blocked[to]) continue;
-        const axis = next & 1;
-        const along = used[to * 2 + axis];
-        const across = used[to * 2 + 1 - axis];
-        const shared = along?.has(net) ?? false;
-        let step = shared ? 0.5 : 1;
-        step += base[to];
-        if (next !== dir) step += TURN;
-        if (along && !shared) step += OVERLAP;
-        if (across && !across.has(net)) step += CROSS;
-        const owner = stubs.get(to);
-        if (owner !== undefined && owner !== net) step += FOREIGN_PIN;
-        const total = cost + step;
-        const key = to * 4 + next;
-        if (total < best[key]) {
-          best[key] = total;
-          parent[key] = state;
-          push(total + estimate(to), total, key);
+      while (heapSize) {
+        pop();
+        const cost = topCost;
+        const state = topState;
+        if (cost > best[state]) continue;
+        const cell = state >> 2;
+        const dir = state & 3;
+        if (cell === goal) {
+          end = state;
+          break;
+        }
+        for (let next = 0; next < 4; next++) {
+          if (next === (dir + 2) % 4) continue;
+          const x = (cell % cols) + DIRS[next][0];
+          const y = Math.floor(cell / cols) + DIRS[next][1];
+          if (x < x0 || y < y0 || x > x1 || y > y1) continue;
+          const to = y * cols + x;
+          if (blocked[to]) continue;
+          const axis = next & 1;
+          const along = used[to * 2 + axis];
+          const across = used[to * 2 + 1 - axis];
+          const shared = along?.has(net) ?? false;
+          let step = shared ? 0.5 : 1;
+          step += base[to];
+          if (next !== dir) step += TURN;
+          if (along && !shared) step += OVERLAP;
+          if (across && !across.has(net)) step += CROSS;
+          const owner = stubs.get(to);
+          if (owner !== undefined && owner !== net) step += FOREIGN_PIN;
+          const total = cost + step;
+          const key = to * 4 + next;
+          if (total < best[key]) {
+            best[key] = total;
+            parent[key] = state;
+            push(total + estimate(to), total, key);
+          }
         }
       }
+      if (end >= 0) break;
     }
 
     if (end < 0) {

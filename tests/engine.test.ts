@@ -578,6 +578,63 @@ describe('router', () => {
   });
 });
 
+describe('router on harder boards', () => {
+  const clear = (path: { x: number; y: number }[], boxes: { x: number; y: number; w: number; h: number }[]) => {
+    for (let i = 1; i < path.length; i++) {
+      const [a, b] = [path[i - 1], path[i]];
+      expect(a.x === b.x || a.y === b.y).toBe(true);
+      for (const box of boxes) {
+        const inside =
+          Math.max(a.x, b.x) > box.x && Math.min(a.x, b.x) < box.x + box.w &&
+          Math.max(a.y, b.y) > box.y && Math.min(a.y, b.y) < box.y + box.h;
+        expect(inside).toBe(false);
+      }
+    }
+  };
+
+  it('widens its search when the way around is far from the two ends', () => {
+    // A wall much taller than the search window stands between the two ends.
+    const wall = { x: 100, y: -600, w: 20, h: 1300 };
+    const [path] = route([wall], [{ from: { x: 60, y: 50 }, to: { x: 200, y: 50 }, net: 'a' }]);
+    expect(path.length).toBeGreaterThan(3);
+    clear(path, [wall]);
+  });
+
+  it('gives up quickly when a pin is walled in, and leaves the others alone', () => {
+    // The input at x = 200 touches a part on its left: no wire can reach it.
+    const boxes = [{ x: 140, y: 0, w: 60, h: 100 }];
+    const started = Date.now();
+    const [shut, free] = route(boxes, [
+      { from: { x: 20, y: 50 }, to: { x: 200, y: 50 }, net: 'a' },
+      { from: { x: 20, y: 150 }, to: { x: 300, y: 150 }, net: 'b' },
+    ]);
+    expect(shut.length).toBeGreaterThan(1);
+    clear(free, boxes);
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+
+  it('routes the computer with jumps in reasonable time', async () => {
+    (globalThis as { localStorage?: unknown }).localStorage ??= { getItem: () => null, setItem() {}, removeItem() {} };
+    const { routeCircuit, obstacles } = await import('../src/ui/layout');
+    const circuit = resolve('ex-cpu-jump')!.circuit;
+    const boxes = obstacles(circuit);
+    // No two parts overlap, or a wire between them has nowhere to go.
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const [a, b] = [boxes[i], boxes[j]];
+        expect(a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h).toBe(false);
+      }
+    }
+    const started = Date.now();
+    const paths = routeCircuit(circuit);
+    expect(Date.now() - started).toBeLessThan(5000);
+    for (const [id, path] of paths) {
+      // An elbow fallback has exactly four points and goes through parts: every wire here has a real route.
+      for (let i = 1; i < path.length; i++) expect(path[i].x === path[i - 1].x || path[i].y === path[i - 1].y, id).toBe(true);
+    }
+  });
+});
+
 describe('simulator', () => {
   const loop: Circuit = {
     parts: [{ id: 'n', type: 'not', x: 0, y: 0 }],
@@ -672,6 +729,32 @@ describe('delay in wires', () => {
       expect(sim.pin('l', 'i', 0)).toBe(0);
       sim.advance(20);
       expect(sim.pin('l', 'i', 0)).toBe(1);
+    } finally {
+      setWireDelay(0);
+    }
+  });
+  it('delays the pins of a board and keeps a screen on its bus', () => {
+    setWireDelay(10);
+    try {
+      const example = EXAMPLES.find((e) => e.id === 'ex-oled')!;
+      const sim = new Simulator(example.circuit, () => undefined);
+      sim.advance(700);
+      expect([...sim.screen('d')!.bits].some((byte) => byte !== 0)).toBe(true);
+    } finally {
+      setWireDelay(0);
+    }
+  }, 60000);
+  it('delays the wire that ends at a board pin', () => {
+    setWireDelay(10);
+    try {
+      const sim = new Simulator({
+        parts: [{ id: 's', type: 'switch', x: 0, y: 0 }, { id: 'u', type: 'arduino', x: 300, y: 0 }],
+        wires: [{ id: 'a', from: { part: 's', pin: 0 }, to: { part: 'u', pin: 0 } }],
+      }, () => undefined);
+      sim.setSource('s', true);
+      expect(sim.pin('u', 'i', 0)).toBe(0);
+      sim.advance(100);
+      expect(sim.pin('u', 'i', 0)).toBe(1);
     } finally {
       setWireDelay(0);
     }
@@ -908,6 +991,26 @@ describe('Raspberry Pi Pico', () => {
     // Each half period is about 1000 passes of a 3-cycle loop at 125 MHz: 24 µs.
     expect(toggles).toBeGreaterThan(30);
     expect(toggles).toBeLessThan(60);
+  });
+
+  it('gives the same result with the fast path for simple instructions as without it', async () => {
+    const { createPico } = await loadPico();
+    const words = await loadPicoSketch('ex-pico-blink');
+    for (const program of [PICO_TEST_BLINK, words]) {
+      const trace = (fast: boolean) => {
+        const chip = createPico(program, 0);
+        (chip as unknown as { fast: boolean }).fast = fast;
+        const times: number[] = [];
+        chip.onChange = (time) => times.push(time, chip.drive(23, null));
+        chip.run(3);
+        // Slices of a different size end the bursts in other places.
+        for (let t = 3; t < (program === words ? 700 : 120); t += 0.37) chip.run(t);
+        return { times, serial: chip.serial };
+      };
+      const slow = trace(false);
+      expect(slow.times.length).toBeGreaterThan(0);
+      expect(trace(true)).toEqual(slow);
+    }
   });
 });
 

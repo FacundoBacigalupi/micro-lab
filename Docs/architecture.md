@@ -47,7 +47,7 @@ A chip is a saved circuit referenced as `chip:<id>`, not a copy. Its pins come f
 
 ## Wire routing
 
-A* over a 10 px grid. Parts are obstacles, turns and crossings cost extra, wires from the same output share their path and wires from different outputs avoid overlapping. Results are cached until the geometry changes. Pins must therefore sit on multiples of 10.
+A* over a 10 px grid. Parts are obstacles, turns and crossings cost extra, wires from the same output share their path and wires from different outputs avoid overlapping. Each wire is searched first in a window of 8 cells around its two ends and the window widens only if there is no way through (a walled-in pin, which has no way at all, used to flood the whole board: it was most of the time of `ex-cpu-jump`, 2.1 s down to about 0.45 s). The cell next to a pin is always free, even inside the margin of a neighbouring part. Results are cached until the geometry changes. Pins must therefore sit on multiples of 10.
 
 ## Storage
 

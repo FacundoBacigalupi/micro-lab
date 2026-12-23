@@ -327,14 +327,16 @@ const cpuJump = (() => {
   };
   for (let a = 0; a < 4; a++) {
     WORD_BITS.forEach((k, j) => {
-      at[`s${a}${k}`] = [60 + j * 50, 60 + a * 60];
-      at[`m${a}${k}`] = [480 + j * 60, 60 + a * 60];
+      at[`s${a}${k}`] = [60 + j * 70, 60 + a * 60];
+      at[`m${a}${k}`] = [600 + j * 90, 60 + a * 60];
     });
-    at[`w${a}`] = [380, 60 + a * 60];
+    at[`w${a}`] = [490, 60 + a * 60];
   }
   WORD_BITS.forEach((k, j) => {
-    for (let a = 1; a < 4; a++) at[`r${k}${a}`] = [480 + j * 60, 300 + a * 60];
+    for (let a = 1; a < 4; a++) at[`r${k}${a}`] = [600 + j * 90, 300 + a * 60];
   });
+  // The program memory is spread out so that a wire can pass between two gates: the rest moves to the right.
+  for (const [id, spot] of Object.entries(at)) if (!/^([smw]\d|r(o1|o0|d\d)\d)/.test(id) && spot[0] >= 800) spot[0] += 380;
   place(def, at);
   return def;
 })();

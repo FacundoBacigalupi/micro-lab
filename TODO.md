@@ -3,7 +3,6 @@
 ## Gates
 
 - [ ] A bigger CPU: more registers, a RAM, more than 4 words (it needs a faster router: the 8-word version took 12 s to route)
-- [ ] Router: it explores millions of cells in a dense circuit (`ex-cpu-jump`: 170 wires in about 1.3 s; the typed-array heap gave 38 %, while weighted A* and a search box around the two ends did not help); that example is annotated when opened, not when the page loads. A real gain needs a different idea (route nets in parallel in a worker, or a coarser grid for long wires)
 - [ ] Buses between a chip's grouped pins (`D[0..3]`): «Connect as a bus» leaves boards out, so only hand-grouped wires make a bus there
 - [ ] Buses: a pulse and a delay for the wires of a bus (the thick line has neither)
 - [ ] Annotations of the heavy examples (more than 120 wires, like `ex-cpu-jump`): the notes are placed without avoiding the wires, so an arrow can cross one
@@ -12,7 +11,6 @@
 
 ## Project
 
-- [ ] Publish the site: the workflow `.github/workflows/pages.yml` and relative paths are ready, but it has not been run (Pages must be turned on in the repository settings with «GitHub Actions» as the source, then run the workflow by hand); it has no compiler
 - [ ] Tests for the editor: `npm run check:editor` drives the real page: point a note, frame a selection, resize it, drag a part, wire two pins, undo and redo, toggle a switch and delete. It also walks the side panel with the arrow keys. It also copies, pastes, duplicates (from the Edit menu) and cuts. It also makes a circuit from the selection. The other menus, opening chips and touch are not covered
 - [ ] Tests for the editor: the Simulation, Edit and File menus beyond the items already used, opening a chip from the palette, keyboard shortcuts, the pulses setting and the split pane with a second tab
 - [ ] `check:editor` and the tests that compile need `arduino-cli` and the cores: say clearly when they are skipped, so a green run is not read as all checked
@@ -23,9 +21,7 @@
 - [ ] ATtiny85 USI: the stop flag `USIPF`, the other clock sources (the pin `USCK` driven from outside, and the compare match of timer 0), and clock stretching in two-wire mode
 - [ ] ATtiny85 SPI: the memory gets the whole byte at the first sample, so the SPI mode (clock idle level and phase) is not checked and the answer shows on DI one bit late at the first edge; also the byte is only 8 bits and with no device selected PB0 is read as it is
 - [ ] ATtiny85 examples: look at the SPI example in a browser (its layout is placed by hand and only the arrow test has run), and add an example that uses the USI interrupts
-- [ ] Pico: the cost of busy loops (about 22 million instructions a second in JavaScript, against 125 million on the chip)
-- [ ] ESP32: no emulator in JavaScript that I know of
-- [ ] Extensions that add parts, which needs code: decide how to run it safely, and ask before installing a toolchain
+- [ ] Pico: busy loops are about three times faster since the simple register instructions skip the full decoder (about 70 million instructions a second against 125 million on the chip); loops with loads and stores (`ldr`, `str`, `push`, `pop`) still go the long way: a second fast path for flash and RAM accesses would reach real time
 - [ ] ATtiny85 timer 1: with `PWM1x` off the count should go to 255 and not to `OCR1C` (only `CTC1` stops it at `OCR1C`); the phase of the count is approximate after the program writes `TCNT1` or changes the prescaler in the middle of a period
 - [ ] ATtiny85 USI: try it with the real TinyWireM library (not installed here), clock stretching by a device, the start and stop flags (`USISIF`, `USIPF`) and the `USIDC` flag, and the clock sources other than the software strobe
 - [ ] ATtiny85: an example with a sketch that uses the serial port in software (the chip has none), as the Uno has `Serial`
@@ -39,12 +35,12 @@
 
 Everyone hosts it on their own machine, so it has to be easy to install and open.
 
-- [ ] Try the installer on macOS and Linux, and the `winget` path on a machine without `arduino-cli` (only the already-installed path ran here)
-- [ ] An extension that needs a compiler or a toolchain asks before installing it, and says what it is and where it goes
+- [ ] Try the installer on macOS and Linux, and the `winget` path on a machine without `arduino-cli`: only the already-installed path ran here. Written by reading and not run: `brew install arduino-cli` (macOS), the official `install.sh` into `~/.local/bin` (Linux, and macOS without Homebrew), the usual-folders lookup in `scripts/cores.mjs` (`~/.local/bin`, `/opt/homebrew/bin`, `/usr/local/bin`) and `winget install --id ArduinoSA.CLI`. Also unchecked: a macOS `start.command` downloaded as a zip is blocked by Gatekeeper until it is opened once from the context menu
+- [ ] The page asks before installing a core (it says what it is, the address it adds and the folder, then installs it through `/api/core`): not yet tried in a browser with a missing core, and the Pico core (`arduino-cli`'s `core install` of several hundred MB) was not downloaded here.
 
 ## Signal
 
-- [ ] Delay for wires that end at screens and boards (lights, probes and displays have it already); their pins are read as a bus, so each wire would need its own delay without taking the bus apart
+- [ ] Delay in wires: analog pins of boards and the I²C lines (SDA, SCL) are still not delayed
 - [ ] The pulse along a wire is redrawn about 20 times a second (it looks choppy) and only for wires on the main board: smooth it (draw the pulses apart from the board) and show it in the second pane too
 - [ ] Pulses of wires that change level and come back between two redraws are lost (the changes are coalesced); count the edges of each wire instead of comparing levels
 
@@ -63,7 +59,6 @@ Everyone hosts it on their own machine, so it has to be easy to install and open
 
 Left over from the last round of work: each one can be fixed without a design decision.
 
-- [ ] Turn on GitHub Pages in the repository settings («GitHub Actions» as the source) and run the workflow `Publish the page` by hand; check the published page loads the examples, the lazy Pico chunks and the message of the missing compiler
 - [ ] Calling `vitest` directly from `c:\` (lower-case drive) still finds no tests; only `npm test` works around it (`scripts/test.mjs`). Find the real cause (two copies of `vitest` loaded from paths that differ in case)
 - [ ] The Pico chip sits idle until its emulator arrives (a moment after the first Pico appears) and does not show that it is loading; show it, and keep the idle chip from answering I²C or SPI as if nobody were there
 - [ ] The test of the DS1307 on the Pico is inside the temperature-sensor group of `tests/engine.test.ts`: move it to the clock group
