@@ -61,6 +61,12 @@ export enum Op {
   Rev = 55,
   Rev16 = 56,
   Revsh = 57,
+  Cpsid = 58, // CPSID i
+  Cpsie = 59, // CPSIE i: an interrupt may be taken before the next instruction
+  Barrier = 60, // DMB, DSB and ISB: 32 bits, three cycles
+  MrsIpsr = 61, // MRS Rd, IPSR
+  MrsPm = 62, // MRS Rd, PRIMASK
+  MsrPm = 63, // MSR PRIMASK, Rn: an interrupt may be taken before the next instruction
 }
 
 /** Bit of a decoded entry: a compiled block starts here. */

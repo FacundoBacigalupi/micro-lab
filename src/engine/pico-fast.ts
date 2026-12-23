@@ -26,13 +26,15 @@ const MEMORY_KINDS = [1, 2, 3, 7, 4, 5, 6, 8];
 
 /**
  * The fast path of the Pico: it runs the instructions of a busy loop (moves, arithmetic, logic, shifts, compares, branches, and loads
- * and stores of the RAM and the flash, with the stack) without going through the full decoder or the clock. It stops before an
- * instruction it does not know or that touches anything but the flash and the RAM, an interrupt, or the time of the next alarm or the
- * end of the slice, so the result is the same as running every instruction by itself, flags and cycles included.
+ * and stores of the RAM and the flash, with the stack) without going through the full decoder or the clock. The code can be in the flash
+ * or in the RAM (the Arduino core copies its time critical functions there). It stops before an instruction it does not know or that
+ * touches anything but the flash, the RAM, the SIO and the peripherals, an interrupt, or the time of the next alarm or the end of the
+ * slice, so the result is the same as running every instruction by itself, flags and cycles included.
  *
  * Each halfword of the program is decoded once into a table (`ins` and `imm`), so running it is a `switch` on a small number; the
- * four flags live in one local integer while a burst runs and go back to the core when it ends. A write to the flash drops the
- * decoded entries it covers (`invalidate`).
+ * four flags live in one local integer while a burst runs and go back to the core when it ends. The tables are indexed by halfwords: first
+ * the program in the flash, then two halfwords that never run, then the RAM. A write to the flash, or to a halfword of the RAM that was
+ * decoded, drops everything decoded (`invalidate`, `smc`); the RAM is checked only after code in it has been seen.
  */
 export class PicoFast {
   /** The length of one cycle of the system clock; the chip changes it when the program sets the clock. */
@@ -66,6 +68,15 @@ export class PicoFast {
   private readonly env: BlockEnv;
   /** How many bytes of the flash from its start the tables cover: the program, and nothing else is ever run here. */
   private readonly bytes: number;
+  /** How many halfwords of the flash the tables cover, and the index where the RAM starts (after a gap of two). */
+  private readonly split: number;
+  private readonly ramBase: number;
+  /** Whether code in the RAM has been decoded; then every store to the RAM is checked. */
+  private ramCode = false;
+  /** One byte for each halfword of the RAM: 1 where an instruction was decoded. */
+  private readonly codeMask: Uint8Array;
+  /** The first byte and the end of the RAM that hold decoded code (offsets), to skip the mask for most stores. */
+  private readonly range = new Int32Array([0x7fffffff, 0]);
   /** The peripheral of each 16 KB page of the 0x4... addresses, found once (null where there is none). */
   private readonly pages: (Page | null | undefined)[] = new Array(0x10000).fill(undefined);
 
@@ -84,18 +95,34 @@ export class PicoFast {
     this.ram16 = new Uint16Array(chip.sram.buffer, chip.sram.byteOffset, chip.sram.byteLength >> 1);
     this.ram32 = new Uint32Array(chip.sram.buffer, chip.sram.byteOffset, chip.sram.byteLength >> 2);
     this.bytes = Math.min(programBytes + 4, chip.flash.length);
-    this.ins = new Uint32Array(this.bytes >> 1);
-    this.imm = new Int32Array(this.bytes >> 1);
-    this.blocks = new Array<Block | undefined>(this.bytes >> 1).fill(undefined);
-    this.heat = new Uint8Array(this.bytes >> 1);
+    this.split = this.bytes >> 1;
+    this.ramBase = this.split + 2;
+    const total = this.ramBase + (chip.sram.length >> 1);
+    this.codeMask = new Uint8Array(chip.sram.length >> 1);
+    this.ins = new Uint32Array(total);
+    this.imm = new Int32Array(total);
+    this.blocks = new Array<Block | undefined>(total).fill(undefined);
+    this.heat = new Uint8Array(total);
+    const outer = this;
     this.env = {
       entryAt: (index) => this.ins[index] || this.decode(index),
       imm: this.imm,
-      limit: this.bytes >> 1,
+      pcOf: (index) => (index < this.ramBase ? FLASH_START + index * 2 : RAM_START + (index - this.ramBase) * 2),
+      indexOf: (address) => {
+        const offset = address - FLASH_START;
+        if (offset >= 0 && offset < this.bytes) return (offset & 1) === 0 ? offset >> 1 : -1;
+        const ram = address - RAM_START;
+        return ram >= 0 && ram < this.ram8.length && (ram & 1) === 0 ? this.ramBase + (ram >> 1) : -1;
+      },
+      split: this.split,
+      limit: total,
+      get ramCode() {
+        return outer.ramCode;
+      },
       ramBytes: this.ram8.length,
       flashBytes: this.flash16.length * 2,
       flash32: this.flash32,
-      arrays: { r: this.r, ram8: this.ram8, ram16: this.ram16, ram32: this.ram32, flash16: this.flash16, flash32: this.flash32, st: this.state, io: (address, value, kind, spent) => this.io(address, value, kind, spent) },
+      arrays: { r: this.r, ram8: this.ram8, ram16: this.ram16, ram32: this.ram32, flash16: this.flash16, flash32: this.flash32, st: this.state, io: (address, value, kind, spent) => this.io(address, value, kind, spent), core: this.core, range: this.range, smc: (offset, size) => this.smc(offset, size) },
     };
     // A store to the flash through the chip (a program writing its own code, or a copy by the DMA) must not leave stale instructions behind.
     const target = chip as unknown as Record<string, (address: number, value: number) => void>;
@@ -106,6 +133,7 @@ export class PicoFast {
       own[size] = original;
       target[name] = (address, value) => {
         if (address >>> 28 === 1) this.invalidate(address, size);
+        else if (this.ramCode && address >>> 28 === 2) this.smc(address - RAM_START, size);
         original(address, value);
       };
     }
@@ -121,12 +149,32 @@ export class PicoFast {
   invalidate(address: number, size: number): void {
     const offset = address & 0xffffff;
     // The halfword before may be the first half of a BL.
-    if ((offset >> 1) - 1 >= this.ins.length || size <= 0) return;
+    if ((offset >> 1) - 1 >= this.split || size <= 0) return;
+    this.flush();
+  }
+
+  /** Drops everything decoded and compiled. A block that is running (the write came from an access it made) must not go on with code that is gone. */
+  private flush(): void {
     this.ins.fill(0);
     this.blocks.fill(undefined);
     this.heat.fill(0);
-    // A block that is running (the write came from an access it made) must not go on with code that is gone.
+    this.codeMask.fill(0);
+    this.range[0] = 0x7fffffff;
+    this.range[1] = 0;
     this.state[6] = 1;
+  }
+
+  /** A store of `size` bytes at `offset` in the RAM: when it lands on decoded code everything is dropped (true). */
+  private smc(offset: number, size: number): boolean {
+    if (offset < 0 || offset >= this.ram8.length) return false;
+    const last = Math.min(this.codeMask.length - 1, (offset + size - 1) >> 1);
+    for (let k = offset >> 1; k <= last; k++) {
+      if (this.codeMask[k] !== 0) {
+        this.flush();
+        return true;
+      }
+    }
+    return false;
   }
 
   /**
@@ -139,13 +187,18 @@ export class PicoFast {
   private io(address: number, value: number, kind: number, spent: number): number {
     const { clock, state } = this;
     const cycleNanos = this.cycleNanos;
-    clock.tick((state[4] + spent) * cycleNanos);
+    // The instruction starts now: the clock goes up to it. No alarm is due before an instruction of the block starts (the room says so), so the
+    // time can be set without going through the alarms; one that is due is left to `tick`.
+    const delta = (state[4] + spent) * cycleNanos;
+    const alarm = clock.nextAlarm;
+    if (alarm !== null && alarm.nanos <= clock.nanos + delta) clock.tick(delta);
+    else (clock as unknown as { nanosCounter: number }).nanosCounter += delta;
     state[4] = -spent;
     // The SIO takes no extra cycle, the peripherals three or four.
     state[5] = address >>> 28 === 0xd ? 1 : kind <= 3 ? 5 : 4;
     const result = this.access(address, value, kind);
-    const alarm = clock.nextAlarm;
-    state[3] = (Math.min(this.end, alarm ? alarm.nanos : Infinity) - clock.nanos) / this.cycleNanos + spent;
+    const next = clock.nextAlarm;
+    state[3] = (Math.min(this.end, next !== null ? next.nanos : Infinity) - clock.nanos) / this.cycleNanos + spent;
     state[2] = 1;
     if (this.core.interruptsUpdated || this.cycleNanos !== cycleNanos) state[6] = 1;
     return result;
@@ -198,8 +251,17 @@ export class PicoFast {
 
   /** Works out the entry of the halfword at `index`. */
   private decode(index: number): number {
-    const op = this.flash16[index];
-    const pc = FLASH_START + index * 2;
+    // The two halfwords between the flash and the RAM, and anything past the end of the RAM, are never run.
+    if (index >= this.split && index < this.ramBase) return (this.ins[index] = Op.Stop);
+    const inRam = index >= this.ramBase;
+    const ramIndex = index - this.ramBase;
+    const op = inRam ? this.ram16[ramIndex] : this.flash16[index];
+    const pc = inRam ? RAM_START + ramIndex * 2 : FLASH_START + index * 2;
+    if (inRam && !this.ramCode) {
+      // The first code seen in the RAM: from now on the blocks check their stores, so the ones made so far go.
+      this.ramCode = true;
+      this.flush();
+    }
     let id: number = Op.Stop;
     let a = 0; // fields: a (bits 8-11), b (12-15), c (16-19), d (20-23)
     let b = 0;
@@ -369,7 +431,9 @@ export class PicoFast {
           a = count;
           imm = op & 0x1ff;
           id = op >> 9 === 0b1011010 ? Op.Push : op & 0x100 ? Op.PopPc : Op.Pop;
-        } else if (op === 0xbf00) id = Op.Nop;
+        } else if (op === 0xbf00 || op === 0xbf40 || op === 0xbf10) id = Op.Nop; // NOP, SEV and YIELD do nothing here
+        else if (op === 0xb672) id = Op.Cpsid;
+        else if (op === 0xb662) id = Op.Cpsie;
         break;
       case 0b11010:
       case 0b11011:
@@ -386,8 +450,16 @@ export class PicoFast {
         break;
       case 0b11110: {
         // BL: a 32-bit instruction; the second halfword is next to this one.
-        const op2 = index + 1 < this.flash16.length ? this.flash16[index + 1] : 0;
-        if (op2 >> 14 === 0b11 && op2 & 0x1000) {
+        const op2 = inRam ? (ramIndex + 1 < this.ram16.length ? this.ram16[ramIndex + 1] : 0) : index + 1 < this.split ? this.flash16[index + 1] : 0;
+        const sysm = op2 & 0xff;
+        if (op === 0xf3bf && ((op2 & 0xfff0) === 0x8f40 || (op2 & 0xfff0) === 0x8f50 || (op2 & 0xfff0) === 0x8f60)) id = Op.Barrier;
+        else if (op === 0xf3ef && op2 >> 12 === 8 && (sysm === 5 || sysm === 16) && ((op2 >> 8) & 0xf) < 13) {
+          id = sysm === 5 ? Op.MrsIpsr : Op.MrsPm;
+          a = (op2 >> 8) & 0xf;
+        } else if (op >> 4 === 0xf38 && op2 >> 8 === 0x88 && sysm === 16 && (op & 0xf) < 13) {
+          id = Op.MsrPm;
+          b = op & 0xf;
+        } else if (op2 >> 14 === 0b11 && op2 & 0x1000) {
           const s = (op >> 10) & 1;
           const i1 = 1 - (s ^ ((op2 >> 13) & 1));
           const i2 = 1 - (s ^ ((op2 >> 11) & 1));
@@ -401,6 +473,13 @@ export class PicoFast {
     const entry = (id | (a << 8) | (b << 12) | (c << 16) | (d << 20)) >>> 0;
     this.ins[index] = entry;
     this.imm[index] = imm;
+    if (inRam) {
+      // Remember where the code is (both halves of a BL), so that a store there is noticed.
+      const halves = id === Op.Bl ? 2 : 1;
+      for (let k = 0; k < halves && ramIndex + k < this.codeMask.length; k++) this.codeMask[ramIndex + k] = 1;
+      this.range[0] = Math.min(this.range[0], ramIndex * 2);
+      this.range[1] = Math.max(this.range[1], (ramIndex + halves) * 2);
+    }
     return entry;
   }
 
@@ -409,7 +488,7 @@ export class PicoFast {
    * ran any (the caller runs the next one the long way when it did not).
    */
   run(end: number): boolean {
-    const { core, clock, r, ins, imm, flash16, flash32, ram8, ram16, ram32, bytes, blocks, heat, state } = this;
+    const { core, clock, r, ins, imm, flash16, flash32, ram8, ram16, ram32, bytes, blocks, heat, state, ramBase } = this;
     if (core.interruptsUpdated) return false;
     this.end = end;
     state[6] = 0;
@@ -428,10 +507,17 @@ export class PicoFast {
     const blocksOn = this.blocksEnabled;
     let fresh = blocksOn;
     loop: while (cycles < budget) {
-      // Only the program in the flash is run here; anywhere else (RAM, the boot ROM) goes the long way.
+      // Only the program in the flash and code in the RAM are run here; anywhere else (the boot ROM) goes the long way.
       const offset = pc - FLASH_START;
-      if (offset < 0 || offset >= bytes || (offset & 1) !== 0) break;
-      const index = offset >> 1;
+      let index: number;
+      if (offset >= 0 && offset < bytes) {
+        if ((offset & 1) !== 0) break;
+        index = offset >> 1;
+      } else {
+        const ram = pc - RAM_START;
+        if (ram < 0 || ram >= ramBytes || (ram & 1) !== 0) break;
+        index = ramBase + (ram >> 1);
+      }
       let entry = ins[index];
       if (entry === 0) entry = this.decode(index);
       if (fresh && blocksOn) {
@@ -457,7 +543,11 @@ export class PicoFast {
               cycleNanos = this.cycleNanos;
               budget = (Math.min(end, clock.nextAlarm ? clock.nextAlarm.nanos : Infinity) - clock.nanos) / cycleNanos;
               if (core.interruptsUpdated) break;
-            } else cycles += used;
+            } else {
+              cycles += used;
+              // A block that unmasks the interrupts (CPSIE, MSR PRIMASK) ends there: the full decoder takes the interrupt that is waiting.
+              if (core.interruptsUpdated) break;
+            }
             continue;
           }
         }
@@ -785,6 +875,7 @@ export class PicoFast {
           for (let k = 0; k < 8; k++) if (list & (1 << k)) ram32[slot++] = r[k];
           if (list & 0x100) ram32[slot] = r[14];
           r[13] = start & ~3;
+          if (this.ramCode) this.smc(i, 4 * words);
           extra = count;
           break;
         }
@@ -819,6 +910,37 @@ export class PicoFast {
         }
         case 47: // Nop
           break;
+        case 58: // Cpsid
+          core.PM = true;
+          break;
+        case 59: // Cpsie: an interrupt can be taken before the next instruction, which the full decoder does
+          core.PM = false;
+          core.interruptsUpdated = true;
+          pc += 2;
+          cycles++;
+          ran = true;
+          break loop;
+        case 60: // Barrier: 32 bits, three cycles
+          pc += 2;
+          extra = 2;
+          break;
+        case 61: // MrsIpsr
+          r[a] = core.IPSR;
+          pc += 2;
+          extra = 2;
+          break;
+        case 62: // MrsPm
+          r[a] = core.PM ? 1 : 0;
+          pc += 2;
+          extra = 2;
+          break;
+        case 63: // MsrPm
+          core.PM = (r[b] & 1) !== 0;
+          core.interruptsUpdated = true;
+          pc += 4;
+          cycles += 3;
+          ran = true;
+          break loop;
         case 48: // Bcc: a taken branch takes a second cycle
           if ((CONDITIONS[a] >> flags) & 1) {
             pc = imm[index];
@@ -889,7 +1011,10 @@ export class PicoFast {
           const i = address - RAM_START;
           if (!(i & 3) && i + 4 <= ramBytes) {
             if (memKind === 4) r[reg] = ram32[i >>> 2];
-            else ram32[i >>> 2] = r[reg];
+            else {
+              ram32[i >>> 2] = r[reg];
+              if (this.ramCode) this.smc(i, 4);
+            }
             pc += 2;
             cycles += 2;
             ran = true;
@@ -910,6 +1035,7 @@ export class PicoFast {
               if (word) ram32[i >>> 2] = r[reg];
               else if (half) ram16[i >>> 1] = r[reg];
               else ram8[i] = r[reg];
+              if (this.ramCode) this.smc(i, word ? 4 : half ? 2 : 1);
             } else value = word ? ram32[i >>> 2] : half ? ram16[i >>> 1] : ram8[i];
           }
           extra = 1;

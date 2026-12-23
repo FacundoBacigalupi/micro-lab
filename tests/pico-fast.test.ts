@@ -12,7 +12,7 @@ const RAM = 0x20000000;
 type Way = 'full' | 'table' | 'blocks';
 type Inner = {
   fast: boolean;
-  fastPath: { blocksEnabled: boolean; blocks: unknown[] };
+  fastPath: { blocksEnabled: boolean; blocks: unknown[]; ramBase: number };
   chip: {
     core: { registers: Uint32Array; N: boolean; Z: boolean; C: boolean; V: boolean; executeInstruction(): number };
     sram: Uint8Array;
@@ -264,6 +264,17 @@ function peripheralProgram(seed: number): number[] {
           break;
         }
         case 14: code.push(t.strSp(rd, pick(8)), t.ldrSp(dest(), pick(8))); break;
+      case 15:
+        // The instructions about the core: the interrupt mask, the special registers, the barriers and SEV.
+        switch (pick(6)) {
+          case 0: code.push(0xb672, t.adds(rd, source(), source()), 0xb662); break; // CPSID i ... CPSIE i
+          case 1: code.push(0xf3ef, 0x8000 | (rd << 8) | 16); break; // MRS Rd, PRIMASK
+          case 2: code.push(0xf3ef, 0x8000 | (rd << 8) | 5); break; // MRS Rd, IPSR
+          case 3: code.push(0xf380 | rd, 0x8810); break; // MSR PRIMASK, Rd
+          case 4: code.push(0xf3bf, [0x8f4f, 0x8f5f, 0x8f6f][pick(3)]); break; // DSB, DMB, ISB
+          default: code.push(0xbf40); break; // SEV
+        }
+        break;
         default: code.push(t.nop()); break;
       }
     };
@@ -468,8 +479,8 @@ describe('Pico fast path against the full decoder', () => {
       expect({ seed, ...same(blocks) }).toEqual({ seed, ...same(full) });
       compiled += blocks.blocks;
       changes += full.times.length;
-      // Nothing here needs the full decoder once the program is running.
-      expect(blocks.slow).toBeLessThan(40);
+      // Almost nothing here needs the full decoder once the program is running (only what follows an unmasking of the interrupts).
+      expect(blocks.slow).toBeLessThan(full.slow / 20);
     }
     expect(compiled).toBeGreaterThan(60);
     expect(changes).toBeGreaterThan(5000);
@@ -479,9 +490,9 @@ describe('Pico fast path against the full decoder', () => {
     // The main loop reads the timer and sets alarm 0 one microsecond ahead, with a long run of instructions after the write in the same block; the alarm
     // lands anywhere in it. The handler counts in RAM and clears the interrupt.
     const TIMER = 0x40054000;
-    const code: number[] = new Array(0xe0).fill(t.nop());
+    const code: number[] = new Array(0x180).fill(t.nop());
     const at = (n: number) => FLASH + n * 2;
-    const lit = (n: number) => 0xc0 + n * 2;
+    const lit = (n: number) => 0x170 + n * 2;
     const load = (slot: number, rt: number, n: number) => t.ldrLit(rt, (at(lit(n)) - ((at(slot) + 4) & ~3)) >> 2);
     let s = 0;
     const put = (value: number) => {
@@ -499,28 +510,58 @@ describe('Pico fast path against the full decoder', () => {
     put(t.movs(2, 1));
     put(t.movs(3, 3));
     const loop = s;
+    put(0xb672); // CPSID i: the alarm that comes while the mask is set is taken at the CPSIE
     put(t.memImm(0x6800, 0, 5, 3)); // r0 = TIMELR
     put(t.addi8(0, 1));
     put(t.memImm(0x6000, 0, 5, 0x10 / 4)); // ALARM0 = now + 1 µs
     for (let i = 0; i < 24; i++) put([t.adds(2, 2, 3), t.alu(1, 2, 3), t.lsli(3, 2, 1), t.subi8(3, 1)][i % 4]);
+    put(0xb662); // CPSIE i
+    for (let i = 0; i < 6; i++) put([t.adds(2, 2, 3), t.alu(1, 2, 3), t.lsli(3, 2, 1)][i % 3]);
+    // The same with MSR PRIMASK.
+    put(t.movs(0, 1));
+    put(0xf380);
+    put(0x8810);
+    for (let i = 0; i < 5; i++) put([t.adds(2, 2, 3), t.lsli(3, 2, 1), t.alu(1, 2, 3)][i % 3]);
+    put(t.movs(0, 0));
+    put(0xf380);
+    put(0x8810);
+    put(t.adds(2, 2, 3));
+    // An interrupt that is forced while the mask is set (nothing to do with the alarm) is taken right at the unmasking, by CPSIE and by MSR.
+    for (const unmask of [() => put(0xb662), () => (put(t.movs(0, 0)), put(0xf380), put(0x8810))]) {
+      put(0xb672);
+      put(t.movs(0, 1));
+      put(t.memImm(0x6000, 0, 5, 0x3c / 4)); // INTF = 1
+      put(t.adds(2, 2, 3));
+      put(t.alu(1, 2, 3));
+      unmask();
+      put(t.adds(3, 3, 2));
+      put(t.lsli(2, 3, 2));
+    }
     put(t.memImm(0x6800, 1, 5, 0x28 / 4)); // TIMERAWL, in the middle of the work
     put(t.adds(2, 2, 1));
     put(t.b(at(s), at(loop)));
-    s = 0x40;
+    s = 0x100;
     const handler = s;
     put(load(s, 0, 2));
     put(t.movs(1, 1));
     put(t.memImm(0x6000, 1, 0, 0x34 / 4)); // INTR: clear
+    put(t.movs(1, 0));
+    put(t.memImm(0x6000, 1, 0, 0x3c / 4)); // INTF: not forced any more
     put(t.memImm(0x6800, 1, 4, 0));
     put(t.addi8(1, 1));
     put(t.memImm(0x6000, 1, 4, 0));
+    // Where the interrupt landed: the sum of the program counters it interrupted (the stacked one) is kept in RAM, so any delay shows.
+    put(t.ldrSp(1, 6));
+    put(t.memImm(0x6800, 2, 4, 1));
+    put(t.adds(2, 2, 1));
+    put(t.memImm(0x6000, 2, 4, 1));
     put(t.bx(14));
     for (let i = 0; i < 32; i++) {
       const value = i === 16 ? at(handler) | 1 : i === 0 ? RAM + 0x2000 : at(loop) | 1;
-      code[0x80 + i * 2] = value & 0xffff;
-      code[0x80 + i * 2 + 1] = (value >>> 16) & 0xffff;
+      code[0x120 + i * 2] = value & 0xffff;
+      code[0x120 + i * 2 + 1] = (value >>> 16) & 0xffff;
     }
-    [0xe000ed08, FLASH + 0x100, TIMER, 0xe000e100, RAM + 0x300].forEach((value, n) => {
+    [0xe000ed08, FLASH + 0x240, TIMER, 0xe000e100, RAM + 0x300].forEach((value, n) => {
       code[lit(n)] = value & 0xffff;
       code[lit(n) + 1] = (value >>> 16) & 0xffff;
     });
@@ -531,8 +572,8 @@ describe('Pico fast path against the full decoder', () => {
     expect(same(results[1])).toEqual(same(results[0]));
     expect(same(results[2])).toEqual(same(results[0]));
     expect(results[2].blocks).toBeGreaterThan(0);
-    // The handler runs in the fast path: only the entry and the return take the long way.
-    expect(results[2].slow).toBeLessThan(results[2].counter * 6 + 30);
+    // The handler (19 instructions) runs in the fast path: per interrupt only the entry, the return and what follows each unmasking take the long way.
+    expect(results[2].slow).toBeLessThan(results[2].counter * 12);
   });
 
   it('stops a block after an access that wrote the code it is running (a pin listener patches the flash)', { timeout: 120_000 }, () => {
@@ -564,5 +605,53 @@ describe('Pico fast path against the full decoder', () => {
     expect(results[2].blocks).toBeGreaterThan(0);
     // The patch really took place (300 changes in half a millisecond are far less than what ran).
     expect(calls).toBeGreaterThan(300);
+  });
+  it('runs code that lives in the RAM, and drops it when a store (the program, or a transfer from outside) changes it', { timeout: 300_000 }, () => {
+    // The main loop copies a small function into the RAM and calls it; the function toggles the pin, counts down and reads the timer. After the 50th
+    // call the program overwrites the first word of the function with another count, as a program that patches itself would.
+    const at = (n: number) => FLASH + n * 2;
+    const fn = [t.memImm(0x6000, 1, 7, 7), t.movs(2, 9), t.subi8(2, 1), t.bcc(1, RAM + 0x406, RAM + 0x404), t.memImm(0x6800, 0, 6, 3), t.bx(14), t.nop(), t.nop()];
+    const patched = (t.memImm(0x6000, 1, 7, 7) | (t.movs(2, 3) << 16)) >>> 0;
+    const build = (patchAt: number | null) =>
+      peripheralImage((code, pc) => {
+        const poolSlots: number[] = [];
+        const load = (rt: number) => {
+          poolSlots.push(code.length);
+          code.push(0);
+          return rt;
+        };
+        for (let w = 0; w < 4; w++) {
+          load(0);
+          code.push(t.memImm(0x6000, 0, 4, w));
+        }
+        code.push(t.addi3(3, 4, 1));
+        const top = pc();
+        code.push(t.blx(3), t.memImm(0x6800, 2, 4, 8), t.addi8(2, 1), t.memImm(0x6000, 2, 4, 8));
+        if (patchAt !== null) {
+          code.push(t.cmpi(2, patchAt));
+          code.push(t.bcc(1, pc(), pc() + 2 + 4));
+          load(0);
+          code.push(t.memImm(0x6000, 0, 4, 0));
+        }
+        code.push(t.b(pc(), top));
+        if (code.length % 2) code.push(t.nop());
+        const pool = code.length;
+        const words32 = [fn[0] | (fn[1] << 16), fn[2] | (fn[3] << 16), fn[4] | (fn[5] << 16), fn[6] | (fn[7] << 16), patched];
+        words32.forEach((w) => code.push(w & 0xffff, (w >>> 16) & 0xffff));
+        poolSlots.forEach((slot, n) => (code[slot] = t.ldrLit(0, (at(pool + n * 2) - ((at(slot) + 4) & ~3)) >> 2)));
+      });
+    for (const [name, program, actions] of [
+      ['a store of the program', build(50), {}],
+      ['a write from outside', build(null), { 1: (chip: Inner) => chip.chip.writeUint32(RAM + 0x400, patched) }],
+    ] as const) {
+      const slices = slicesOf(21, 0.5);
+      const results = (['full', 'table', 'blocks'] as const).map((way) => run(program, way, slices, actions));
+      expect({ name, ...same(results[1]) }).toEqual({ name, ...same(results[0]) });
+      expect({ name, ...same(results[2]) }).toEqual({ name, ...same(results[0]) });
+      // The pin toggled (more than the function does with the count it started with), and the function was compiled.
+      expect(results[0].times.length).toBeGreaterThan(100);
+      expect(results[2].blocks).toBeGreaterThan(0);
+      expect(results[2].slow).toBeLessThan(200);
+    }
   });
 });

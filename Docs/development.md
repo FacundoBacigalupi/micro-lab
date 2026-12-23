@@ -40,7 +40,7 @@ See «Adding a microcontroller» in [architecture](architecture.md). `src/engine
 
 ## The Pico fast path
 
-`tests/pico-fast.test.ts` compares the full decoder, the tables and the compiled blocks on random programs cut into random slices, with flash writes, self-modifying code and timer interrupts; `tests/engine.test.ts` compares pin-change times of the Thumb blink and the compiled examples. To measure speed, compare simulated time with CPU time (`process.cpuUsage`) over several interleaved runs and take the median: on a loaded machine single runs vary by half.
+`tests/pico-fast.test.ts` compares the full decoder, the tables and the compiled blocks on random programs cut into random slices, with flash writes, self-modifying code and timer interrupts; `tests/engine.test.ts` compares pin-change times of the Thumb blink and the compiled examples. `npm run` has no script for the benchmark: `node scripts/bench-pico.mjs [--baseline <other checkout>] [--rounds N] [--only compute|digitalWrite|uart|"thumb blink"]` compiles three sketches (cached in the temp folder; needs `arduino-cli` with the Pico core), bundles each checkout with `vite build` (the dev loader makes the loop slower) and prints the median speed of interleaved rounds as multiples of real time (x1 is real time) and the ratio new over old. The pico-fast tests also cover peripheral accesses in the middle of a chain, interrupts after a peripheral write, critical sections (CPSID/CPSIE, MSR) and code that lives in and is patched in the RAM. To measure speed otherwise, compare simulated time with CPU time (`process.cpuUsage`) over several interleaved runs and take the median: on a loaded machine single runs vary by half.
 
 ## Adding an example
 

@@ -5,12 +5,34 @@ export interface BlockEnv {
   /** The decoded entry of the halfword at an index (decoding it first when needed). */
   entryAt(index: number): number;
   readonly imm: Int32Array;
-  /** How many halfwords of the flash the decoder covers. */
+  /** The program counter of the halfword at an index: the indexes run over the program in the flash and then, after a gap, over the RAM. */
+  pcOf(index: number): number;
+  /** The index of the instruction at an address, or -1 when it is not in the part of the flash or the RAM the decoder covers. */
+  indexOf(address: number): number;
+  /** The index after the last halfword of the flash that is covered (the place the flash ends and the gap begins). */
+  readonly split: number;
+  /** How many halfwords the decoder covers, the gap and the RAM included. */
   readonly limit: number;
+  /** Whether code from the RAM has been decoded: then stores to the RAM must check that they do not hit it. */
+  readonly ramCode: boolean;
   readonly ramBytes: number;
   readonly flashBytes: number;
   readonly flash32: Uint32Array;
-  readonly arrays: { r: Uint32Array; ram8: Uint8Array; ram16: Uint16Array; ram32: Uint32Array; flash16: Uint16Array; flash32: Uint32Array; st: Float64Array; io: (address: number, value: number, kind: number, spent: number) => number };
+  readonly arrays: {
+    r: Uint32Array;
+    ram8: Uint8Array;
+    ram16: Uint16Array;
+    ram32: Uint32Array;
+    flash16: Uint16Array;
+    flash32: Uint32Array;
+    st: Float64Array;
+    io: (address: number, value: number, kind: number, spent: number) => number;
+    /** The core, for the instructions that read or set what is not a register (the interrupt mask). */
+    core: { PM: boolean; IPSR: number; interruptsUpdated: boolean };
+    /** The first and the last byte (as an offset in the RAM) that hold code, and a store to the RAM there drops everything decoded (true when it did). */
+    range: Int32Array;
+    smc: (offset: number, size: number) => boolean;
+  };
 }
 
 /**
@@ -42,7 +64,10 @@ const MAX_INSTRUCTIONS = 160;
 /** How many calls deep a block follows into the functions. */
 const MAX_DEPTH = 6;
 
-const isTerminator = (id: number) => id === Op.Bcc || id === Op.B || id === Op.Bl || id === Op.Bx || id === Op.Blx || id === Op.PopPc;
+const isTerminator = (id: number) => id === Op.Bcc || id === Op.B || id === Op.Bl || id === Op.Bx || id === Op.Blx || id === Op.PopPc || id === Op.Cpsie || id === Op.MsrPm;
+
+/** The instructions of 32 bits: two halfwords. */
+const isWide = (id: number) => id === Op.Bl || id === Op.Barrier || id === Op.MrsIpsr || id === Op.MrsPm || id === Op.MsrPm;
 
 /** 0: leaves the flags alone; 1: sets all four; 2: sets some and keeps the rest; 3: reads them and sets all; 4: only reads them. */
 function flagKind(id: number): number {
@@ -61,7 +86,7 @@ function flagKind(id: number): number {
 }
 
 /** Whether the instruction can leave the block before it runs (an access that is not to the RAM or the flash, or a jump somewhere odd). */
-const canExit = (id: number) => id === Op.MemI || id === Op.MemR || id === Op.MemSp || id === Op.Push || id === Op.Pop || id === Op.PopPc || id === Op.Bx || id === Op.Blx;
+const canExit = (id: number) => id === Op.Cpsie || id === Op.MsrPm || id === Op.MemI || id === Op.MemR || id === Op.MemSp || id === Op.Push || id === Op.Pop || id === Op.PopPc || id === Op.Bx || id === Op.Blx;
 
 function cost(id: number, a: number): number {
   switch (id) {
@@ -75,7 +100,7 @@ function cost(id: number, a: number): number {
       return 1;
     case Op.B: case Op.Bx: case Op.Blx:
       return 2;
-    case Op.Bl:
+    case Op.Bl: case Op.Barrier: case Op.MrsIpsr: case Op.MrsPm: case Op.MsrPm:
       return 3;
     default:
       return 1;
@@ -127,6 +152,10 @@ function registersOf(ins: Ins): { reads: number[]; writes: number[] } {
       return { reads: [b], writes: [14] };
     case Op.Bl:
       return { reads: [], writes: [14] };
+    case Op.MrsIpsr: case Op.MrsPm:
+      return { reads: [], writes: [a] };
+    case Op.MsrPm:
+      return { reads: [b], writes: [] };
     default:
       return { reads: [], writes: [] };
   }
@@ -138,32 +167,34 @@ export function compileBlock(env: BlockEnv, start: number): Block | null {
   let index = start;
   let terminated = false;
   const calls: number[] = [];
-  while (list.length < MAX_INSTRUCTIONS && index < env.limit) {
+  while (list.length < MAX_INSTRUCTIONS && index < env.limit && index !== env.split) {
     const entry = env.entryAt(index);
     const id = entry & 0xff;
     if (id === Op.Stop) break;
-    const ins: Ins = { index, pc: FLASH_START + index * 2, id, a: (entry >> 8) & 0xf, b: (entry >> 12) & 0xf, c: (entry >> 16) & 0xf, d: (entry >> 20) & 0xf, imm: env.imm[index], cost: 0 };
+    const ins: Ins = { index, pc: env.pcOf(index), id, a: (entry >> 8) & 0xf, b: (entry >> 12) & 0xf, c: (entry >> 16) & 0xf, d: (entry >> 20) & 0xf, imm: env.imm[index], cost: 0 };
     ins.cost = cost(id, ins.a);
     // A literal that is not in the flash is left to the long way.
-    if (id === Op.MemLit && !(ins.imm >= FLASH_START && ins.imm - FLASH_START + 4 <= env.flashBytes)) break;
+    // A literal in the flash is part of the program and goes into the code as a number; one in the RAM is read when the block runs.
+    if (id === Op.MemLit && !(ins.imm >= FLASH_START && ins.imm - FLASH_START + 4 <= env.flashBytes) && !(ins.imm >= RAM_START && ins.imm - RAM_START + 4 <= env.ramBytes)) break;
     list.push(ins);
-    index += id === Op.Bl ? 2 : 1;
+    index += isWide(id) ? 2 : 1;
     // A jump forward does not end the block: a conditional one leaves it when taken, and an unconditional one is followed.
-    if ((id === Op.Bcc || id === Op.B) && ins.imm > ins.pc && ins.imm < FLASH_START + env.limit * 2) {
-      if (id === Op.B) index = (ins.imm - FLASH_START) >> 1;
+    const target = id === Op.Bcc || id === Op.B || id === Op.Bl ? env.indexOf(ins.imm) : -1;
+    if ((id === Op.Bcc || id === Op.B) && ins.imm > ins.pc && target >= 0) {
+      if (id === Op.B) index = target;
       ins.through = true;
       continue;
     }
     // A call is followed into the function (up to a depth), and the return that comes back to it goes on after the call.
-    if (id === Op.Bl && calls.length < MAX_DEPTH && ins.imm >= FLASH_START && ins.imm < FLASH_START + env.limit * 2) {
+    if (id === Op.Bl && calls.length < MAX_DEPTH && target >= 0) {
       calls.push(index);
-      index = (ins.imm - FLASH_START) >> 1;
+      index = target;
       ins.through = true;
       continue;
     }
     if (((id === Op.PopPc || (id === Op.Bx && ins.b === 14)) && calls.length > 0)) {
       const back = calls.pop()!;
-      ins.expected = (FLASH_START + back * 2) | 1;
+      ins.expected = env.pcOf(back) | 1;
       index = back;
       ins.through = true;
       continue;
@@ -176,10 +207,10 @@ export function compileBlock(env: BlockEnv, start: number): Block | null {
   // One instruction is worth a block only when it jumps: the blocks that follow it start where it lands.
   if (list.length < 2 && !terminated) return null;
   const last = list[list.length - 1];
-  const nextPc = FLASH_START + index * 2;
+  const nextPc = env.pcOf(index);
   // The cycles before the last instruction starts: the block only runs when there is room for them.
   const pre = list.slice(0, -1).reduce((sum, ins) => sum + ins.cost, 0);
-  const startPc = FLASH_START + start * 2;
+  const startPc = env.pcOf(start);
   const selfLoop = terminated && (last.id === Op.Bcc || last.id === Op.B) && last.imm === startPc;
 
   // Which flags an instruction sets are needed only if something reads them before the next instruction that sets them all.
@@ -248,12 +279,14 @@ export function compileBlock(env: BlockEnv, start: number): Block | null {
       // misaligned address, is left to the long way.
       const peripheral = `((t >>> 28) === 13 || (t >>> 28) === 4)` + (size > 1 ? ` && (t & ${size - 1}) === 0` : '');
       const after = (assign: string) =>
-        `u += st[5] - 2; room = st[3]; ${assign}if (st[6] !== 0${careful ? '' : ` || !(u + ${pre} < room)`}) ${leave(String(ins.pc + 2), `u + ${prefix + 2}`, true)}`;
+        `u += st[5] - 2; if (st[2] !== 0) room = st[3]; ${assign}if (st[6] !== 0${careful ? '' : ` || !(u + ${pre} < room)`}) ${leave(String(ins.pc + 2), `u + ${prefix + 2}`, true)}`;
       if (kind <= 3) {
         const rt = rd(ins.a);
         const array = size === 4 ? 'ram32' : size === 2 ? 'ram16' : 'ram8';
         const shift = size === 4 ? ' >> 2' : size === 2 ? ' >> 1' : '';
-        return `{ const t = ${address}; const i = (t - ${RAM_START}) | 0; if (${inside('i', size, RB)}) ${array}[i${shift}] = ${rt}; else if (${peripheral}) { io(t >>> 0, ${rt} >>> 0, ${kind}, ${spent}); ${after('')} } else ${exit} }`;
+        // A store that lands on code that was decoded from the RAM drops everything decoded, and the block stops after it.
+        const hit = env.ramCode ? ` if (i < range[1] && i + ${size} > range[0] && smc(i, ${size})) ${leave(String(ins.pc + 2), `u + ${prefix + 2}`, true)}` : '';
+        return `{ const t = ${address}; const i = (t - ${RAM_START}) | 0; if (${inside('i', size, RB)}) {${array}[i${shift}] = ${rt};${hit} } else if (${peripheral}) { io(t >>> 0, ${rt} >>> 0, ${kind}, ${spent}); ${after('')} } else ${exit} }`;
       }
       const rt = wr(ins.a);
       const ramRead = size === 4 ? 'ram32[i >> 2]' : size === 2 ? 'ram16[i >> 1]' : 'ram8[i]';
@@ -420,9 +453,26 @@ export function compileBlock(env: BlockEnv, start: number): Block | null {
           break;
         case Op.Nop:
           break;
+        case Op.Cpsid:
+          code = 'core.PM = true;';
+          break;
+        case Op.Cpsie:
+          code = `core.PM = false; core.interruptsUpdated = true; ${leave(String(ins.pc + 2), `u + ${prefix + 1}`, true)}`;
+          break;
+        case Op.Barrier:
+          break;
+        case Op.MrsIpsr:
+          code = `${wr(a)} = core.IPSR | 0;`;
+          break;
+        case Op.MrsPm:
+          code = `${wr(a)} = core.PM ? 1 : 0;`;
+          break;
+        case Op.MsrPm:
+          code = `core.PM = (${rd(b)} & 1) !== 0; core.interruptsUpdated = true; ${leave(String(ins.pc + 4), `u + ${prefix + 3}`, true)}`;
+          break;
         case Op.MemLit:
           // The literal is part of the program: it goes into the code as a number.
-          code = `${wr(a)} = ${env.flash32[(imm - FLASH_START) >> 2] | 0};`;
+          code = imm >= RAM_START ? `${wr(a)} = ram32[${(imm - RAM_START) >> 2}] | 0;` : `${wr(a)} = ${env.flash32[(imm - FLASH_START) >> 2] | 0};`;
           break;
         case Op.MemI:
           code = memory(ins, `(${rd(b)} + ${imm}) | 0`, ins.d, exit, `u + ${prefix}`);
@@ -439,7 +489,7 @@ export function compileBlock(env: BlockEnv, start: number): Block | null {
           let slot = 0;
           for (let r = 0; r < 8; r++) if (imm & (1 << r)) stores.push(`ram32[(i >> 2) + ${slot++}] = ${rd(r)};`);
           if (imm & 0x100) stores.push(`ram32[(i >> 2) + ${slot}] = ${rd(14)};`);
-          code = `{ const s = (${rd(13)} - ${4 * words}) | 0; const i = (s - ${RAM_START}) | 0; if (${inside('i', 4 * words, RB, 4)}) { ${stores.join(' ')} ${wr(13)} = s & -4; } else ${exit} }`;
+          code = `{ const s = (${rd(13)} - ${4 * words}) | 0; const i = (s - ${RAM_START}) | 0; if (${inside('i', 4 * words, RB, 4)}) { ${stores.join(' ')} ${wr(13)} = s & -4;${env.ramCode ? ` if (i < range[1] && i + ${4 * words} > range[0] && smc(i, ${4 * words})) ${leave(String(ins.pc + 2), `u + ${prefix + ins.cost}`, true)}` : ''} } else ${exit} }`;
           break;
         }
         case Op.Pop: {
@@ -512,8 +562,8 @@ export function compileBlock(env: BlockEnv, start: number): Block | null {
     `const careful = function (room) {\n${variant(true)}};\n` +
     `return function (room) {\n if (!(room > ${pre})) return careful(room);\n${variant(false)}}`;
   try {
-    const { r, ram8, ram16, ram32, flash16, flash32, st, io } = env.arrays;
-    return new Function('r', 'ram8', 'ram16', 'ram32', 'flash16', 'flash32', 'st', 'io', source)(r, ram8, ram16, ram32, flash16, flash32, st, io) as Block;
+    const { r, ram8, ram16, ram32, flash16, flash32, st, io, range, smc, core } = env.arrays;
+    return new Function('r', 'ram8', 'ram16', 'ram32', 'flash16', 'flash32', 'st', 'io', 'range', 'smc', 'core', source)(r, ram8, ram16, ram32, flash16, flash32, st, io, range, smc, core) as Block;
   } catch (error) {
     throw new Error(`Block at ${start} did not compile: ${(error as Error).message}\n${source}`);
   }
