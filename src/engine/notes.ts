@@ -85,10 +85,6 @@ export const NOTES: Record<string, Text[]> = {
     { es: 'Las tres entradas A0 a A2 eligen una palabra: las ANDs la detectan y cada salida es la OR de las palabras que tienen ese bit en 1.', en: 'The three inputs A0 to A2 choose a word: the ANDs detect it and each output is the OR of the words that have that bit at 1.' },
     { es: 'La salida op dice qué hacer (0 cargar, 1 sumar) y D0 a D3 es el número.', en: 'The op output says what to do (0 load, 1 add) and D0 to D3 is the number.' },
   ],
-  'ex-rom-ram': [
-    { es: 'Memoria de programa del computador con memoria: 8 palabras de 7 bits que no se pueden cambiar (ROM), hecha solo con compuertas.', en: 'Program memory of the computer with memory: 8 words of 7 bits that cannot be changed (ROM), made only of gates.' },
-    { es: 'Las entradas A0 a A2 eligen la palabra. Las salidas o2 a o0 son la operación y D3 a D0 el número.', en: 'The inputs A0 to A2 pick the word. The outputs o2 to o0 are the operation and D3 to D0 the number.' },
-  ],
   'ex-cpu': [
     { es: 'Computador mínimo: un contador de programa (PC), una memoria de programa, un sumador y un acumulador.', en: 'Minimal computer: a program counter (PC), a program memory, an adder and an accumulator.' },
     { es: 'En cada ciclo el PC (los tres flip-flops, que ves en PC0 a PC2) elige una palabra de la memoria.', en: 'On each cycle the PC (the three flip-flops, shown on PC0 to PC2) picks a word of the memory.' },
@@ -109,7 +105,7 @@ export const NOTES: Record<string, Text[]> = {
     { es: 'Computador con memoria: ocho palabras de programa, cuatro palabras de RAM y un acumulador. Es el más grande de la serie.', en: 'Computer with memory: eight words of program, four words of RAM and an accumulator. It is the biggest of the series.' },
     { es: 'Cada palabra tiene 7 bits: tres de operación y cuatro de número. 000 carga, 001 suma, 010 guarda el acumulador en la RAM, 011 suma una palabra de la RAM, 100 salta y 101 salta si el acumulador no es cero.', en: 'Each word has 7 bits: three of operation and four of number. 000 loads, 001 adds, 010 stores the accumulator in the RAM, 011 adds a word of the RAM, 100 jumps and 101 jumps if the accumulator is not zero.' },
     { es: 'Los dos últimos bits del número eligen la palabra de la RAM y los tres últimos la dirección del salto.', en: 'The last two bits of the number pick the word of the RAM and the last three the jump address.' },
-    { es: 'El programa de fábrica (está hecho con compuertas, mirá adentro de la memoria de programa) guarda 3 y 7 en la RAM, los suma a 10, después a 17 (que da la vuelta y es 1), guarda el resultado y vuelve a empezar.', en: 'The built-in program (made of gates, look inside the program memory) stores 3 and 7 in the RAM, adds them to 10, then to 17 (which wraps around and is 1), stores the result and starts over.' },
+    { es: 'El programa son los 56 interruptores de arriba (8 palabras): cambialos mientras corre. El de fábrica guarda 3 y 7 en la RAM, los suma a 10, después a 17 (que da la vuelta y es 1), guarda el resultado y vuelve a empezar.', en: 'The program is the 56 switches at the top (8 words): change them while it runs. The built-in one stores 3 and 7 in the RAM, adds them to 10, then to 17 (which wraps around and is 1), stores the result and starts over.' },
     { es: 'Las cuatro palabras de la RAM se ven en los dígitos del medio. Cada una es un registro que toma el acumulador cuando el reloj sube y la operación es «guardar» con su número.', en: 'The four words of the RAM show in the digits in the middle. Each is a register that takes the accumulator when the clock rises and the operation is "store" with its number.' },
     { es: 'El reloj es lento a propósito. Con retardo en las compuertas, bajá la frecuencia si el número sale cualquiera.', en: 'The clock is slow on purpose. With gate delay, lower the frequency if the number comes out wrong.' },
   ],

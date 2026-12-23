@@ -2,7 +2,7 @@
 
 ## Gates
 
-- [ ] The computer with memory (`ex-cpu-ram`): its program is a fixed ROM (the jump one has switches): make it editable with switches or a small register file, and look at its layout and annotations in a browser (it is 2600 px wide)
+- [ ] The computer with memory (`ex-cpu-ram`) opens at 27 % (2600 px wide, program memory above the processor) and its notes and arrows were only looked at once in a browser: shorten the notes or put them beside the circuit
 - [ ] Buses: a pulse and a delay for the wires of a bus (the thick line has neither)
 - [ ] Annotations of the heavy examples (more than 120 wires, like `ex-cpu-jump`): the notes are placed without avoiding the wires, so an arrow can cross one
 - [ ] Compare the wires of the existing examples before and after the faster router (the tests pass, but nobody has looked at them side by side)

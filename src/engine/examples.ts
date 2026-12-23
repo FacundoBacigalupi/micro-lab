@@ -343,29 +343,6 @@ const cpuJump = (() => {
 
 
 /**
- * A read-only memory of eight words of seven bits (three of operation and four of data), made of gates: the address is
- * decoded into eight lines and each output is the OR of the lines whose word has that bit.
- */
-function rom7(id: string, name: string, words: number[]): ChipDef {
-  const parts: [string, BuiltinType | `chip:${string}`, ...Ref[]][] = [
-    ['A0', 'switch'], ['A1', 'switch'], ['A2', 'switch'],
-    ['n0', 'not', 'A0'], ['n1', 'not', 'A1'], ['n2', 'not', 'A2'],
-  ];
-  for (let a = 0; a < 8; a++) {
-    const bit = (i: number) => (((a >> i) & 1) === 1 ? `A${i}` : `n${i}`);
-    parts.push([`l${a}`, 'and', bit(0), bit(1)], [`w${a}`, 'and', `l${a}`, bit(2)]);
-  }
-  const outputs: [string, number][] = [['o2', 6], ['o1', 5], ['o0', 4], ['D3', 3], ['D2', 2], ['D1', 1], ['D0', 0]];
-  for (const [name, bit] of outputs) {
-    const lines = [...Array(8).keys()].filter((a) => ((words[a] ?? 0) >> bit) & 1).map((a) => `w${a}`);
-    if (!lines.length) parts.push([`${name}-low`, 'low']);
-    lines.slice(1).forEach((line, i) => parts.push([`${name}-or${i}`, 'or', i ? `${name}-or${i - 1}` : lines[0], line]));
-    parts.push([name, 'led', !lines.length ? `${name}-low` : lines.length === 1 ? lines[0] : `${name}-or${lines.length - 2}`]);
-  }
-  return chip(id, name, parts);
-}
-
-/**
  * Operations of the computer with memory (the first three bits of a word; the other four are a number, which is also a
  * memory address with its last two bits and a jump address with its last three).
  */
@@ -376,7 +353,6 @@ const word = (op: keyof typeof OPS, data = 0) => (OPS[op] << 4) | data;
  * wraps to 1 in 4 bits), keeps that in the third and starts over.
  */
 const PROGRAM_RAM = [word('load', 3), word('store', 0), word('add', 4), word('store', 1), word('addm', 0), word('addm', 1), word('store', 2), word('jump', 0)];
-const programRam = rom7('ex-rom-ram', 'Memoria de programa de 8 palabras', PROGRAM_RAM);
 
 /**
  * A computer with a memory: eight words of program, four words of RAM and an accumulator. LOAD puts a number in the
@@ -384,12 +360,25 @@ const programRam = rom7('ex-rom-ram', 'Memoria de programa de 8 palabras', PROGR
  * the accumulator is not zero) change the program counter. The clock rises: the accumulator and the RAM take a value.
  * It falls: the counter moves. So the word of the program is steady when it is used.
  */
+/** The bits of a word of the program, from the first. */
+const BITS = ['o2', 'o1', 'o0', 'd3', 'd2', 'd1', 'd0'];
 const cpuRam = (() => {
   const parts: [string, BuiltinType | `chip:${string}`, ...Ref[]][] = [['CLK', 'clock'], ['nclk', 'not', 'CLK']];
-  parts.push(['rom', 'chip:ex-rom-ram', 'p0', 'p1', 'p2']);
-  // Pins of the ROM chip: o2 o1 o0 D3 D2 D1 D0.
-  const o2: Ref = ['rom', 0], o1: Ref = ['rom', 1], o0: Ref = ['rom', 2];
-  const d = [['rom', 6], ['rom', 5], ['rom', 4], ['rom', 3]] as [string, number][]; // d[i] is data bit i
+  // The program: a switch for each bit of each word. The counter is decoded into eight lines (one for each word) and each
+  // bit that is read is the OR of the eight words, each one through an AND with its line.
+  for (let a = 0; a < 8; a++) for (const k of BITS) parts.push([`s${a}${k}`, 'switch']);
+  for (let i = 0; i < 3; i++) parts.push([`pn${i}`, 'not', `p${i}`]);
+  for (let a = 0; a < 8; a++) {
+    const bit = (i: number) => (((a >> i) & 1) === 1 ? `p${i}` : `pn${i}`);
+    parts.push([`l${a}`, 'and', bit(0), bit(1)], [`w${a}`, 'and', `l${a}`, bit(2)]);
+    for (const k of BITS) parts.push([`m${a}${k}`, 'and', `w${a}`, `s${a}${k}`]);
+  }
+  for (const k of BITS) {
+    parts.push([`r${k}1`, 'or', `m0${k}`, `m1${k}`]);
+    for (let a = 2; a < 8; a++) parts.push([`r${k}${a}`, 'or', `r${k}${a - 1}`, `m${a}${k}`]);
+  }
+  const o2 = 'ro27', o1 = 'ro17', o0 = 'ro07';
+  const d = [0, 1, 2, 3].map((i) => `rd${i}7`); // d[i] is data bit i
   parts.push(
     ['no2', 'not', o2], ['no1', 'not', o1], ['no0', 'not', o0],
     // Everything but LOAD keeps the accumulator.
@@ -409,10 +398,10 @@ const cpuRam = (() => {
     parts.push([`ram${i}`, 'chip:ex-register-4', ['acc', 0], ['acc', 1], ['acc', 2], ['acc', 3], `g${i}`]);
   }
   // The word read: a multiplexer for each bit of the four words.
-  for (let b = 0; b < 4; b++) parts.push([`rd${b}`, 'chip:ex-mux-4', ['ram0', b], ['ram1', b], ['ram2', b], ['ram3', b], d[0], d[1]]);
+  for (let b = 0; b < 4; b++) parts.push([`rm${b}`, 'chip:ex-mux-4', ['ram0', b], ['ram1', b], ['ram2', b], ['ram3', b], d[0], d[1]]);
   // The adder: the accumulator (unless LOAD) plus a number or a word of RAM (or nothing).
   for (let b = 0; b < 4; b++) {
-    parts.push([`A${b}`, 'and', ['acc', b], 'keep'], [`I${b}`, 'and', d[b], 'imm'], [`M${b}`, 'and', `rd${b}`, 'mem'], [`B${b}`, 'or', `I${b}`, `M${b}`]);
+    parts.push([`A${b}`, 'and', ['acc', b], 'keep'], [`I${b}`, 'and', d[b], 'imm'], [`M${b}`, 'and', `rm${b}`, 'mem'], [`B${b}`, 'or', `I${b}`, `M${b}`]);
   }
   parts.push(
     ['zero', 'low'],
@@ -434,7 +423,7 @@ const cpuRam = (() => {
   const def = chip('ex-cpu-ram', 'Computador con memoria', parts);
   const at: Record<string, [number, number]> = {
     CLK: [60, 60], nclk: [60, 140], PC0: [60, 240], PC1: [60, 300], PC2: [60, 360], JUMP: [60, 420], STORE: [60, 480],
-    p0: [200, 60], p1: [200, 160], p2: [200, 260], rom: [420, 60],
+    p0: [200, 60], p1: [200, 160], p2: [200, 260], 
     inc0: [200, 400], inc1: [200, 460], c1: [200, 520], inc2: [320, 520],
     no2: [700, 60], no1: [700, 120], no0: [700, 180],
     keep0: [820, 60], imm: [820, 120], m0: [820, 180], st0: [820, 240], keep: [940, 60], mem: [940, 180], store: [940, 240],
@@ -444,10 +433,31 @@ const cpuRam = (() => {
   };
   for (let i = 0; i < 4; i++) {
     Object.assign(at, { [`sel${i}`]: [820, 460 + i * 60], [`we${i}`]: [940, 460 + i * 60], [`g${i}`]: [1060, 460 + i * 60], [`ram${i}`]: [1200, 440 + i * 160], [`hexm${i}`]: [1340, 440 + i * 160] });
-    Object.assign(at, { [`rd${i}`]: [1500, 60 + i * 180], [`I${i}`]: [1760, 60 + i * 180], [`M${i}`]: [1760, 120 + i * 180], [`B${i}`]: [1880, 60 + i * 180], [`A${i}`]: [1880, 120 + i * 180] });
+    Object.assign(at, { [`rm${i}`]: [1500, 60 + i * 180], [`I${i}`]: [1760, 60 + i * 180], [`M${i}`]: [1760, 120 + i * 180], [`B${i}`]: [1880, 60 + i * 180], [`A${i}`]: [1880, 120 + i * 180] });
   }
   for (let i = 0; i < 3; i++) Object.assign(at, { [`j${i}`]: [420, 700 + i * 60], [`k${i}`]: [540, 700 + i * 60], [`n${i}`]: [660, 700 + i * 60] });
+  // The processor below, the program memory above it.
+  for (const spot of Object.values(at)) spot[1] += 1100;
+  for (let a = 0; a < 8; a++) {
+    at[`l${a}`] = [600, 60 + a * 60];
+    at[`w${a}`] = [720, 60 + a * 60];
+    BITS.forEach((k, j) => {
+      at[`s${a}${k}`] = [60 + j * 70, 60 + a * 60];
+      at[`m${a}${k}`] = [860 + j * 90, 60 + a * 60];
+    });
+  }
+  for (let i = 0; i < 3; i++) at[`pn${i}`] = [600, 600 + i * 60];
+  BITS.forEach((k, j) => {
+    for (let a = 1; a < 8; a++) at[`r${k}${a}`] = [860 + j * 90, 560 + a * 60];
+  });
   place(def, at);
+  // The factory program, in the switches.
+  for (const part of def.circuit.parts) {
+    const found = /^s(\d)(o2|o1|o0|d3|d2|d1|d0)$/.exec(part.id);
+    if (!found) continue;
+    part.label = `${found[1]} ${found[2]}`;
+    part.on = ((PROGRAM_RAM[Number(found[1])] >> (6 - BITS.indexOf(found[2]))) & 1) === 1;
+  }
   return def;
 })();
 
@@ -1026,7 +1036,6 @@ export const EXAMPLES: ChipDef[] = [
   waves,
   ring,
   programMemory,
-  programRam,
   cpu,
   cpuJump,
   cpuRam,

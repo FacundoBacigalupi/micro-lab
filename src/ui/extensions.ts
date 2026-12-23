@@ -39,7 +39,7 @@ const BUILT_IN: Extension[] = [
     examples: [
       { id: 'math', title: 'arithmetic', ids: ['half-adder', 'full-adder', 'adder-4', 'mux-4', 'decoder-2', 'alu-bit', 'alu-4'] },
       { id: 'memory', title: 'memory', ids: ['sr-latch', 'd-latch', 'd-flip-flop', 'register-4', 'shift-4', 'ram-4', 'counter-4', 'waves'] },
-      { id: 'computer', title: 'computer', ids: ['rom-8', 'cpu', 'cpu-jump', 'rom-ram', 'cpu-ram'] },
+      { id: 'computer', title: 'computer', ids: ['rom-8', 'cpu', 'cpu-jump', 'cpu-ram'] },
       { id: 'timing', title: 'timing', ids: ['ring'] },
     ],
   },

@@ -1447,6 +1447,25 @@ describe('computer with memory', () => {
     expect(memory[6].slice(0, 3)).toEqual([3, 7, 1]);
   });
 
+  it('runs the program that the switches hold', () => {
+    const circuit = structuredClone(find('ex-cpu-ram')!.circuit);
+    const set = (index: number, value: number) => {
+      ['o2', 'o1', 'o0', 'd3', 'd2', 'd1', 'd0'].forEach((k, i) => (circuit.parts.find((p) => p.id === `s${index}${k}`)!.on = ((value >> (6 - i)) & 1) === 1));
+    };
+    // load 5, store it in word 3, add it back (10), jump to word 2 and keep adding.
+    [0b0000101, 0b0100011, 0b0110011, 0b1000010].forEach((w, i) => set(i, w));
+    for (let i = 4; i < 8; i++) set(i, 0);
+    const sim = new Simulator(circuit, find);
+    const shown: number[] = [];
+    for (let cycle = 0; cycle < 7; cycle++) {
+      sim.tick();
+      sim.tick();
+      shown.push(value(sim, 'hex'));
+    }
+    expect(shown).toEqual([5, 5, 10, 10, 15, 15, 4]);
+    expect(value(sim, 'hexm3')).toBe(5);
+  });
+
   it('routes without a wire walled in', async () => {
     (globalThis as { localStorage?: unknown }).localStorage ??= { getItem: () => null, setItem() {}, removeItem() {} };
     const { routeCircuit, obstacles } = await import('../src/ui/layout');
