@@ -1,7 +1,7 @@
 import { GPIOPinState, RP2040, USBCDC } from 'rp2040js';
 import { bootromB1 } from './bootrom';
 import { I2cBus, i2cBits, i2cWaveform, type I2cDevice, type I2cStep } from './i2c';
-import type { Mcu } from './mcu';
+import { standardBaud, type Mcu } from './mcu';
 import { DIGITAL, PICO } from './pico';
 import { SpiBus, waveform, type SpiDevice } from './spi';
 
@@ -31,6 +31,11 @@ export class Pico implements Mcu {
   onLines?: (time: number) => void;
   /** What the program wrote to the USB serial port (`Serial`) and to UART0 (`Serial1`). */
   serial = '';
+  /** The baud rate of UART0 (`Serial1`) once the sketch set it; the USB port (`Serial`) has none, so this is 0 until then. */
+  get baud(): number {
+    return this.uartBaud;
+  }
+  private uartBaud = 0;
   private readonly usb: USBCDC;
   /** Turn off to run every instruction through the full decoder (the tests compare the two ways). */
   fast = true;
@@ -71,6 +76,7 @@ export class Pico implements Mcu {
     const write = (text: string) => {
       this.serial = (this.serial + text).slice(-4000);
     };
+    this.chip.uart[0].onBaudRateChange = (rate) => (this.uartBaud = standardBaud(rate));
     this.chip.uart[0].onByte = (byte) => write(String.fromCharCode(byte));
     // The page plays the computer on the other end of the USB cable.
     this.usb = new USBCDC(this.chip.usbCtrl);

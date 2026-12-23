@@ -13,7 +13,7 @@ import type { BuiltinType, ChipDef, Circuit, Part, PinRef, Wire } from './engine
 import { arrowPath, BUILTINS, drawPart, escapeHtml, GRID, partName, pinLabel, pinPosition, size, wirePath, type Extra, type Point } from './ui/draw';
 import { language, setLanguage, t, type Key } from './ui/i18n';
 import { elbow, junctions, route } from './ui/router';
-import { compileSketch, highlight, installCore } from './ui/code';
+import { compileSketch, findAll, highlight, installCore, issuesOf, lineOf, shiftLines, type CompileIssue } from './ui/code';
 import * as store from './ui/store';
 import { drawWaves, snapToEdge, timeAt } from './ui/waves';
 import { icon, type IconName } from './ui/icons';
@@ -1075,12 +1075,23 @@ function renderSerial(): void {
   // A shorter text means the board was reset: what was cleared no longer applies.
   const from = Math.min(serialFrom.get(pathOf(coding)) ?? 0, all.length);
   serialFrom.set(pathOf(coding), from);
-  const text = all.slice(from);
+  if (serialOf !== coding) {
+    serialOf = coding;
+    serialFrozen = null;
+  }
+  const baud = sim.baud(pathOf(coding));
+  $('#serial-baud').textContent = baud ? t('serialBaud', { baud }) : '';
+  setIcon($('#pause-serial'), serialFrozen === null ? 'pause' : 'play', t(serialFrozen === null ? 'pauseSerial' : 'resumeSerial'));
+  const text = serialFrozen ?? all.slice(from);
   if (serial.textContent !== text) {
     serial.textContent = text;
     serial.scrollTop = serial.scrollHeight;
   }
 }
+
+/** The text the monitor holds still while it is paused (the board keeps sending), and the board it belongs to. */
+let serialFrozen: string | null = null;
+let serialOf: string | null = null;
 
 /** The serial monitor can be closed (code in a tab) or minimized (code beside the board). */
 let serialHidden = localStorage.getItem('micro-lab.serial-hidden') === '1';
@@ -1093,8 +1104,25 @@ function setSerialHidden(hidden: boolean): void {
 $('#hide-serial').addEventListener('click', () => setSerialHidden(true));
 $('#clear-serial').addEventListener('click', () => {
   if (coding) serialFrom.set(pathOf(coding), sim.serial(pathOf(coding)).length);
+  if (serialFrozen !== null) serialFrozen = '';
   renderSerial();
 });
+$('#pause-serial').addEventListener('click', () => {
+  serialFrozen = serialFrozen === null ? $('#serial').textContent : null;
+  renderSerial();
+});
+$('#save-serial').addEventListener('click', () => {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([$('#serial').textContent ?? ''], { type: 'text/plain' }));
+  link.download = 'serial.txt';
+  link.click();
+  URL.revokeObjectURL(link.href);
+});
+const ENDINGS = { none: '', lf: '\n', crlf: '\r\n' } as const;
+const ending = $<HTMLSelectElement>('#serial-ending');
+ending.value = localStorage.getItem('micro-lab.serial-ending') ?? 'lf';
+if (!ending.value) ending.value = 'lf';
+ending.addEventListener('change', () => localStorage.setItem('micro-lab.serial-ending', ending.value));
 $('#show-serial').addEventListener('click', () => setSerialHidden(false));
 
 async function compileCode(): Promise<void> {
@@ -1136,9 +1164,11 @@ async function compileCode(): Promise<void> {
   if (doc !== board || !doc.circuit.parts.includes(part)) return;
   if (!result.hex && !result.bin) {
     output.textContent = result.error ?? t('noCompiler');
+    markIssues(part.id, issuesOf(output.textContent));
     return;
   }
   output.textContent = t('compiled');
+  markIssues(part.id, []);
   part.source = source;
   setProgram(part, 'custom', result.bin ? wordsOf(Uint8Array.from(atob(result.bin), (c) => c.charCodeAt(0))) : parseHex(result.hex!));
   running = true;
@@ -2047,7 +2077,7 @@ $('#compile').addEventListener('click', compileCode);
 $('#serial-form').addEventListener('submit', (event) => {
   event.preventDefault();
   const input = $<HTMLInputElement>('#serial-input');
-  if (coding) sim.send(pathOf(coding), input.value + '\n');
+  if (coding) sim.send(pathOf(coding), input.value + ENDINGS[ending.value as keyof typeof ENDINGS]);
   input.value = '';
 });
 /** Repaints the colours under the textarea and keeps them scrolled with it. */
@@ -2055,14 +2085,165 @@ function paintCode(): void {
   const source = $<HTMLTextAreaElement>('#source');
   const shown = $('#highlight');
   shown.innerHTML = highlight(source.value) + '\n';
+  paintMarks();
+}
+
+/** The lines the compiler complained about, and the board they belong to (the marks go when the text changes). */
+let issues: { of: string; list: CompileIssue[] } = { of: '', list: [] };
+
+function markIssues(of: string, list: CompileIssue[]): void {
+  issues = { of, list };
+  paintMarks();
+  const source = $<HTMLTextAreaElement>('#source');
+  // Bring the first complaint into view.
+  if (list.length && source.dataset.of === of) {
+    const top = (list[0].line - 1) * 18;
+    if (top < source.scrollTop || top > source.scrollTop + source.clientHeight - 40) source.scrollTop = Math.max(0, top - 36);
+  }
+}
+
+/** Width of a character of the editor's font, in pixels. */
+function charWidth(): number {
+  const ruler = $('#ruler');
+  if (!ruler.textContent) ruler.textContent = 'x'.repeat(100);
+  return ruler.getBoundingClientRect().width / 100 || 7.2;
+}
+
+/** Line numbers, error lines and search matches, laid over the text and kept in step with its scrolling. */
+function paintMarks(): void {
+  const source = $<HTMLTextAreaElement>('#source');
+  const text = source.value;
+  const count = text.split('\n').length;
+  const bad = new Set(issues.of === source.dataset.of ? issues.list.map((i) => i.line) : []);
+  const gutter = $('#gutter');
+  const digits = Math.max(2, String(count).length);
+  gutter.parentElement!.style.setProperty('--gutter', `${digits * 7.4 + 22}px`);
+  let numbers = '';
+  for (let n = 1; n <= count; n++) numbers += (bad.has(n) ? `<span class="err">${n}</span>` : String(n)) + '\n';
+  if (gutter.dataset.shown !== numbers) {
+    gutter.dataset.shown = numbers;
+    gutter.innerHTML = numbers;
+  }
+  const shown = $('#highlight');
   shown.scrollTop = source.scrollTop;
   shown.scrollLeft = source.scrollLeft;
+  gutter.scrollTop = source.scrollTop;
+  let marks = '';
+  const message = new Map(issues.list.map((i) => [i.line, i.message]));
+  for (const line of bad) marks += `<div class="mark-line" style="top:${8 + (line - 1) * 18 - source.scrollTop}px" title="${message.get(line)!.replace(/[&<>"]/g, '')}"></div>`;
+  const found = findAll(text, $<HTMLInputElement>('#find-input').value);
+  const length = $<HTMLInputElement>('#find-input').value.length;
+  const bar = !$('#find-bar').hidden;
+  if (bar) {
+    const cw = charWidth();
+    const left = source.getBoundingClientRect().width ? parseFloat(getComputedStyle(source).paddingLeft) : 0;
+    for (const at of found) {
+      const { line, column } = lineOf(text, at);
+      const current = at === source.selectionStart && at + length === source.selectionEnd;
+      marks += `<div class="mark-find${current ? ' current' : ''}" style="top:${8 + line * 18 - source.scrollTop}px;left:${left + column * cw - source.scrollLeft}px;width:${length * cw}px"></div>`;
+    }
+  }
+  $('#marks').innerHTML = marks;
+  if (bar) {
+    const query = $<HTMLInputElement>('#find-input').value;
+    const index = found.findIndex((at) => at === source.selectionStart && at + length === source.selectionEnd);
+    $('#find-count').textContent = !query ? '' : found.length ? (index >= 0 ? t('findCount', { n: index + 1, total: found.length }) : String(found.length)) : t('findNone');
+  }
 }
-$<HTMLTextAreaElement>('#source').addEventListener('scroll', () => {
-  $('#highlight').scrollTop = $<HTMLTextAreaElement>('#source').scrollTop;
-  $('#highlight').scrollLeft = $<HTMLTextAreaElement>('#source').scrollLeft;
-});
+$<HTMLTextAreaElement>('#source').addEventListener('scroll', paintMarks);
+
+// ---- find and replace (Ctrl+F in the editor)
+const findInput = $<HTMLInputElement>('#find-input');
+const replaceInput = $<HTMLInputElement>('#replace-input');
+
+function openFind(): void {
+  const source = $<HTMLTextAreaElement>('#source');
+  $('#find-bar').hidden = false;
+  const picked = source.value.slice(source.selectionStart, source.selectionEnd);
+  if (picked && !picked.includes('\n')) findInput.value = picked;
+  for (const id of ['#replace-input', '#replace-one', '#replace-all']) $(id).hidden = source.readOnly;
+  findInput.focus();
+  findInput.select();
+  paintMarks();
+}
+
+function closeFind(): void {
+  $('#find-bar').hidden = true;
+  $<HTMLTextAreaElement>('#source').focus();
+  paintMarks();
+}
+
+/** Selects the next (1) or previous (-1) match from the caret, or (0) the one at or after it, and brings it into view. */
+function goToMatch(step: -1 | 0 | 1): void {
+  const source = $<HTMLTextAreaElement>('#source');
+  const found = findAll(source.value, findInput.value);
+  if (found.length) {
+    const length = findInput.value.length;
+    const from = source.selectionStart;
+    const to = source.selectionEnd;
+    const next =
+      step === 1 ? found.find((at) => at >= to && !(at === from && at + length === to)) ?? found[0]
+      : step === -1 ? [...found].reverse().find((at) => at < from) ?? found[found.length - 1]
+      : found.find((at) => at >= from) ?? found[0];
+    source.setSelectionRange(next, next + length);
+    const { line, column } = lineOf(source.value, next);
+    const y = line * 18;
+    if (y < source.scrollTop || y > source.scrollTop + source.clientHeight - 50) source.scrollTop = Math.max(0, y - source.clientHeight / 2);
+    const x = parseFloat(getComputedStyle(source).paddingLeft) + column * charWidth();
+    if (x < source.scrollLeft || x > source.scrollLeft + source.clientWidth - 40) source.scrollLeft = Math.max(0, x - source.clientWidth / 2);
+  }
+  paintMarks();
+}
+
+function replaceMatches(all: boolean): void {
+  const source = $<HTMLTextAreaElement>('#source');
+  if (source.readOnly || !findInput.value) return;
+  const length = findInput.value.length;
+  const isMatch = source.value.slice(source.selectionStart, source.selectionEnd).toLowerCase() === findInput.value.toLowerCase();
+  if (all) {
+    const found = findAll(source.value, findInput.value);
+    if (!found.length) return;
+    let text = '';
+    let last = 0;
+    for (const at of found) {
+      text += source.value.slice(last, at) + replaceInput.value;
+      last = at + length;
+    }
+    source.value = text + source.value.slice(last);
+    source.setSelectionRange(0, 0);
+  } else if (isMatch) {
+    source.setRangeText(replaceInput.value, source.selectionStart, source.selectionEnd, 'end');
+  } else {
+    goToMatch(0);
+    return;
+  }
+  source.dispatchEvent(new Event('input'));
+  if (!all) goToMatch(0);
+}
+
+findInput.addEventListener('input', () => goToMatch(0));
+for (const input of [findInput, replaceInput]) {
+  input.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeFind();
+    } else if (event.key === 'Enter') {
+      event.preventDefault();
+      if (input === replaceInput) replaceMatches(false);
+      else goToMatch(event.shiftKey ? -1 : 1);
+    } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f') {
+      event.preventDefault();
+      findInput.select();
+    }
+  });
+}
+$('#find-next').addEventListener('click', () => goToMatch(1));
+$('#find-prev').addEventListener('click', () => goToMatch(-1));
+$('#replace-one').addEventListener('click', () => replaceMatches(false));
+$('#replace-all').addEventListener('click', () => replaceMatches(true));
+$('#find-close').addEventListener('click', closeFind);
 $<HTMLTextAreaElement>('#source').addEventListener('input', (event) => {
+  issues = { of: '', list: [] };
   paintCode();
   const part = codingPart();
   if (!part || readOnly()) return;
@@ -2072,9 +2253,19 @@ $<HTMLTextAreaElement>('#source').addEventListener('input', (event) => {
 });
 $<HTMLTextAreaElement>('#source').addEventListener('keydown', (event) => {
   const source = event.target as HTMLTextAreaElement;
-  if (event.key === 'Tab') {
+  if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'f') {
     event.preventDefault();
-    source.setRangeText('  ', source.selectionStart, source.selectionEnd, 'end');
+    openFind();
+  } else if (event.key === 'Tab') {
+    event.preventDefault();
+    const { selectionStart: from, selectionEnd: to } = source;
+    if (source.readOnly) return;
+    if (event.shiftKey || source.value.slice(from, to).includes('\n')) {
+      // Several lines (or Shift+Tab) move whole lines one level.
+      const moved = shiftLines(source.value, from, to, event.shiftKey);
+      source.value = moved.text;
+      source.setSelectionRange(moved.from, moved.to);
+    } else source.setRangeText('  ', from, to, 'end');
     source.dispatchEvent(new Event('input'));
   } else if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
     event.preventDefault();
@@ -2598,6 +2789,8 @@ function translate(): void {
   document.documentElement.lang = language;
   for (const element of document.querySelectorAll<HTMLElement>('[data-text]')) element.innerHTML = t(element.dataset.text as Key);
   $<HTMLSelectElement>('#speed').title = t('speed');
+  for (const element of document.querySelectorAll<HTMLInputElement>('[data-placeholder]')) element.placeholder = t(element.dataset.placeholder as Key);
+  for (const element of document.querySelectorAll<HTMLElement>('[data-title]')) element.title = t(element.dataset.title as Key);
   document.title = t('title');
   filterBox.placeholder = t('filterParts');
   for (const element of document.querySelectorAll<HTMLElement>('[data-icon]')) {

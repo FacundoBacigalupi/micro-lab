@@ -506,6 +506,10 @@ export class Attiny85 implements Mcu {
   private serialPending = BAUDS.map(() => '');
   private serialRun = BAUDS.map(() => 0);
   private serialLocked = -1;
+  /** The baud rate the frames were read at (the one that decoded text), or 0 while none has. */
+  get baud(): number {
+    return this.serialLocked >= 0 ? BAUDS[this.serialLocked] : 0;
+  }
 
   /** Follows what the program drives on its output pins, to find the frames of a serial port among the changes. */
   private watchSerial(): void {

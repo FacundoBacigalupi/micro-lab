@@ -18,6 +18,8 @@ export interface Mcu {
   readonly time: number;
   /** What the program has written to its serial port, the latest part of it. */
   readonly serial: string;
+  /** The baud rate the program set for its serial port, or 0 while it has not set one (or it is not known). */
+  readonly baud?: number;
   /** Called when an output pin changes, with the time it happened. */
   onChange: (time: number) => void;
   /** Only the lines of a bus moved (I²C or SPI): the circuit may look at just those pins, which is much cheaper than `onChange`. */
@@ -93,3 +95,11 @@ export function slotOf(model: McuModel, index: number): PinSpec {
 
 /** How many pins the part has on each side. */
 export const slotCount = (model: McuModel): number => model.inputs.length + model.analog.length + (model.late?.length ?? 0);
+
+const STANDARD_BAUDS = [300, 1200, 2400, 4800, 9600, 14400, 19200, 28800, 38400, 57600, 76800, 115200, 230400, 250000, 460800, 500000, 921600, 1000000];
+
+/** A baud rate worked out from a clock divisor is a little off (9615 for 9600): the standard rate within 3 % of it, or itself rounded. */
+export function standardBaud(rate: number): number {
+  const near = STANDARD_BAUDS.find((b) => Math.abs(b - rate) <= b * 0.03);
+  return near ?? Math.round(rate);
+}

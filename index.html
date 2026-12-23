@@ -95,14 +95,29 @@
             <button id="code-place" class="icon"></button>
             <button id="close-code" class="icon" data-icon="close" data-tip="close"></button>
           </div>
-          <div id="editor"><pre id="highlight" aria-hidden="true"></pre><textarea id="source" spellcheck="false" wrap="off"></textarea></div>
+          <div id="find-bar" class="bar" hidden>
+            <input id="find-input" data-placeholder="findLabel" autocomplete="off" />
+            <span id="find-count"></span>
+            <button id="find-prev" data-text="findPrev"></button>
+            <button id="find-next" data-text="findNext"></button>
+            <input id="replace-input" data-placeholder="replaceLabel" autocomplete="off" />
+            <button id="replace-one" data-text="replaceOne"></button>
+            <button id="replace-all" data-text="replaceAll"></button>
+            <button id="find-close" class="icon" data-icon="close" data-tip="close"></button>
+          </div>
+          <div id="editor"><div id="gutter" aria-hidden="true"></div><div id="marks" aria-hidden="true"></div><span id="ruler" aria-hidden="true"></span><pre id="highlight" aria-hidden="true"></pre><textarea id="source" spellcheck="false" wrap="off"></textarea></div>
           <pre id="compile-output"></pre>
           <div id="monitor">
-            <div class="bar"><strong data-text="serial"></strong><button id="clear-serial" class="icon" data-icon="trash" data-tip="clear"></button><button id="hide-serial" class="icon"></button></div>
+            <div class="bar"><strong data-text="serial"></strong><span id="serial-baud"></span><button id="pause-serial" class="icon"></button><button id="save-serial" class="icon" data-icon="download" data-tip="saveSerial"></button><button id="clear-serial" class="icon" data-icon="trash" data-tip="clear"></button><button id="hide-serial" class="icon"></button></div>
             <div class="splitter horizontal" id="split-serial" role="separator" aria-orientation="horizontal"></div>
             <pre id="serial"></pre>
             <form id="serial-form" class="bar">
               <input id="serial-input" autocomplete="off" />
+              <select id="serial-ending" data-title="serialEnding">
+                <option value="none" data-text="endNone"></option>
+                <option value="lf" data-text="endLf"></option>
+                <option value="crlf" data-text="endCrLf"></option>
+              </select>
               <button class="icon" data-icon="send" data-tip="send"></button>
             </form>
           </div>

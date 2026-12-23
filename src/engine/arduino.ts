@@ -20,7 +20,7 @@ import {
   usart0Config,
 } from 'avr8js';
 import { I2cBus, i2cBits, i2cWaveform, type I2cDevice, type I2cStep } from './i2c';
-import type { Mcu, McuModel } from './mcu';
+import { standardBaud, type Mcu, type McuModel } from './mcu';
 import { SpiBus, waveform, type SpiDevice } from './spi';
 import { PROGRAMS } from './programs';
 
@@ -91,6 +91,10 @@ export class Arduino implements Mcu {
   onLines?: (time: number) => void;
   /** What the program has written to the serial port, the latest part of it. */
   serial = '';
+  /** The baud rate the sketch set with `Serial.begin`, or 0 before it did. */
+  get baud(): number {
+    return this.cpu.data[usart0Config.UBRRL] | this.cpu.data[usart0Config.UBRRH] ? standardBaud(this.usart.baudRate) : 0;
+  }
 
   constructor(
     program: number[],

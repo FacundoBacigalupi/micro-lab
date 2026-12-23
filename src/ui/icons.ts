@@ -17,6 +17,7 @@ export const ICONS = {
   folder: '<path d="M2.5 5 V12.5 H13.5 V6 H8 L6.5 4.5 H2.5 Z"/>',
   trash: '<path d="M3 4.5 H13 M6.5 4.5 V3 H9.5 V4.5 M4.5 4.5 L5 13 H11 L11.5 4.5"/>',
   extensions: '<rect x="2.5" y="8.5" width="5" height="5" rx="0.8"/><rect x="8.5" y="8.5" width="5" height="5" rx="0.8"/><rect x="2.5" y="2.5" width="5" height="5" rx="0.8"/><rect x="9.8" y="1.8" width="4.4" height="4.4" rx="0.8" transform="rotate(12 12 4)"/>',
+  download: '<path d="M8 2.5 V10 M4.5 7 L8 10.5 L11.5 7 M3 13 H13"/>',
   send: '<path d="M2.5 8 L13.5 2.5 L10 13.5 L8 9 Z"/>',
 } as const;
 

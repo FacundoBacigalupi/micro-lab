@@ -218,10 +218,24 @@ button.danger { background: #c0392b; border-color: #c0392b; color: #fff; }
 #source, #highlight, #code-panel pre { margin: 0; font: 12px/1.5 ui-monospace, Consolas, monospace; }
 /* The text is painted in #highlight, under a see-through textarea that only keeps the caret and the selection. */
 #editor { position: relative; flex: 1; min-height: 0; background: var(--bg); border-block: 1px solid var(--line); }
-#source, #code-panel #highlight { position: absolute; inset: 0; padding: 8px 10px; border: 0; border-radius: 0; tab-size: 2; white-space: pre; overflow: auto; }
+#editor { --gutter: 46px; }
+#source, #code-panel #highlight { position: absolute; inset: 0; padding: 8px 10px 8px calc(var(--gutter) + 8px); border: 0; border-radius: 0; tab-size: 2; white-space: pre; overflow: auto; }
 #source { resize: none; background: transparent; color: transparent; caret-color: var(--text); user-select: text; }
 #source::selection { background: color-mix(in srgb, var(--accent) 35%, transparent); }
 #code-panel #highlight { overflow: hidden; pointer-events: none; color: var(--text); }
+/* Line numbers, and the marks behind the text (lines the compiler complained about, matches of a search). */
+#gutter { position: absolute; left: 0; top: 0; bottom: 0; width: var(--gutter); box-sizing: border-box; padding: 8px 6px 24px 0; overflow: hidden; white-space: pre; text-align: right; font: 12px/1.5 ui-monospace, Consolas, monospace; color: var(--muted); border-right: 1px solid var(--line); background: var(--panel); pointer-events: none; }
+#gutter .err { color: var(--warning); font-weight: bold; }
+#marks { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+#marks .mark-line { position: absolute; left: var(--gutter); right: 0; height: 18px; background: color-mix(in srgb, var(--warning) 22%, transparent); border-bottom: 1px dotted var(--warning); }
+#marks .mark-find { position: absolute; height: 18px; border-radius: 2px; background: color-mix(in srgb, var(--high) 30%, transparent); }
+#marks .mark-find.current { background: color-mix(in srgb, var(--accent) 55%, transparent); outline: 1px solid var(--accent); }
+#ruler { position: absolute; visibility: hidden; white-space: pre; font: 12px/1.5 ui-monospace, Consolas, monospace; }
+#find-bar { flex-wrap: wrap; border-top: 1px solid var(--line); }
+#find-bar input { flex: 1; min-width: 90px; }
+#find-count { color: var(--muted); min-width: 4.5em; }
+#serial-baud { color: var(--muted); }
+#serial-ending { flex: none; max-width: 9em; }
 .tk-cm { color: var(--muted); font-style: italic; }
 .tk-st { color: var(--high); }
 .tk-nu, .tk-pp { color: var(--warning); }

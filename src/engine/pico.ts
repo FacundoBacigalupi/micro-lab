@@ -78,6 +78,9 @@ class LazyPico implements Mcu {
   get time(): number {
     return this.inner?.time ?? this.now;
   }
+  get baud(): number {
+    return this.inner?.baud ?? 0;
+  }
   get serial(): string {
     return this.inner?.serial ?? this.serialText;
   }

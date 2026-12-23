@@ -880,3 +880,8 @@ export class Simulator {
     return signal === undefined ? 0 : this.values[signal];
   }
 }
+  /** The baud rate the board's sketch asked for (0: none yet, or not known). */
+  baud(path: string): number {
+    return this.boards.find((b) => b.path === path)?.arduino.baud ?? 0;
+  }
+

@@ -57,3 +57,63 @@ export function highlight(source: string): string {
   }
   return html + escape(source.slice(last));
 }
+
+/** A line of the sketch the compiler complained about. */
+export interface CompileIssue {
+  line: number;
+  column: number;
+  message: string;
+}
+
+/** The errors in the compiler's output that point into the sketch (`sketch.ino:3:5: error: ...`), at most one per line. */
+export function issuesOf(output: string): CompileIssue[] {
+  const issues: CompileIssue[] = [];
+  for (const m of output.matchAll(/^sketch\.ino:(\d+):(?:(\d+):)?\s*(?:fatal )?error:\s*(.*)$/gm)) {
+    const line = Number(m[1]);
+    if (!issues.some((i) => i.line === line)) issues.push({ line, column: Number(m[2] ?? 1), message: m[3].trim() });
+  }
+  return issues;
+}
+
+/** Where `query` starts in `text`, ignoring case; an empty query matches nothing. */
+export function findAll(text: string, query: string): number[] {
+  const found: number[] = [];
+  if (!query) return found;
+  const haystack = text.toLowerCase();
+  const needle = query.toLowerCase();
+  for (let at = haystack.indexOf(needle); at >= 0; at = haystack.indexOf(needle, at + needle.length)) found.push(at);
+  return found;
+}
+
+/** The line and column (both from 0) of a position in the text. */
+export function lineOf(text: string, at: number): { line: number; column: number } {
+  const before = text.slice(0, at);
+  const start = before.lastIndexOf('\n') + 1;
+  return { line: before.split('\n').length - 1, column: at - start };
+}
+
+/**
+ * Tab over several lines puts two spaces before each one; Shift+Tab takes up to two spaces (or a tab) away from
+ * each. Returns the new text and the selection that keeps covering the same lines.
+ */
+export function shiftLines(text: string, from: number, to: number, outdent: boolean): { text: string; from: number; to: number } {
+  const first = text.lastIndexOf('\n', from - 1) + 1;
+  // A selection that ends at the start of a line does not include that line.
+  const end = to > from && text[to - 1] === '\n' ? to - 1 : to;
+  const lineEnd = text.indexOf('\n', end);
+  const last = lineEnd < 0 ? text.length : lineEnd;
+  let start = from;
+  let stop = to;
+  let offset = first;
+  const lines = text.slice(first, last).split('\n').map((line) => {
+    const cut = outdent ? (/^( {1,2}|\t)/.exec(line)?.[0].length ?? 0) : 0;
+    const change = outdent ? -cut : 2;
+    const body = outdent ? line.slice(cut) : '  ' + line;
+    // The caret and the end of the selection move with the lines above them (never before the start of their own line).
+    if (from > offset) start += Math.max(change, offset - from);
+    if (to > offset) stop += Math.max(change, offset - to);
+    offset += line.length + 1;
+    return body;
+  });
+  return { text: text.slice(0, first) + lines.join('\n') + text.slice(last), from: Math.max(first, start), to: Math.max(first, stop) };
+}

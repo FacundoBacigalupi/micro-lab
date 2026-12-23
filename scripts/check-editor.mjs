@@ -706,6 +706,39 @@ await section('Code editor and serial monitor', async () => {
   log(await ev(`document.querySelector('#source').value==='void f() {\\n  '`), 'Enter after an opening brace indents the next line');
   await key('Enter', 'Enter');
   log(await ev(`document.querySelector('#source').value.endsWith('\\n  \\n  ')`), 'and the next one keeps that indentation');
+  // Line numbers follow the text.
+  const gutter = () => ev(`document.querySelector('#gutter').textContent.trim().split(/\\s+/).join(',')`);
+  log((await gutter()) === '1,2,3', 'the line numbers run along the text: ' + (await gutter()));
+  await ev(`(()=>{const e=document.querySelector('#source');e.focus();e.value='a\\n'.repeat(120);e.dispatchEvent(new Event('input'));e.scrollTop=900;e.dispatchEvent(new Event('scroll'))})()`); await wait(300);
+  log((await ev(`document.querySelector('#gutter').scrollTop`)) === (await ev(`document.querySelector('#source').scrollTop`)) && (await ev(`document.querySelector('#gutter').textContent.includes('121')`)), 'and scroll with it, 121 lines for 120 breaks');
+  // Shift+Tab takes an indent away from the line, and Tab over several lines indents them all.
+  await ev(`(()=>{const e=document.querySelector('#source');e.focus();e.value='    x\\ny';e.setSelectionRange(5,5)})()`);
+  await key('Tab', 'Tab', 8);
+  log(await ev(`document.querySelector('#source').value==='  x\\ny'`), 'Shift+Tab takes two spaces off the line');
+  await ev(`(()=>{const e=document.querySelector('#source');e.focus();e.setSelectionRange(0,e.value.length)})()`);
+  await key('Tab', 'Tab');
+  log(await ev(`document.querySelector('#source').value==='    x\\n  y'`), 'Tab with several lines selected indents each of them');
+  await key('Tab', 'Tab', 8);
+  log(await ev(`document.querySelector('#source').value==='  x\\ny'`), 'and Shift+Tab takes it away from each');
+  // Find and replace.
+  await ev(`(()=>{const e=document.querySelector('#source');e.focus();e.value='led = 1;\\nLED2 = led;\\n';e.dispatchEvent(new Event('input'));e.setSelectionRange(0,0)})()`);
+  await key('f', 'KeyF', 2);
+  log(await ev(`!document.querySelector('#find-bar').hidden && document.activeElement.id==='find-input'`), 'Ctrl+F opens the find bar with the cursor in it');
+  await send('Input.insertText', { text: 'led' }); await wait(300);
+  log((await ev(`document.querySelector('#find-count').textContent`)) === '1 of 3' && (await ev(`document.querySelectorAll('#marks .mark-find').length`)) === 3, 'it counts the matches (ignoring case) and marks them in the text: ' + (await ev(`document.querySelector('#find-count').textContent`)));
+  await key('Enter', 'Enter');
+  log((await ev(`document.querySelector('#source').selectionStart`)) === 9 && (await ev(`document.querySelector('#find-count').textContent`)) === '2 of 3', 'Enter goes to the next one');
+  await key('Enter', 'Enter', 8);
+  log((await ev(`document.querySelector('#source').selectionStart`)) === 0, 'Shift+Enter goes back');
+  await ev(`(()=>{const r=document.querySelector('#replace-input');r.focus();r.value='pin'})()`);
+  await ev(`document.querySelector('#replace-one').click(); 1`); await wait(300);
+  log(await ev(`document.querySelector('#source').value.startsWith('pin = 1;')`), 'replace changes the match and moves on to the next');
+  await ev(`document.querySelector('#replace-all').click(); 1`); await wait(300);
+  log(await ev(`document.querySelector('#source').value==='pin = 1;\\npin2 = pin;\\n'`), 'replace all changes the rest: ' + (await ev(`JSON.stringify(document.querySelector('#source').value)`)));
+  await key('Escape', 'Escape');
+  log(await ev(`document.querySelector('#find-bar').hidden && document.activeElement.id==='source' && document.querySelectorAll('#marks .mark-find').length===0`), 'Escape closes the bar, clears the marks and goes back to the text');
+  await ev(`(()=>{const e=document.querySelector('#source');e.value='void f() {';e.dispatchEvent(new Event('input'));e.setSelectionRange(e.value.length,e.value.length)})()`);
+  await key('Enter', 'Enter'); await key('Enter', 'Enter');
   // The compiler answers are faked in the page (no arduino-cli is needed): a missing core makes the page ask first.
   const answers = [];
   const dialogs = [];
@@ -739,6 +772,10 @@ await section('Code editor and serial monitor', async () => {
   answers.push({ error: 'sketch.ino:3:5: error: boo' });
   await ev(`document.querySelector('#compile').click(); 1`); await wait(600);
   log((await outputText()).includes('error: boo'), 'a compiler error is shown in the panel');
+  log((await ev(`document.querySelectorAll('#marks .mark-line').length`)) === 1 && (await ev(`document.querySelector('#gutter .err')?.textContent`)) === '3', 'the line it points at is marked in the text and its number');
+  await ev(`(()=>{const e=document.querySelector('#source');e.focus();e.setSelectionRange(e.value.length,e.value.length)})()`);
+  await send('Input.insertText', { text: 'x' }); await wait(200);
+  log((await ev(`document.querySelectorAll('#marks .mark-line').length`)) === 0, 'and the mark goes when the text is edited');
   await send('Fetch.disable');
   // The real compiler, when this machine has one.
   const status = compilerStatus();
@@ -786,6 +823,19 @@ await section('Serial monitor with an example', async () => {
   log(await ev(`!document.querySelector('#show-serial').hidden`), 'the serial monitor can be minimized');
   await ev(`document.querySelector('#show-serial').click(); 1`); await wait(300);
   log(await ev(`document.querySelector('#show-serial').hidden`), 'and brought back');
+  // The baud rate the sketch asked for, pause, save and the line ending.
+  log(/9600/.test(await ev(`document.querySelector('#serial-baud').textContent`)), 'the monitor shows the baud rate the sketch set: ' + (await ev(`document.querySelector('#serial-baud').textContent`)));
+  await ev(`document.querySelector('#clear-serial').click(); 1`); await wait(200);
+  await ev(`document.querySelector('#pause-serial').click(); document.querySelector('#serial-input').value='1'; document.querySelector('#serial-form').requestSubmit(); 1`);
+  await wait(1500);
+  log(!(await serial()).includes('on'), 'while paused the monitor keeps its text (' + JSON.stringify(await serial()) + ')');
+  await ev(`document.querySelector('#pause-serial').click(); 1`); await wait(300);
+  log((await serial()).includes('on'), 'and resuming shows what the board sent meanwhile');
+  await ev(`window.__saved=null; const make=URL.createObjectURL; URL.createObjectURL=(b)=>{window.__saved=b; return make.call(URL,b)}; document.querySelector('#save-serial').click(); 1`); await wait(300);
+  log((await ev(`window.__saved ? window.__saved.text() : null`)) === (await serial()), 'save puts the shown text in a file');
+  await ev(`(()=>{const s=document.querySelector('#serial-ending');s.value='none';s.dispatchEvent(new Event('change'))})()`);
+  await ev(`document.querySelector('#serial-input').value='0'; document.querySelector('#serial-form').requestSubmit(); 1`); await wait(1500);
+  log((await serial()).trimEnd().endsWith('off') && (await ev(`localStorage.getItem('micro-lab.serial-ending')`)) === 'none', 'with no line ending a single character still arrives, and the choice is kept');
 });
 
 await section('Panel keys place a part, and every tab keeps its own selection', async () => {
