@@ -324,6 +324,129 @@ const slicesOf = (seed: number, total: number) => {
   return out;
 };
 
+/** A main loop cut into many short pieces: taken forward branches, calls and inner loops, a pin toggled by the SIO and reads of the timer; with `interrupts`, a timer alarm whose handler counts in RAM. */
+function chainProgram(seed: number, interrupts: boolean): number[] {
+  const TIMER = 0x40054000;
+    const rnd = random(seed * 977);
+    const pick = (n: number) => Math.floor(rnd() * n);
+    const code: number[] = new Array(0x400).fill(t.nop());
+    const at = (n: number) => FLASH + n * 2;
+    const lit = (n: number) => 0x160 + n * 2;
+    const load = (slot: number, rt: number, n: number) => t.ldrLit(rt, (at(lit(n)) - ((at(slot) + 4) & ~3)) >> 2);
+    let s = 0;
+    const put = (value: number) => {
+      code[s++] = value;
+    };
+    const alu = () => {
+      const ops = [() => t.adds(0, 0, 1), () => t.alu(1, 1, 0), () => t.lsli(2, 0, 1 + pick(5)), () => t.adds(2, 0, 1), () => t.subi8(1, pick(9)), () => t.alu(1, 0, 2), () => t.addi8(0, 1 + pick(7))];
+      put(ops[pick(ops.length)]());
+    };
+    put(load(s, 0, 0));
+    put(load(s, 1, 1));
+    put(t.memImm(0x6000, 1, 0, 0)); // VTOR
+    put(load(s, 5, 2)); // r5 = the timer
+    put(t.movs(1, interrupts ? 1 : 0));
+    put(t.memImm(0x6000, 1, 5, 0x38 / 4)); // INTE
+    put(load(s, 2, 3));
+    put(t.memImm(0x6000, 1, 2, 0)); // NVIC enable interrupt 0
+    put(t.memImm(0x6800, 1, 5, 0x0c / 4));
+    put(t.addi8(1, 11 + pick(20)));
+    put(t.memImm(0x6000, 1, 5, 0x10 / 4)); // ALARM0
+    put(load(s, 4, 4)); // r4 = the counter
+    put(load(s, 6, 5)); // r6 = the SIO
+    // Pins 0 to 2 belong to the SIO and are outputs.
+    put(load(s, 0, 6));
+    put(t.movs(1, 5));
+    for (let pin = 0; pin < 3; pin++) put(t.memImm(0x6000, 1, 0, 1 + pin * 2));
+    put(t.movs(1, 7));
+    put(t.memImm(0x6000, 1, 6, 0x24 / 4)); // GPIO_OE_SET
+    put(t.movs(0, 3));
+    put(t.movs(1, 5));
+    put(t.movs(2, 1));
+    const loop = s;
+    const leaves: number[] = [];
+    const pieces = 6 + pick(4);
+    // The leaf functions live after the main loop.
+    const leafAt = (n: number) => 0x200 + n * 0x10;
+    for (let k = 0; k < pieces; k++) {
+      for (let i = 0, n = 1 + pick(4); i < n; i++) alu();
+      switch (pick(5)) {
+        case 0: {
+          // A taken forward branch over a few instructions (the target block is entered by a jump, so it gets compiled).
+          put(t.cmpi(0, 0));
+          const skip = 1 + pick(3);
+          put(t.bcc(pick(2) ? 1 : 0, at(s), at(s + 1 + skip))); // BNE / BEQ
+          for (let i = 0; i < skip; i++) alu();
+          break;
+        }
+        case 1: {
+          // Always taken: r3 + 1 is never zero unless it wrapped.
+          put(t.movs(3, 0));
+          put(t.cmpi(3, 0));
+          put(t.bcc(0, at(s), at(s + 2 + pick(2)))); // BEQ forward
+          alu();
+          alu();
+          break;
+        }
+        case 2: {
+          const leaf = leaves.length;
+          leaves.push(leaf);
+          const [hi, lo] = t.bl(at(s), at(leafAt(leaf)));
+          put(hi);
+          put(lo);
+          break;
+        }
+        case 3: {
+          // A pin toggled by the SIO and a read of the timer that depends on the exact cycle.
+          put(t.movs(3, 1 << pick(3)));
+          put(t.memImm(0x6000, 3, 6, 7)); // GPIO_OUT_XOR
+          put(t.memImm(0x6800, 3, 5, 0x28 / 4)); // TIMERAWL
+          put(t.adds(0, 0, 3));
+          break;
+        }
+        default: {
+          // A short counted loop of its own.
+          put(t.movs(3, 2 + pick(4)));
+          const top = s;
+          alu();
+          put(t.subi8(3, 1));
+          put(t.bcc(1, at(s), at(top)));
+          break;
+        }
+      }
+    }
+    put(t.b(at(s), at(loop)));
+    leaves.forEach((_, leaf) => {
+      s = leafAt(leaf);
+      for (let i = 0, n = 1 + pick(5); i < n; i++) alu();
+      put(t.bx(14));
+    });
+    // The handler counts in RAM, clears the alarm and arms the next one a few microseconds ahead.
+    s = 0x1c0;
+    const handler = s;
+    put(load(s, 7, 2));
+    put(t.movs(3, 1));
+    put(t.memImm(0x6000, 3, 7, 0x34 / 4));
+    put(t.memImm(0x6800, 3, 7, 0x0c / 4));
+    put(t.addi8(3, 11 + pick(20)));
+    put(t.memImm(0x6000, 3, 7, 0x10 / 4));
+    put(t.memImm(0x6800, 3, 4, 0));
+    put(t.addi8(3, 1));
+    put(t.memImm(0x6000, 3, 4, 0));
+    put(t.bx(14));
+    for (let i = 0; i < 32; i++) {
+      const value = i === 16 ? at(handler) | 1 : i === 0 ? RAM + 0x2000 : at(loop) | 1;
+      code[0x100 + i * 2] = value & 0xffff;
+      code[0x100 + i * 2 + 1] = (value >>> 16) & 0xffff;
+    }
+    [0xe000ed08, FLASH + 0x200, TIMER, 0xe000e100, RAM + 0x300, 0xd0000000, 0x40014000].forEach((value, n) => {
+      code[lit(n)] = value & 0xffff;
+      code[lit(n) + 1] = (value >>> 16) & 0xffff;
+    });
+    // The leaves are above 0x200 and the vectors at 0x100 to 0x140 (halfwords): they must not overlap.
+  return words(code);
+}
+
 describe('Pico fast path against the full decoder', () => {
   it('gives the same registers, flags, RAM and time for random programs, cut into slices of any size', { timeout: 300_000 }, () => {
     let compiled = 0;
@@ -466,6 +589,43 @@ describe('Pico fast path against the full decoder', () => {
     expect(same(results[2])).toEqual(same(results[0]));
     expect(results[2].blocks).toBeGreaterThan(0);
   });
+  it('goes from one block into the next without the dispatch loop: same registers, time, pin changes and interrupts, with alarms landing anywhere in the chain', { timeout: 300_000 }, () => {
+    let chained = 0;
+    let changes = 0;
+    for (let seed = 1; seed <= 40; seed++) {
+      const program = chainProgram(seed, true);
+      const slices = slicesOf(seed * 13, 0.7);
+      const results = (['full', 'table', 'blocks'] as const).map((way) => run(program, way, slices));
+      expect({ seed, ...same(results[1]) }).toEqual({ seed, ...same(results[0]) });
+      expect({ seed, ...same(results[2]) }).toEqual({ seed, ...same(results[0]) });
+      expect(results[0].counter).toBeGreaterThan(5);
+      changes += results[0].times.length;
+      chained += results[2].blocks;
+    }
+    expect(chained).toBeGreaterThan(30);
+    // The pins must have changed (the pin changes and their times are compared too).
+    expect(changes).toBeGreaterThan(100);
+  });
+
+  it('stops a chain of blocks where the time of the slice runs out, whichever cycle that is', { timeout: 300_000 }, () => {
+    // Each slice ends one cycle (8 ns) after the last, or a little off the grid of cycles, so the end of the slice falls on every instruction of the
+    // loop in turn, including the last cycle of the instruction that leaves a block and the very boundary between two blocks.
+    let changes = 0;
+    for (let seed = 1; seed <= 6; seed++) {
+      const program = chainProgram(seed, false);
+      for (const step of [8e-6, 5.3e-6]) {
+        const slices = [0.06];
+        for (let i = 0; i < 300; i++) slices.push(slices[slices.length - 1] + step);
+        const results = (['full', 'table', 'blocks'] as const).map((way) => run(program, way, slices));
+        expect({ seed, step, ...same(results[1]) }).toEqual({ seed, step, ...same(results[0]) });
+        expect({ seed, step, ...same(results[2]) }).toEqual({ seed, step, ...same(results[0]) });
+        expect(results[2].blocks).toBeGreaterThan(2);
+        changes += results[0].times.length;
+      }
+    }
+    expect(changes).toBeGreaterThan(100);
+  });
+
   it('keeps going inside a block after accesses to the SIO, the timer and the UART: same pin changes, serial output, registers and time', { timeout: 300_000 }, () => {
     let compiled = 0;
     let changes = 0;

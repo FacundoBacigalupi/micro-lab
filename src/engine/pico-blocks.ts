@@ -26,7 +26,9 @@ export interface BlockEnv {
     flash16: Uint16Array;
     flash32: Uint32Array;
     st: Float64Array;
-    io: (address: number, value: number, kind: number, spent: number) => number;
+    /** The block that starts at each index of the program (undefined where there is none yet): a block that ends at a known place goes on in the one there. */
+    blocks: (Block | undefined)[];
+    io: (address: number, value: number, kind: number, spent: number, room: number) => number;
     /** The core, for the instructions that read or set what is not a register (the interrupt mask). */
     core: { PM: boolean; IPSR: number; interruptsUpdated: boolean };
     /** The first and the last byte (as an offset in the RAM) that hold code, and a store to the RAM there drops everything decoded (true when it did). */
@@ -39,9 +41,10 @@ export interface BlockEnv {
  * A block runs the instructions from one place up to a jump, with the registers in local variables. `room` is how many cycles are left
  * before the next alarm or the end of the slice; it returns the cycles it used, 0 when it did not run (too little room: the caller
  * runs the instructions one by one, so the time of each stop is the same as without blocks). It leaves the flags in `st[0]` and the next
- * program counter in `st[1]`.
+ * program counter in `st[1]`. `base` is the cycles already used before it starts, by the blocks that went on into this one without going back to the
+ * caller (0 from the caller); the cycles it returns count from there too, and `room` counts from the very start.
  */
-export type Block = (room: number) => number;
+export type Block = (room: number, base: number) => number;
 
 interface Ins {
   index: number;
@@ -258,6 +261,21 @@ export function compileBlock(env: BlockEnv, start: number): Block | null {
     const writeBack = (own: boolean) => [...(selfLoop ? allWrites : writtenBefore[current + (own ? 1 : 0)])].map((n) => `r[${n}] = r${n};`).join(' ') + ((careful ? defsFlags : setsFlags) ? ' st[0] = f;' : '');
     /** Leaves the block with the program counter at `pc` and `spent` more cycles; `own` is true after the instruction has written its registers. */
     const leave = (pc: string, spent: string, own = false) => `{ ${writeBack(own)} st[1] = ${pc}; return ${spent}; }`;
+    /**
+     * Leaves the block like `leave`, but when a block already exists where it goes (a known place, or `null` for one only known when it runs, in `t`) and
+     * there is room, calls it from here: the dispatch loop is skipped, and the registers and flags are in the arrays as the next block wants them. The
+     * chain is cut every 48 blocks so that the stack stays small.
+     */
+    const chainTo = (pc: string, spent: string, own: boolean, target: number | null) => {
+      if (target === null) return leave(pc, spent, own);
+      const look = target >= 0 ? `blocks[${target}]` : `(ix = indexOf(${pc})) >= 0 ? blocks[ix] : undefined`;
+      return `{ ${writeBack(own)} st[1] = ${pc}; ${target >= 0 ? '' : 'let ix = 0; '}const nb = ${look}; if (nb !== undefined && ${spent} < room && st[7]++ < 48) return nb(room, ${spent}); return ${spent}; }`;
+    };
+    /** The index of the block a jump to `pc` goes to, for `chainTo` (null when it is not in the program). */
+    const place = (pc: number) => {
+      const at = env.indexOf(pc);
+      return at >= 0 ? at : null;
+    };
     const n = (res = 'res') => `((${res} >>> 28) & 8)`;
     const z = (res = 'res') => `(${res} === 0 ? 4 : 0)`;
     const addFlags = 'f = ((res >>> 28) & 8) | (res === 0 ? 4 : 0) | ((res >>> 0) < (x >>> 0) ? 2 : 0) | (((x ^ res) & (y ^ res)) < 0 ? 1 : 0);';
@@ -286,7 +304,7 @@ export function compileBlock(env: BlockEnv, start: number): Block | null {
         const shift = size === 4 ? ' >> 2' : size === 2 ? ' >> 1' : '';
         // A store that lands on code that was decoded from the RAM drops everything decoded, and the block stops after it.
         const hit = env.ramCode ? ` if (i < range[1] && i + ${size} > range[0] && smc(i, ${size})) ${leave(String(ins.pc + 2), `u + ${prefix + 2}`, true)}` : '';
-        return `{ const t = ${address}; const i = (t - ${RAM_START}) | 0; if (${inside('i', size, RB)}) {${array}[i${shift}] = ${rt};${hit} } else if (${peripheral}) { io(t >>> 0, ${rt} >>> 0, ${kind}, ${spent}); ${after('')} } else ${exit} }`;
+        return `{ const t = ${address}; const i = (t - ${RAM_START}) | 0; if (${inside('i', size, RB)}) {${array}[i${shift}] = ${rt};${hit} } else if (${peripheral}) { io(t >>> 0, ${rt} >>> 0, ${kind}, ${spent}, room); ${after('')} } else ${exit} }`;
       }
       const rt = wr(ins.a);
       const ramRead = size === 4 ? 'ram32[i >> 2]' : size === 2 ? 'ram16[i >> 1]' : 'ram8[i]';
@@ -294,7 +312,7 @@ export function compileBlock(env: BlockEnv, start: number): Block | null {
       const extend = kind === 7 ? '(v << 24) >> 24' : kind === 8 ? '(v << 16) >> 16' : 'v | 0';
       return (
         `{ const t = ${address}; const i = (t - ${RAM_START}) | 0; let v; if (${inside('i', size, RB)}) v = ${ramRead}; else { const j = (t - ${FLASH_START}) | 0; ` +
-        `if (${inside('j', size, FB)}) v = ${flashRead}; else if (${peripheral}) { v = io(t >>> 0, 0, ${kind}, ${spent}); ${after(`${rt} = ${extend}; `)} } else ${exit} } ${rt} = ${extend}; }`
+        `if (${inside('j', size, FB)}) v = ${flashRead}; else if (${peripheral}) { v = io(t >>> 0, 0, ${kind}, ${spent}, room); ${after(`${rt} = ${extend}; `)} } else ${exit} } ${rt} = ${extend}; }`
       );
     };
 
@@ -504,14 +522,14 @@ export function compileBlock(env: BlockEnv, start: number): Block | null {
           let slot = 0;
           for (let r = 0; r < 8; r++) if (imm & (1 << r)) loads.push(`${wr(r)} = ram32[(i >> 2) + ${slot++}] | 0;`);
           const words = ins.a + 1;
-          const go = leave('t & -2', `u + ${prefix + ins.cost}`, true);
+          const go = chainTo('t & -2', `u + ${prefix + ins.cost}`, true, -1);
           code =
             `{ const s = ${rd(13)}; const i = (s - ${RAM_START}) | 0; if (!(${inside('i', 4 * words, RB, 4)})) ${exit} ` +
             `const t = ram32[(i >> 2) + ${ins.a}]; if ((t >>> 28) === 15) ${exit} ${loads.join(' ')} ${wr(13)} = (s + ${4 * words}) & -4; ${ins.through ? `if (t !== ${ins.expected}) ${go}` : go} }`;
           break;
         }
         case Op.Bx: {
-          const go = leave('t & -2', `u + ${prefix + 2}`);
+          const go = chainTo('t & -2', `u + ${prefix + 2}`, false, -1);
           code = ins.through
             ? `{ const t = ${rd(b)}; if (t !== ${ins.expected}) { if ((t >>> 28) === 15) ${exit} ${go} } }`
             : `{ const t = ${rd(b)}; if ((t >>> 28) === 15) ${exit} ${go} }`;
@@ -521,22 +539,22 @@ export function compileBlock(env: BlockEnv, start: number): Block | null {
           code = `{ const t = ${rd(b)}; if ((t >>> 28) === 15) ${exit} ${wr(14)} = ${(ins.pc + 2) | 1}; ${leave('t & -2', `u + ${prefix + 2}`, true)} }`;
           break;
         case Op.Bl:
-          code = `${wr(14)} = ${(ins.pc + 4) | 1};${ins.through ? '' : ` ${leave(String(imm), `u + ${prefix + 3}`, true)}`}`;
+          code = `${wr(14)} = ${(ins.pc + 4) | 1};${ins.through ? '' : ` ${chainTo(String(imm), `u + ${prefix + 3}`, true, place(imm))}`}`;
           break;
         case Op.B:
           code = ins.through
             ? ''
             : selfLoop
               ? `u += ${prefix + 2}; ${careful ? '' : `if (u + ${pre} < room) `}continue; ${leave(String(startPc), 'u')}`
-              : leave(String(imm), `u + ${prefix + 2}`);
+              : chainTo(String(imm), `u + ${prefix + 2}`, false, place(imm));
           break;
         case Op.Bcc: {
           const taken = `((${CONDITIONS[a]} >> f) & 1) !== 0`;
           code = ins.through
-            ? `if (${taken}) ${leave(String(imm), `u + ${prefix + 2}`)}`
+            ? `if (${taken}) ${chainTo(String(imm), `u + ${prefix + 2}`, false, place(imm))}`
             : selfLoop
-              ? `if (${taken}) { u += ${prefix + 2}; ${careful ? '' : `if (u + ${pre} < room) `}continue; ${leave(String(startPc), 'u')} } ${leave(String(nextPc), `u + ${prefix + 1}`)}`
-              : `if (${taken}) ${leave(String(imm), `u + ${prefix + 2}`)} ${leave(String(nextPc), `u + ${prefix + 1}`)}`;
+              ? `if (${taken}) { u += ${prefix + 2}; ${careful ? '' : `if (u + ${pre} < room) `}continue; ${leave(String(startPc), 'u')} } ${chainTo(String(nextPc), `u + ${prefix + 1}`, false, place(nextPc))}`
+              : `if (${taken}) ${chainTo(String(imm), `u + ${prefix + 2}`, false, place(imm))} ${chainTo(String(nextPc), `u + ${prefix + 1}`, false, place(nextPc))}`;
           break;
         }
         default:
@@ -546,7 +564,7 @@ export function compileBlock(env: BlockEnv, start: number): Block | null {
       prefix += ins.cost;
     }
     current = list.length - 1;
-    if (!terminated) lines.push(leave(String(nextPc), `u + ${prefix}`, true));
+    if (!terminated) lines.push(chainTo(String(nextPc), `u + ${prefix}`, true, place(nextPc)));
     return { lines };
   };
 
@@ -554,16 +572,16 @@ export function compileBlock(env: BlockEnv, start: number): Block | null {
   const variant = (careful: boolean) => {
     const body = generate(careful).lines.join('\n');
     return (
-      ` let u = 0;\n ${usesFlags ? 'let f = st[0];' : ''} ${loads}\n` + (selfLoop ? ` for (;;) {\n${body}\n }\n` : `${body}\n`)
+      ` let u = base;\n ${usesFlags ? 'let f = st[0];' : ''} ${loads}\n` + (selfLoop ? ` for (;;) {\n${body}\n }\n` : `${body}\n`)
     );
   };
   // The quick version runs when there is room for the whole block; with less, the careful one checks before each instruction.
   const source =
-    `const careful = function (room) {\n${variant(true)}};\n` +
-    `return function (room) {\n if (!(room > ${pre})) return careful(room);\n${variant(false)}}`;
+    `const careful = function (room, base) {\n${variant(true)}};\n` +
+    `return function (room, base) {\n if (!(room > base + ${pre})) return careful(room, base);\n${variant(false)}}`;
   try {
-    const { r, ram8, ram16, ram32, flash16, flash32, st, io, range, smc, core } = env.arrays;
-    return new Function('r', 'ram8', 'ram16', 'ram32', 'flash16', 'flash32', 'st', 'io', 'range', 'smc', 'core', source)(r, ram8, ram16, ram32, flash16, flash32, st, io, range, smc, core) as Block;
+    const { r, ram8, ram16, ram32, flash16, flash32, st, blocks, io, range, smc, core } = env.arrays;
+    return new Function('r', 'ram8', 'ram16', 'ram32', 'flash16', 'flash32', 'st', 'blocks', 'indexOf', 'io', 'range', 'smc', 'core', source)(r, ram8, ram16, ram32, flash16, flash32, st, blocks, env.indexOf, io, range, smc, core) as Block;
   } catch (error) {
     throw new Error(`Block at ${start} did not compile: ${(error as Error).message}\n${source}`);
   }

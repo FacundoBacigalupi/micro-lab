@@ -54,7 +54,7 @@ export class PicoFast {
    * minus the cycles of the block the clock has been brought up to, the cycles of the last access, a block must stop (1)].
    * The fourth is the cycles that were pending before the block, and after an access, minus the ones up to it.
    */
-  private readonly state = new Float64Array(7);
+  private readonly state = new Float64Array(8);
   /** The end of the slice that \`run\` was given. */
   private end = 0;
   private readonly write32: (address: number, value: number) => void;
@@ -80,6 +80,7 @@ export class PicoFast {
     private readonly clock: SimClock,
     programBytes: number,
     cycleNanos: number,
+    quietUart = false,
   ) {
     this.cycleNanos = cycleNanos;
     this.core = chip.core;
@@ -117,7 +118,7 @@ export class PicoFast {
       ramBytes: this.ram8.length,
       flashBytes: this.flash16.length * 2,
       flash32: this.flash32,
-      arrays: { r: this.r, ram8: this.ram8, ram16: this.ram16, ram32: this.ram32, flash16: this.flash16, flash32: this.flash32, st: this.state, io: (address, value, kind, spent) => this.io(address, value, kind, spent), core: this.core, range: this.range, smc: (offset, size) => this.smc(offset, size) },
+      arrays: { r: this.r, ram8: this.ram8, ram16: this.ram16, ram32: this.ram32, flash16: this.flash16, flash32: this.flash32, st: this.state, blocks: this.blocks, io: (address, value, kind, spent, room) => this.io(address, value, kind, spent, room), core: this.core, range: this.range, smc: (offset, size) => this.smc(offset, size) },
     };
     // A store to the flash through the chip (a program writing its own code, or a copy by the DMA) must not leave stale instructions behind.
     const target = chip as unknown as Record<string, (address: number, value: number) => void>;
@@ -135,7 +136,7 @@ export class PicoFast {
     this.write32 = own[4];
     this.write16 = own[2];
     this.write8 = own[1];
-    this.peripherals = new PicoIo(chip, this.write32);
+    this.peripherals = new PicoIo(chip, this.write32, quietUart);
   }
 
   /**
@@ -194,22 +195,40 @@ export class PicoFast {
    * the block are left before the next alarm or the end of the slice, as the access may have set an alarm.
    * `kind` is 1 to 3 for a store of a word, halfword or byte, and 4 to 8 for a load of a word, halfword, byte, signed byte and signed halfword.
    */
-  private io(address: number, value: number, kind: number, spent: number): number {
+  private io(address: number, value: number, kind: number, spent: number, room: number): number {
     const { clock, state } = this;
     const cycleNanos = this.cycleNanos;
-    // The instruction starts now: the clock goes up to it. No alarm is due before an instruction of the block starts (the room says so), so the
-    // time can be set without going through the alarms; one that is due is left to `tick`.
+    // The instruction starts now: the clock goes up to it, by the same sum as ever (the time must come out to the last bit, whatever the path).
+    // No alarm is due before an instruction of the block starts (the room says so), so the time can be set without going through the alarms; one
+    // that is due is left to `tick`.
     const delta = (state[4] + spent) * cycleNanos;
     const alarm = clock.nextAlarm;
-    if (alarm !== null && alarm.nanos <= clock.nanos + delta) clock.tick(delta);
+    const due = alarm !== null && alarm.nanos <= clock.nanos + delta;
+    if (due) clock.tick(delta);
     else (clock as unknown as { nanosCounter: number }).nanosCounter += delta;
     state[4] = -spent;
+    state[2] = 1;
+    // Most accesses of a sketch change nothing a listener could see and look at nothing but the registers of the chip: the alarms, the interrupts and
+    // the clock rate stay as they were, so the room is the one the block has.
+    if (!due) {
+      if (kind === 4) {
+        const got = this.peripherals.quietRead(address);
+        if (got === got) {
+          state[5] = address >>> 28 === 0xd ? 1 : 4;
+          state[3] = room;
+          return got;
+        }
+      } else if (kind === 1 && this.peripherals.quietWrite(address, value)) {
+        state[5] = address >>> 28 === 0xd ? 1 : 5;
+        state[3] = room;
+        return 0;
+      }
+    }
     // The SIO takes no extra cycle, the peripherals three or four.
     state[5] = address >>> 28 === 0xd ? 1 : kind <= 3 ? 5 : 4;
     const result = this.access(address, value, kind);
     const next = clock.nextAlarm;
     state[3] = (Math.min(this.end, next !== null ? next.nanos : Infinity) - clock.nanos) / this.cycleNanos + spent;
-    state[2] = 1;
     if (this.interruptDue() || this.cycleNanos !== cycleNanos) state[6] = 1;
     return result;
   }
@@ -523,7 +542,8 @@ export class PicoFast {
         if (entry & HEAD) {
           state[0] = flags;
           state[4] = cycles;
-          const used = blocks[index]!(budget - cycles);
+          state[7] = 0;
+          const used = blocks[index]!(budget - cycles, 0);
           if (used > 0) {
             pc = state[1];
             flags = state[0];
@@ -539,6 +559,7 @@ export class PicoFast {
               if (this.interruptDue()) break;
             } else {
               cycles += used;
+              state[6] = 0;
               // A block that unmasks the interrupts (CPSIE, MSR PRIMASK) ends there: the full decoder takes the interrupt that is waiting.
               if (this.interruptDue()) break;
             }

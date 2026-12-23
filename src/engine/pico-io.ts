@@ -49,6 +49,8 @@ export class PicoIo {
     private readonly chip: RP2040,
     /** Where a store that is not for the SIO or a peripheral goes (the chip's own method, past the checks for the program). */
     private readonly writeMemory: (address: number, value: number) => void,
+    /** Whether the byte callbacks of the UARTs leave the clock and the pins alone, so that a byte written to the data register can go without bringing the clock up to date. */
+    private readonly quietUart = false,
   ) {
     this.sio = chip.sio;
     this.gpio = chip.gpio;
@@ -62,6 +64,142 @@ export class PicoIo {
     let peripheral = this.pages[index];
     if (peripheral === undefined) peripheral = this.pages[index] = (this.chip as unknown as { findPeripheral(address: number): Page | undefined }).findPeripheral(address) ?? null;
     return peripheral;
+  }
+
+  /**
+   * Whether setting a pin's registers to these values leaves the state its listeners were last told (`refresh` would not call
+   * `checkForUpdates`): the SIO drives the pin or the pad pulls it, and nothing is overridden.
+   */
+  private still(pin: RP2040['gpio'][number], ctrl: number, pad: number, value: number, enable: number): boolean {
+    if ((ctrl & 0x331f) !== 5) return false;
+    const bit = 1 << pin.index;
+    let state: number;
+    if (enable & bit) state = value & bit ? HIGH : LOW;
+    else state = pad & 4 ? (pad & 8 ? INPUT_BUS_KEEPER : INPUT_PULL_DOWN) : pad & 8 ? INPUT_PULL_UP : INPUT;
+    return state === (pin as unknown as PinInternals).lastValue;
+  }
+
+  /**
+   * A load of a word that nothing outside the chip's registers can see: it does not look at the clock and cannot call a listener. Returns
+   * NaN, having changed nothing, when it is not one of those (the caller brings the clock up to date first and uses `read`).
+   */
+  quietRead(address: number): number {
+    // Nothing in the SIO looks at the clock (the divider, the spin locks, the pin registers and the rest are plain fields).
+    if (address >>> 28 === 0xd) return this.readSio(address - SIO_BASE);
+    if ((address & 0x3000) !== 0) return NaN;
+    const offset = address & 0xfff;
+    switch (address & 0xffffc000) {
+      case IO_BANK0:
+        if (offset <= 0xec && (offset & 3) === 0) {
+          const pin = this.gpio[offset >>> 3];
+          return offset & 4 ? pin.ctrl : pin.status;
+        }
+        break;
+      case PADS_BANK0:
+        if (offset >= 4 && offset <= 0x78 && (offset & 3) === 0) return this.gpio[(offset - 4) >>> 2].padValue;
+        break;
+      case UART0:
+        if (offset === 0x18) return this.uart[0].flags;
+        break;
+      case UART1:
+        if (offset === 0x18) return this.uart[1].flags;
+        break;
+    }
+    return NaN;
+  }
+
+  /**
+   * A store of a word that nothing outside the chip's registers can see: no listener is called, no interrupt is raised and the clock is not
+   * looked at (a register that changes nothing a pin shows, a lock released). Returns false, having changed nothing, when it is not one of those
+   * (the caller brings the clock up to date first and uses `write`).
+   */
+  quietWrite(address: number, value: number): boolean {
+    const sio = this.sio;
+    if (address >>> 28 === 0xd) {
+      const offset = address - SIO_BASE;
+      if (offset >= SPINLOCK0 && offset <= SPINLOCK31) {
+        if ((offset & 3) !== 0) return false;
+        sio.spinLock &= ~(1 << ((offset - SPINLOCK0) >> 2));
+        return true;
+      }
+      if (offset < 0x10 || offset > 0x2c) {
+        // The divider and the rest of the SIO never reach a pin (the QSPI pins, which are not in the list the program can see, have no listeners).
+        sio.writeUint32(offset, value);
+        return true;
+      }
+      let out = sio.gpioValue;
+      let enable = sio.gpioOutputEnable;
+      switch (offset) {
+        case 0x10:
+          out = value & GPIO_MASK;
+          break;
+        case 0x14:
+          out |= value & GPIO_MASK;
+          break;
+        case 0x18:
+          out &= ~value;
+          break;
+        case 0x1c:
+          out ^= value & GPIO_MASK;
+          break;
+        case 0x20:
+          enable = value & GPIO_MASK;
+          break;
+        case 0x24:
+          enable |= value & GPIO_MASK;
+          break;
+        case 0x28:
+          enable &= ~value;
+          break;
+        case 0x2c:
+          enable ^= value & GPIO_MASK;
+          break;
+        default:
+          return false;
+      }
+      let changed = ((sio.gpioValue ^ out) | (sio.gpioOutputEnable ^ enable)) & GPIO_MASK;
+      const gpio = this.gpio;
+      while (changed !== 0) {
+        const bit = changed & -changed;
+        changed ^= bit;
+        const pin = gpio[31 - Math.clz32(bit)];
+        if (!this.still(pin, pin.ctrl, pin.padValue, out, enable)) return false;
+      }
+      sio.gpioValue = out;
+      sio.gpioOutputEnable = enable;
+      return true;
+    }
+    const offset = address & 0xfff;
+    const type = (address & 0x3000) >> 12;
+    switch (address & 0xffffc000) {
+      case UART0:
+      case UART1:
+        // The byte goes to the callback; when the program that set it does not look at the clock or the pins (`quietUart`), nothing else happens.
+        if (this.quietUart && offset === 0 && type === 0) {
+          this.uart[(address & 0xffffc000) === UART0 ? 0 : 1].onByte?.(value & 0xff);
+          return true;
+        }
+        break;
+      case IO_BANK0:
+        if (offset <= 0xec && (offset & 3) === 0 && offset & 4) {
+          const pin = this.gpio[offset >>> 3];
+          const ctrl = type === 0 ? value : atomic(pin.ctrl, type, value);
+          if (!this.still(pin, ctrl, pin.padValue, sio.gpioValue, sio.gpioOutputEnable)) return false;
+          pin.ctrl = ctrl;
+          return true;
+        }
+        break;
+      case PADS_BANK0:
+        if (offset >= 4 && offset <= 0x78 && (offset & 3) === 0) {
+          const pin = this.gpio[(offset - 4) >>> 2];
+          const pad = type === 0 ? value : atomic(pin.padValue, type, value);
+          if (((pin.padValue ^ pad) & 0x40) !== 0 || !this.still(pin, pin.ctrl, pad, sio.gpioValue, sio.gpioOutputEnable)) return false;
+          pin.padValue = pad;
+          return true;
+        }
+        break;
+    }
+    return false;
   }
 
   /** A load of a word. */

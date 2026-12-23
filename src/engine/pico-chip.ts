@@ -47,7 +47,7 @@ export class Pico implements Mcu {
     this.clock = this.chip.clock as unknown as SimClock;
     this.cycleNanos = 1e9 / this.chip.clkSys;
     this.chip.addClockListener((hz) => (this.cycleNanos = this.fastPath.cycleNanos = 1e9 / hz));
-    this.fastPath = new PicoFast(this.chip, this.clock, program.length * 4, this.cycleNanos);
+    this.fastPath = new PicoFast(this.chip, this.clock, program.length * 4, this.cycleNanos, true);
     const flash = this.chip.flash;
     program.forEach((word, i) => {
       if (i * 4 + 3 < flash.length) new DataView(flash.buffer, flash.byteOffset).setUint32(i * 4, word >>> 0, true);

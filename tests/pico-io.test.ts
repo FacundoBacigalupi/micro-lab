@@ -31,7 +31,7 @@ interface Rig {
   write(address: number, value: number): void;
 }
 
-function rig(lean: boolean): Rig {
+function rig(lean: boolean, quiet = false): Rig {
   const chip = new RP2040();
   chip.logger = { debug() {}, info() {}, warn() {}, error() {} };
   const events: string[] = [];
@@ -39,9 +39,34 @@ function rig(lean: boolean): Rig {
   chip.gpio.forEach((pin, i) => pin.addListener((state, old) => events.push(`${i}:${old}>${state}@${clockOf(chip).nanos}`)));
   chip.uart.forEach((uart, i) => (uart.onByte = (value) => bytes.push(`${i}:${value}`)));
   if (!lean) return { chip, events, bytes, read: (a) => chip.readUint32(a) >>> 0, write: (a, v) => chip.writeUint32(a, v) };
-  const io = new PicoIo(chip, (a, v) => chip.writeUint32(a, v));
-  return { chip, events, bytes, read: (a) => io.read(a) >>> 0, write: (a, v) => io.write(a, v) };
+  const io = new PicoIo(chip, (a, v) => chip.writeUint32(a, v), quiet);
+  if (!quiet) return { chip, events, bytes, read: (a) => io.read(a) >>> 0, write: (a, v) => io.write(a, v) };
+  // The quiet versions go first, as the fast path does: one that takes an access must not have called a listener, and one that refuses must have changed nothing.
+  const rig: Rig = { chip, events, bytes, read: () => 0, write: () => {} };
+  rig.read = (a) => {
+    const before = JSON.stringify(snapshot(rig));
+    const got = io.quietRead(a);
+    if (got === got) {
+      const after = JSON.parse(JSON.stringify(snapshot(rig)));
+      expect(after.events).toEqual(JSON.parse(before).events);
+      return got >>> 0;
+    }
+    expect(JSON.stringify(snapshot(rig))).toBe(before);
+    return io.read(a) >>> 0;
+  };
+  rig.write = (a, v) => {
+    const before = JSON.stringify(snapshot(rig));
+    if (io.quietWrite(a, v)) {
+      expect(JSON.parse(JSON.stringify(snapshot(rig))).events).toEqual(JSON.parse(before).events);
+      quietWrites++;
+      return;
+    }
+    expect(JSON.stringify(snapshot(rig))).toBe(before);
+    io.write(a, v);
+  };
+  return rig;
 }
+let quietWrites = 0;
 
 const SIO = 0xd0000000;
 const IO = 0x40014000;
@@ -101,11 +126,11 @@ function snapshot(r: Rig): unknown {
 }
 
 /** Runs the same random accesses on a chip driven by the library and one driven by the lean models, and returns the first difference (or null). */
-function compare(seed: number, steps: number): string | null {
+function compare(seed: number, steps: number, quiet = false): string | null {
   const rnd = random(seed);
   const hot = [0, 1, 2].map(() => Math.floor(rnd() * 30));
   const a = rig(false);
-  const b = rig(true);
+  const b = rig(true, quiet);
   // A little of everything is on at the start so that the accesses have something to change.
   for (const r of [a, b]) {
     r.chip.gpio.forEach((pin) => pin.setInputValue(false));
@@ -155,6 +180,27 @@ describe('lean peripheral models against the library', () => {
   it('leave every register, interrupt and pin callback as the library does, on random accesses', () => {
     for (let seed = 1; seed <= 40; seed++) expect(compare(seed, 300)).toBeNull();
   }, 120000);
+
+  it('leave the same state when the quiet accesses go first, and the quiet ones touch no listener and no clock', () => {
+    quietWrites = 0;
+    for (let seed = 101; seed <= 130; seed++) expect(compare(seed, 300, true)).toBeNull();
+    // The random accesses must really reach the quiet path (a test that never takes it proves nothing).
+    expect(quietWrites).toBeGreaterThan(100);
+  }, 120000);
+
+  it('send a byte to the UART callback without bringing the clock up only when told that the callback is quiet', () => {
+    for (const quiet of [false, true]) {
+      const chip = new RP2040();
+      const bytes: number[] = [];
+      chip.uart[0].onByte = (value) => bytes.push(value);
+      const io = new PicoIo(chip, (a, v) => chip.writeUint32(a, v), quiet);
+      expect(io.quietWrite(UARTS[0], 0x141)).toBe(quiet);
+      expect(bytes).toEqual(quiet ? [0x41] : []);
+      // The data register through an alias, and a register that is not the data one, are never quiet.
+      expect(io.quietWrite(UARTS[0] + 0x1000, 0x42)).toBe(false);
+      expect(io.quietWrite(UARTS[0] + 0x24, 0x42)).toBe(false);
+    }
+  });
 
   it('see the same pins through GPIO_IN with pads and overrides set at random', () => {
     // A direct check of the input path: read GPIO_IN with every input enable and override combination.
