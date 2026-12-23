@@ -24,6 +24,15 @@ npm run preview   # serve the build
 1. Add its name to `GateType` in `types.ts` and its function to `GATES` in `parts.ts`.
 2. Add its shape to `gateShape` and its type to `BUILTINS` in `draw.ts`.
 
+## Adding a part
+
+A part that only listens to its pins (a screen, a servo, a motor) is a class in `src/engine/` with `step(inputs, time)`, which the simulator calls with the level of each input pin whenever the circuit settles. One with outputs of its own (a shift register, a sensor that answers) also has `levels(time)`, the level of each output pin, and may have `nextChange(time)`, the time of its next change when it does something by itself (a pulse that ends): the simulator puts those levels on the pins, and stops there while it advances time. Then:
+
+1. Add the type to `BuiltinType` (`types.ts`), its pin names to `pinsOf` (`parts.ts`) and the class to `DEVICES` (and to `Device`) in `simulator.ts`. An input that nothing is wired to reads low; if the part needs it high, say so in `stepDevices`.
+2. In `draw.ts` add it to `BUILTINS`, and draw it: an integrated circuit with named pins only needs its name in `IC_TITLES`; anything else needs a size, the pin positions and a branch in `drawPart`. What the drawing shows besides the pins (an angle, a text) goes through `Extra` and `extraOf` in `main.ts`.
+3. Put its name in both languages in `i18n.ts`, and the type in the list of parts of an extension in `src/ui/extensions.ts` (the peripherals one, usually).
+4. Add an example (see below, with a sketch for the Uno in `sketches/` and `npm run sketches -- name`), a test in `tests/parts.test.ts` for the class and for the example, and a paragraph in [usage](usage.md).
+
 ## Adding a microcontroller
 
 See «Adding a microcontroller» in [architecture](architecture.md). `src/engine/attiny.ts` is a short worked case: the model, an emulator on top of `avr8js` with its own port and timer addresses, and hand-assembled programs. Check a new chip with such programs first (a test in `tests/engine.test.ts` per behaviour), and say in the [TODO](../TODO.md) what a real compiler has not confirmed. If compiling for it needs another `arduino-cli` core, add it to `scripts/install-core.mjs`, which (`scripts/cores.mjs`) must show what it downloads and ask first; the page asks the same through `/api/core` when compiling finds the core missing.

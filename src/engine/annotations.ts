@@ -310,6 +310,12 @@ export const CALLOUTS: Record<string, Callout[]> = {
     c('u:A5', 'A5 es SCL: el reloj de I²C.', 'A5 is SCL: the I²C clock.', 'right'),
     c('D13', 'Se prende cuando hace 30 grados o más.', 'It turns on at 30 degrees or more.', 'top'),
   ],
+  'ex-shift': [
+    c('u:D8,D9,D10', 'Tres pines del Arduino: D8 manda los bits, D9 da un pulso por cada bit y D10 avisa que el byte está completo.', 'Three pins of the Arduino: D8 sends the bits, D9 gives a pulse for each bit and D10 says the byte is complete.', 'left'),
+    c('s', 'Registro 74HC595: recibe los bits de a uno y los guarda. Cuando D10 sube, los muestra todos juntos en Q0 a Q7.', '74HC595 register: it receives the bits one at a time and stores them. When D10 goes high it shows them all at once on Q0 to Q7.', 'top'),
+    c('s:Q7S', 'Q7S es el bit que se cae por el final: sirve para encadenar otro registro y tener 16 salidas.', 'Q7S is the bit that falls off the end: it is used to chain another register and get 16 outputs.', 'bottom'),
+    c('Q0', 'Q0: el bit menos significativo. Una sola luz recorre las ocho salidas y vuelve.', 'Q0: the least significant bit. A single light runs along the eight outputs and back.', 'right'),
+  ],
   'ex-breakout': [
     c('LEFT', 'Botón IZQUIERDA (D2): mientras lo mantenés apretado la paleta va hacia la izquierda.', 'LEFT button (D2): while you hold it the paddle moves to the left.', 'top'),
     c('RIGHT', 'Botón DERECHA (D3): mueve la paleta hacia la derecha.', 'RIGHT button (D3): it moves the paddle to the right.', 'left'),

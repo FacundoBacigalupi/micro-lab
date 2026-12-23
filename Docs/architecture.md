@@ -13,6 +13,7 @@
 | `src/engine/arduino.ts` | The Arduino Uno model and its emulator, on top of avr8js |
 | `src/engine/programs.ts` | Built-in programs and the HEX reader |
 | `src/engine/matrix.ts`, `lcd.ts`, `servo.ts` | Devices that only listen to their pins |
+| `src/engine/shift595.ts` | The 74HC595: a device with outputs of its own (see «Adding a part» in [development](development.md)) |
 | `sketches/`, `src/engine/sketches.json` | Sketches of the examples and their compiled form |
 | `src/engine/analyzer.ts` | History of the probed signals |
 | `src/ui/waves.ts` | SVG of the waveforms |

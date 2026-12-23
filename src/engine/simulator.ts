@@ -6,6 +6,7 @@ import { Matrix } from './matrix';
 import { Eeprom25 } from './eeprom';
 import { RealTimeClock } from './rtc';
 import { Thermometer } from './thermo';
+import { ShiftRegister } from './shift595';
 import { Oled, OledSpi, oledRows } from './oled';
 import { Servo } from './servo';
 import { chipId, chipPorts, GATES, isGate, pinsOf } from './parts';
@@ -46,9 +47,16 @@ interface Source {
 }
 
 /** Something that only listens: it is told the levels of its pins when they may have changed. */
-type Device = Matrix | Servo | Lcd | Buzzer | Oled | OledSpi | Eeprom25 | Thermometer | RealTimeClock;
+type Device = Matrix | Servo | Lcd | Buzzer | Oled | OledSpi | Eeprom25 | Thermometer | RealTimeClock | ShiftRegister;
 
-const DEVICES = { matrix: Matrix, servo: Servo, lcd: Lcd, buzzer: Buzzer, oled: Oled, oledspi: OledSpi, eeprom: Eeprom25, thermo: Thermometer, rtc: RealTimeClock };
+const DEVICES = { matrix: Matrix, servo: Servo, lcd: Lcd, buzzer: Buzzer, oled: Oled, oledspi: OledSpi, eeprom: Eeprom25, thermo: Thermometer, rtc: RealTimeClock, shift595: ShiftRegister };
+
+/** A part with several output pins of its own: the levels they have now. The ones with a timer also say when they change next. */
+interface Driver {
+  levels(time: number): number[];
+  nextChange?(time: number): number;
+}
+const drives = (device: Device): device is Device & Driver => 'levels' in device;
 
 interface Board {
   key: string;
@@ -99,10 +107,10 @@ export class Simulator {
   private boards: Board[] = [];
   /** Whether a chip's pins reach the inputs of another one (through wires and gates): then the chips run in fine steps. */
   private coupled = false;
-  private devices = new Map<string, { inputs: number[]; device: Device; /** Signal of the output pin of a device that has one. */ output?: number; /** The board and SPI bus it answers on. */ spi?: { board: Board; bus: number } }>();
+  private devices = new Map<string, { inputs: number[]; device: Device; /** Signal of the output pin of a device that has one. */ output?: number; /** The signals of all its output pins. */ outputs: number[]; /** The board and SPI bus it answers on. */ spi?: { board: Board; bus: number } }>();
   private pendingBoards: { path: string; part: Part }[] = [];
   private onEvent?: () => void;
-  private pendingDevices: { path: string; type: keyof typeof DEVICES; pins: number; rows?: number; controller?: Part['controller'] }[] = [];
+  private pendingDevices: { path: string; type: keyof typeof DEVICES; pins: number; outs: number; rows?: number; controller?: Part['controller'] }[] = [];
   /** Potentiometer signal -> its level, 0 to 1023. */
   private levels = new Map<number, number>();
   /** Signal 0 is the constant low used by unconnected inputs. */
@@ -208,7 +216,7 @@ export class Simulator {
         return { signal: source.signal, path: source.path, own, half, next: same ? old.next : this.time + half, level: old?.level ?? 0 };
       });
     for (const { path, part } of this.pendingBoards) this.boot(path, part, previous);
-    for (const { path, type, pins, rows, controller } of this.pendingDevices) {
+    for (const { path, type, pins, outs, rows, controller } of this.pendingDevices) {
       // Like memories, a device keeps what it shows while the circuit is edited.
       const before = previous?.devices.get(path)?.device;
       // A screen that changed size starts again, as it would on another module.
@@ -218,7 +226,7 @@ export class Simulator {
       if (device instanceof RealTimeClock) device.timeOf = () => this.time;
       if (device instanceof Oled) device.timeOf = () => this.time;
       else if (device instanceof OledSpi) device.screen.timeOf = () => this.time;
-      this.devices.set(path, { inputs: Array.from({ length: pins }, (_, i) => this.pins.get(`${path}:i${i}`) ?? 0), device, output: this.pins.get(`${path}:o0`) });
+      this.devices.set(path, { inputs: Array.from({ length: pins }, (_, i) => this.pins.get(`${path}:i${i}`) ?? 0), device, output: this.pins.get(`${path}:o0`), outputs: Array.from({ length: outs }, (_, i) => this.pins.get(`${path}:o${i}`)!) });
     }
     this.attachBuses();
     this.coupled = this.findCoupled();
@@ -340,10 +348,10 @@ export class Simulator {
         });
         for (const inner of ports.inputs) pending.push({ key: `${path}/${inner.id}:o0`, path });
         this.build(chip.circuit, resolve, `${path}/`, pending, new Set(stack).add(id));
-      } else if (part.type === 'matrix' || part.type === 'servo' || part.type === 'lcd' || part.type === 'buzzer' || part.type === 'oled' || part.type === 'oledspi' || part.type === 'thermo' || part.type === 'rtc' || part.type === 'eeprom') {
-        this.pendingDevices.push({ path, type: part.type, pins: pins.inputs.length, rows: part.rows, controller: part.controller });
+      } else if (part.type in DEVICES) {
+        this.pendingDevices.push({ path, type: part.type as keyof typeof DEVICES, pins: pins.inputs.length, outs: pins.outputs.length, rows: part.rows, controller: part.controller });
         pins.inputs.forEach((_, i) => this.delayedPins.push(`${path}:i${i}`));
-        if (pins.outputs.length) this.signal(`${path}:o0`);
+        pins.outputs.forEach((_, i) => this.signal(`${path}:o${i}`));
       } else if (modelOf(part.type)) {
         this.pendingBoards.push({ path, part });
         // The pins of an I²C bus are left alone: the board reads them while it drives them.
@@ -685,10 +693,25 @@ export class Simulator {
       }
       if (!changed) {
         this.stepDevices();
-        return;
+        // What a part with outputs of its own does after hearing its inputs goes to the circuit in another round.
+        if (!this.driveDevices()) return;
       }
     }
     this.unstable = true;
+  }
+
+  /** Puts the levels that the devices with outputs of their own show on their signals; true if any of them changed. */
+  private driveDevices(): boolean {
+    let changed = false;
+    for (const { device, outputs } of this.devices.values()) {
+      if (!drives(device)) continue;
+      device.levels(this.time).forEach((level, i) => {
+        if (outputs[i] === undefined || this.values[outputs[i]] === level) return;
+        this.set(outputs[i], level);
+        changed = true;
+      });
+    }
+    return changed;
   }
 
   private stepDevices(): void {
@@ -696,7 +719,7 @@ export class Simulator {
       // The sensor reads a voltage, not a level: a knob wired to its pin T gives it the whole range.
       if (device instanceof Thermometer) device.level = this.levels.get(inputs[2]) ?? this.values[inputs[2]] * 1023;
       // The reset pin of an SPI screen is active low: with no wire on it the screen is not in reset.
-      device.step(inputs.map((signal, index) => (device instanceof OledSpi && index === 4 && !signal ? 1 : this.values[signal])), this.time);
+      device.step(inputs.map((signal, index) => ((device instanceof OledSpi && index === 4 && !signal) || (device instanceof ShiftRegister && index === 4 && !signal) ? 1 : this.values[signal])), this.time);
     }
   }
 
@@ -793,6 +816,7 @@ export class Simulator {
     let next = Infinity;
     for (const { device, output } of this.devices.values()) {
       if (device instanceof RealTimeClock && output !== undefined) next = Math.min(next, device.nextChange(this.time));
+      else if (drives(device) && device.nextChange) next = Math.min(next, device.nextChange(this.time));
     }
     return next;
   }

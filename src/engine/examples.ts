@@ -7,7 +7,7 @@ import type { BuiltinType, ChipDef, Circuit, Part } from './types';
 type Ref = string | [string, number];
 
 /** How tall the parts that are taller than a gate are, so that the automatic layout leaves room for them. */
-const TALL: Partial<Record<BuiltinType, number>> = { arduino: 280, oled: 170, oledspi: 170, eeprom: 120, thermo: 120, rtc: 90, lcd: 160, matrix: 160, servo: 100, buzzer: 80, hex: 100, seg7: 150 };
+const TALL: Partial<Record<BuiltinType, number>> = { arduino: 280, oled: 170, oledspi: 170, eeprom: 120, thermo: 120, shift595: 220, rtc: 90, lcd: 160, matrix: 160, servo: 100, buzzer: 80, hex: 100, seg7: 150 };
 
 /**
  * Small builder for the built-in library: list the parts with what feeds each
@@ -921,6 +921,16 @@ const thermoRead = sketch(
   ]),
 );
 
+const shiftLights = sketch(
+  'shift',
+  chip('ex-shift', 'Arduino: registro de desplazamiento', [
+    ['u', 'arduino'],
+    // DATA on D8, CLOCK on D9 and LATCH on D10 go to SER, SRCLK and RCLK; OE and SRCLR are left alone (OE is active low, SRCLR is not cleared).
+    ['s', 'shift595', ['u', 0], ['u', 1], ['u', 2]],
+    ...[0, 1, 2, 3, 4, 5, 6, 7].map((i): [string, 'led', [string, number]] => [`Q${i}`, 'led', ['s', i]]),
+  ]),
+);
+
 const clockRead = sketch(
   'rtc',
   chip('ex-rtc', 'Arduino: reloj de tiempo real', [
@@ -1254,6 +1264,7 @@ export const EXAMPLES: ChipDef[] = [
   oledTiny,
   oledSh1106,
   thermoRead,
+  shiftLights,
   clockRead,
   memoryEeprom,
   screenOledSpi,

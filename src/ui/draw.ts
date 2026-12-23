@@ -14,7 +14,7 @@ export interface Point {
   y: number;
 }
 
-export const BUILTINS: BuiltinType[] = ['switch', 'button', 'clock', 'led', 'hex', 'probe', 'arduino', 'attiny85', 'pico', 'pot', 'matrix', 'servo', 'buzzer', 'oled', 'oledspi', 'thermo', 'rtc', 'eeprom', 'lcd', 'note', 'frame', 'high', 'low', 'seg7', 'not', 'and', 'or', 'nand', 'nor', 'xor', 'xnor'];
+export const BUILTINS: BuiltinType[] = ['switch', 'button', 'clock', 'led', 'hex', 'probe', 'arduino', 'attiny85', 'pico', 'pot', 'matrix', 'servo', 'buzzer', 'oled', 'oledspi', 'thermo', 'shift595', 'rtc', 'eeprom', 'lcd', 'note', 'frame', 'high', 'low', 'seg7', 'not', 'and', 'or', 'nand', 'nor', 'xor', 'xnor'];
 
 /** Gates are called the same in every language. */
 export function partName(type: BuiltinType): string {
@@ -26,10 +26,13 @@ export function partName(type: BuiltinType): string {
 export const escapeHtml = (text: string) =>
   text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-/** Parts drawn as a box with named pins. */
-const isBox = (part: Part) => modelOf(part.type) !== undefined || chipId(part.type) !== undefined;
+/** Integrated circuits that are drawn as a box with named pins, by what is printed on them. */
+const IC_TITLES: Partial<Record<BuiltinType, string>> = { shift595: '74HC595' };
 
-const boxTitle = (part: Part) => modelOf(part.type)?.title ?? chipName(chipId(part.type)!);
+/** Parts drawn as a box with named pins. */
+const isBox = (part: Part) => modelOf(part.type) !== undefined || chipId(part.type) !== undefined || part.type in IC_TITLES;
+
+const boxTitle = (part: Part) => IC_TITLES[part.type as BuiltinType] ?? modelOf(part.type)?.title ?? chipName(chipId(part.type)!);
 
 /** The lines a note is drawn in. */
 export const noteLines = (part: Part): string[] => wrapText(noteText(part.label, language), part.target ? CALLOUT_WIDTH : NOTE_WIDTH);
