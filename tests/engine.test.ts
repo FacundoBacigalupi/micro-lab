@@ -1552,9 +1552,12 @@ describe('bus', () => {
     const circuit: Circuit = { parts: parts(['h', 'chip:ex-half-adder', 0], ['r', 'chip:ex-register-4', 300]), wires: [] };
     expect(busWires(circuit, find, ['h', 'r'], () => 'w')!.wires).toHaveLength(2);
   });
-  it('leaves boards and parts without pins out', () => {
+  it('joins the digital pins of a board to a chip, and leaves parts without pins out', () => {
     const circuit: Circuit = { parts: parts(['u', 'arduino', 0], ['r', 'chip:ex-register-4', 300], ['n', 'note', 600]), wires: [] };
-    expect(busWires(circuit, find, ['u', 'r'], () => 'w')).toBeNull();
+    const made = busWires(circuit, find, ['u', 'r'], () => 'w')!;
+    expect(made.from).toBe('u');
+    expect(made.wires).toHaveLength(5);
+    expect(busWires(circuit, find, ['r', 'u'], () => 'w')).not.toBeNull();
     expect(busWires(circuit, find, ['r', 'n'], () => 'w')).toBeNull();
   });
 });

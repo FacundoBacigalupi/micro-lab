@@ -44,7 +44,7 @@ Drag parts from the left panel (or click them) and pull a wire from one pin to a
 | Copy, cut, paste | Ctrl+C, Ctrl+X, Ctrl+V |
 | Redo | Ctrl+Y or Ctrl+Shift+Z |
 | Align | Select several parts and right click one of them |
-| Connect as a bus | Select two parts and right click one: output 0 of the left part goes to input 0 of the other, output 1 to input 1, and so on until one runs out (boards are left out; an input that already had a wire takes the new one) |
+| Connect as a bus | Select two parts and right click one: output 0 of the left part goes to input 0 of the other, output 1 to input 1, and so on until one runs out (a board gives its digital pins in order, without the serial, analog and late ones, so D2 to D13 on the Uno; an input that already had a wire takes the new one) |
 | Notes | The «Notes» list, right under «Inputs and outputs» and always on like them (it cannot be turned off); double click a note to edit its text |
 | All the shortcuts | ? |
 | Move the view | Right drag, Space+drag, or middle drag on the background; on a touch screen, one finger on the background |
@@ -105,6 +105,8 @@ By default a change reaches everything at once. In «Simulation → Signal propa
 **Buses.** «Connect as a bus» (with two parts selected) joins them pin to pin and names the group «Bus». The wires of a bus are drawn as one thick line with its name and how many wires it carries, along the middle wire with a trunk at each end that joins the pins of every wire; the individual wires stay faint beside it. Click it to select the whole bus (Delete removes all of it). Right click it to «Name the bus…» or «Separate the wires of the bus»; to make a bus of wires you drew by hand, select them (they must go from one part to one other part) and right click one: «Group as a bus…». The name is saved with the wires.
 
 **Computer with jumps.** In «A computer» (View → Extensions → Logic), «Computer with jumps» is the minimal computer with a program counter that can load an address. Each word of its 4-word memory is 6 bits in 6 switches: two of operation (00 load, 01 add, 10 jump, 11 jump if the accumulator is not zero) and four of number. Change the switches while it runs to write your own program; the one it comes with counts down from 5 and starts over. It is a big circuit: it is annotated and routed when you open it, which takes a couple of seconds.
+
+**Computer with memory.** Next to it, «Computer with memory» has a program of 8 words (a read-only memory made of gates, so it does not change), a RAM of four 4-bit words (each a register, shown as a digit) and an accumulator. A word is 7 bits: three of operation (load, add, store to RAM, add from RAM, jump, jump if not zero) and four of number. The program it comes with keeps 3 and 7 in the RAM, adds them and starts over.
 
 **Split editor.** «View → Split the editor in two» puts a second pane beside the board with another tab in it, running live (pick which tab in the bar at the bottom of the pane). In it you can toggle switches, press buttons, move the view and zoom; pressing any other part there (or «Edit this one») makes that tab the one being edited and the other takes its place, so nothing moves on screen, and the press goes on as an edit (a drag moves the part). So both circuits can be edited by just pressing in the one you want. Whether it is split is kept between visits. The analyzer and the code panel belong to the main pane.
 
