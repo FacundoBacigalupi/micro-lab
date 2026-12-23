@@ -223,3 +223,29 @@ describe('ATtiny85 examples with two chips', () => {
     expect(sim.pin('S4', 'i', 0)).toBe(1);
   }, 120000);
 });
+
+describe.skipIf(!hasCompiler())('ATtiny85 timer 1 top of the count', () => {
+  const sketch = (config: string) => `
+    // The Arduino core starts with PWM1B on: switch it off first.
+    void setup() { pinMode(4, OUTPUT); OCR1C = 99; GTCCR = 0; ${config} }
+    void loop() { if (TCNT1 > 150) digitalWrite(4, HIGH); }`;
+
+  async function reachesHigh(config: string): Promise<number | undefined> {
+    const program = await build(sketch(config));
+    if (!program) return undefined;
+    const chip = new Attiny85(program, 0);
+    chip.run(20);
+    return chip.drive(4, null);
+  }
+
+  it('counts to 255 unless the count is cleared at OCR1C (CTC1) or a PWM is on', async () => {
+    // Free running: the count goes past OCR1C, up to 255.
+    const free = await reachesHigh('TCCR1 = (1 << CS10);');
+    if (free === undefined) return;
+    expect(free).toBe(1);
+    // CTC1 clears it at OCR1C = 99, and PWM1A and PWM1B make the top OCR1C as well.
+    expect(await reachesHigh('TCCR1 = (1 << CTC1) | (1 << CS10);')).toBe(0);
+    expect(await reachesHigh('TCCR1 = (1 << PWM1A) | (1 << CS10);')).toBe(0);
+    expect(await reachesHigh('GTCCR = (1 << PWM1B); TCCR1 = (1 << CS10);')).toBe(0);
+  }, 180000);
+});

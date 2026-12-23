@@ -502,10 +502,10 @@ export class Attiny85 implements Mcu {
     // A register write keeps the count where it was, even if the prescaler or the top changes with it.
     const watch = (address: number, after?: (value: number) => void) => {
       cpu.writeHooks[address] = (value) => {
-        const before = this.count();
+        const before = this.ticks();
         cpu.data[address] = value;
         after?.(value);
-        if (prescale()) this.origin = cpu.cycles - before * prescale();
+        if (prescale()) this.origin = Math.round(cpu.cycles - before * prescale());
         this.plan();
         return true;
       };
@@ -559,11 +559,12 @@ export class Attiny85 implements Mcu {
     const code = data[T1.TCCR1] & 15;
     if (!code) return;
     const prescale = 1 << (code - 1);
-    const period = (data[T1.OCR1C] + 1) * prescale;
+    const top = this.top();
+    const period = (top + 1) * prescale;
     const events: [AVRInterruptConfig, number | null][] = [
       [T1_INTERRUPTS.OVF, 0],
-      [T1_INTERRUPTS.A, data[T1.OCR1A] <= data[T1.OCR1C] ? data[T1.OCR1A] * prescale : null],
-      [T1_INTERRUPTS.B, data[T1.OCR1B] <= data[T1.OCR1C] ? data[T1.OCR1B] * prescale : null],
+      [T1_INTERRUPTS.A, data[T1.OCR1A] <= top ? data[T1.OCR1A] * prescale : null],
+      [T1_INTERRUPTS.B, data[T1.OCR1B] <= top ? data[T1.OCR1B] * prescale : null],
     ];
     for (const [interrupt, offset] of events) {
       if (offset === null || data[interrupt.flagRegister] & interrupt.flagMask) continue;
@@ -581,13 +582,28 @@ export class Attiny85 implements Mcu {
     if (cpu.data[interrupt.enableRegister] & interrupt.enableMask) cpu.queueInterrupt(interrupt);
   }
 
+  /** The top of the count: OCR1C when the count is cleared at the compare match (CTC1) or a PWM is on (PWM1A, PWM1B), else 255. */
+  private top(): number {
+    const { data } = this.cpu;
+    return data[T1.TCCR1] & 0xc0 || data[T1.GTCCR] & 0x40 ? data[T1.OCR1C] : 0xff;
+  }
+
+  /** The count with the part of a step that has gone by since the last one, so that a change of the prescaler keeps the phase. */
+  private ticks(): number {
+    const { data } = this.cpu;
+    const code = data[T1.TCCR1] & 15;
+    if (!code) return data[T1.TCNT1];
+    const prescale = 1 << (code - 1);
+    const period = (this.top() + 1) * prescale;
+    return ((((this.cpu.cycles - this.origin) % period) + period) % period) / prescale;
+  }
+
   /** The value of TCNT1 now: the cycles since the count was at zero, in steps of the prescaler, up to the top. */
   private count(): number {
     const { data } = this.cpu;
     const code = data[T1.TCCR1] & 15;
     if (!code) return data[T1.TCNT1];
-    const top = data[T1.OCR1C];
-    return Math.floor((this.cpu.cycles - this.origin) / (1 << (code - 1))) % (top + 1);
+    return Math.floor((this.cpu.cycles - this.origin) / (1 << (code - 1))) % (this.top() + 1);
   }
 
   /** Whether a channel of timer 1 drives its pin: PWM on, a compare mode chosen and the pin an output. */
@@ -606,7 +622,7 @@ export class Attiny85 implements Mcu {
     const code = data[T1.TCCR1] & 15;
     if (!code) return;
     const prescale = 1 << (code - 1);
-    const top = data[T1.OCR1C];
+    const top = this.top();
     const period = (top + 1) * prescale;
     const phase = (((cpu.cycles - this.origin) % period) + period) % period;
     const counter = Math.floor(phase / prescale);
