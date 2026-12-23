@@ -2364,6 +2364,52 @@ describe('I²C speed and clock stretching', () => {
   });
 });
 
+describe.skipIf(!hasCompiler())('SPI modes against the 25LC256', () => {
+  // The memory understands modes 0 and 3 only: in mode 1 it hears nothing, so the status that follows an enable reads as 0xff.
+  const status = (mode: number, board: 'arduino' | 'pico') => `
+    #include <SPI.h>
+    void setup() {
+      ${board === 'pico' ? 'Serial1.begin(115200);' : 'Serial.begin(9600);'}
+      pinMode(${board === 'pico' ? 17 : 10}, OUTPUT);
+      digitalWrite(${board === 'pico' ? 17 : 10}, HIGH);
+      SPI.begin();
+    }
+    byte talk(byte command, byte next) {
+      SPI.beginTransaction(SPISettings(1000000, MSBFIRST, SPI_MODE${mode}));
+      digitalWrite(${board === 'pico' ? 17 : 10}, LOW);
+      SPI.transfer(command);
+      byte answer = next == 0xff ? 0 : SPI.transfer(next);
+      digitalWrite(${board === 'pico' ? 17 : 10}, HIGH);
+      SPI.endTransaction();
+      return answer;
+    }
+    void loop() {
+      talk(0x06, 0xff);
+      byte value = talk(0x05, 0);
+      ${board === 'pico' ? 'Serial1' : 'Serial'}.print("status=");
+      ${board === 'pico' ? 'Serial1' : 'Serial'}.println(value, HEX);
+      delay(50);
+    }`;
+  for (const board of ['arduino', 'pico'] as const) {
+    it(`leaves a device of another mode unanswered on the ${board === 'pico' ? 'Pico' : 'Uno'}, and talks to it in its own`, async () => {
+      const example = EXAMPLES.find((e) => e.id === (board === 'pico' ? 'ex-pico-eeprom' : 'ex-eeprom'))!;
+      const run = async (mode: number) => {
+        const result = await compile(status(mode, board), board);
+        if ('error' in result) throw new Error(result.error);
+        const code = 'hex' in result ? parseHex(result.hex) : wordsOf(Uint8Array.from(atob(result.bin), (c) => c.charCodeAt(0)));
+        const parts = example.circuit.parts.map((p) => (p.id === 'u' ? { ...p, program: 'custom', code, codeRef: undefined } : p));
+        const sim = new Simulator({ parts, wires: example.circuit.wires }, () => undefined);
+        sim.advance(board === 'pico' ? 1500 : 300);
+        return sim.serial('u');
+      };
+      expect(await run(0)).toContain('status=2');
+      const other = await run(1);
+      expect(other).toContain('status=FF');
+      expect(other).not.toContain('status=2');
+    }, 600_000);
+  }
+});
+
 describe('SPI EEPROM 25LC256', () => {
   /** One transaction with chip-select low, as a program would do it; returns what came back on MISO. */
   const talk = (rom: Eeprom25, bytes: number[]) => {

@@ -145,10 +145,12 @@ export class Arduino implements Mcu {
     const spi = new AVRSPI(this.cpu, spiConfig, CYCLES_PER_MS * 1000);
     // The byte takes as long as the clock of the bus says; the lines of the bus move meanwhile, so the circuit can see them.
     spi.onByte = (value) => {
+      // The usual SPI mode number is the clock polarity (bit 3 of SPCR) and then the phase (bit 2); the library has these two the other way round.
+      const mode = (this.cpu.data[spiConfig.SPCR] >> 2) & 3;
       // A device that does not understand the SPI mode of the sketch hears nothing and leaves the line high.
-      const back = this.spi.accepts(spi.spiMode) ? this.spi.transfer(value) : 0xff;
+      const back = this.spi.accepts(mode) ? this.spi.transfer(value) : 0xff;
       const total = spi.transferCycles;
-      for (const edge of waveform(value, back, 8, spi.spiMode, spi.dataOrder === 'lsbFirst')) {
+      for (const edge of waveform(value, back, 8, mode, spi.dataOrder === 'lsbFirst')) {
         this.cpu.addClockEvent(() => {
           this.lines = { sck: edge.sck, mosi: edge.mosi, miso: edge.miso, busy: true };
           if (this.spiWatched) (this.onLines ?? this.onChange)(this.time);
