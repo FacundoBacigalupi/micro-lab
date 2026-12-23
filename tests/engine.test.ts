@@ -829,6 +829,46 @@ describe('serial pins D0 and D1 of the Uno', () => {
   });
 });
 
+describe.skipIf(!hasCompiler())('serial on D1 from a real sketch', () => {
+  /** Reads the frames of a serial line from the times it changed: the level a bit after each start edge, 8N1, low bit first. */
+  const decode = (edges: { time: number; level: number }[], bit: number): string => {
+    let text = '';
+    let from = 0;
+    for (let i = 1; i < edges.length; i++) {
+      if (edges[i].time < from || edges[i].level !== 0 || edges[i - 1].level !== 1) continue;
+      const levelAt = (t: number) => edges.filter((e) => e.time <= t).at(-1)!.level;
+      let byte = 0;
+      for (let b = 0; b < 8; b++) byte |= levelAt(edges[i].time + (1.5 + b) * bit) << b;
+      // The stop bit must be high.
+      expect(levelAt(edges[i].time + 9.5 * bit)).toBe(1);
+      text += String.fromCharCode(byte);
+      from = edges[i].time + 9.5 * bit;
+    }
+    return text;
+  };
+  for (const [baud, bit] of [[9600, 1 / 9.6], [115200, 1 / 115.2]] as const) {
+    it(`carries Serial.print at ${baud} baud as frames on D1`, async () => {
+      const result = await compile(`void setup() { Serial.begin(${baud}); Serial.print("Hi, D1! "); Serial.println(1234); Serial.write(0x55); }\nvoid loop() {}`);
+      if (!('hex' in result)) throw new Error('error' in result ? result.error : 'unexpected image');
+      const circuit: Circuit = {
+        parts: [
+          { id: 'u', type: 'arduino', x: 0, y: 0, program: 'custom', code: parseHex(result.hex) },
+          { id: 'led', type: 'led', x: 200, y: 0 },
+        ],
+        wires: [{ id: 'w', from: { part: 'u', pin: 19 }, to: { part: 'led', pin: 0 } }],
+      };
+      const sim = new Simulator(circuit, () => undefined);
+      const edges = [{ time: 0, level: 1 }];
+      sim.advance(40, () => {
+        const level = sim.pin('led', 'i', 0);
+        if (level !== edges.at(-1)!.level) edges.push({ time: sim.time, level });
+      });
+      expect(decode(edges, bit)).toBe('Hi, D1! 1234\r\nU');
+      expect(sim.serial('u')).toBe('Hi, D1! 1234\r\nU');
+    }, 120_000);
+  }
+});
+
 describe('extension files', () => {
   const chip = (id: string, inner?: string) => ({
     id,

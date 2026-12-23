@@ -11,7 +11,6 @@
 
 - [ ] Pico: busy loops are about three times faster since the simple register instructions skip the full decoder (about 70 million instructions a second against 125 million on the chip); loops with loads and stores (`ldr`, `str`, `push`, `pop`) still go the long way: a second fast path for flash and RAM accesses would reach real time
 - [ ] ATtiny85 USI: with timer 0 as the clock (`USICS0`) and a pin mode, each compare match toggles USCK and the register shifts on the rising edge (with no pin each match is a full step, as in the application note AVR307); the datasheet is vague here, so check it against a real chip or the AVR307 sketch
-- [ ] Uno pins 0 and 1: the serial frame on D1 is tested with a hand-made program only; check it with a real sketch and `Serial.print`
 
 ## Running it locally
 
