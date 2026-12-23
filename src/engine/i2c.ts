@@ -11,6 +11,11 @@ export interface I2cDevice {
   startRead?(): void;
   /** The next byte the device sends to the controller. */
   read?(): number;
+  /**
+   * How long (in microseconds) the device holds SCL low after what it has just been asked to do (the address, a byte written
+   * or a byte read), to make the controller wait for it, as a slow device does (clock stretching); 0 or no method for none.
+   */
+  stretch?(): number;
 }
 
 /**
@@ -22,6 +27,7 @@ export class I2cBus {
   private devices: I2cDevice[] = [];
   private current?: I2cDevice;
   private reader?: I2cDevice;
+  private held = 0;
 
   /** Replaces the devices that are on the bus. */
   set(devices: I2cDevice[]): void {
@@ -36,16 +42,28 @@ export class I2cBus {
     this.reader = write || !device?.read ? undefined : device;
     this.current?.start();
     this.reader?.startRead?.();
+    this.held = (this.current ?? this.reader)?.stretch?.() ?? 0;
     return !!(this.current ?? this.reader);
   }
 
   write(byte: number): boolean {
-    return this.current?.write(byte) ?? false;
+    const ack = this.current?.write(byte) ?? false;
+    this.held = this.current?.stretch?.() ?? 0;
+    return ack;
   }
 
   /** The next byte of the device being read; a line nobody pulls down reads as 0xff. */
   read(): number {
-    return this.reader?.read?.() ?? 0xff;
+    const byte = this.reader?.read?.() ?? 0xff;
+    this.held = this.reader?.stretch?.() ?? 0;
+    return byte;
+  }
+
+  /** The microseconds the device held SCL low during the last address, write or read; asking for it clears it. */
+  takeStretch(): number {
+    const held = this.held;
+    this.held = 0;
+    return held;
   }
 
   stop(): void {
@@ -65,15 +83,15 @@ export interface I2cEdge {
 /** One thing the controller does on the bus: a start, a byte followed by the acknowledge bit, or a stop. */
 export type I2cStep = { kind: 'start' } | { kind: 'stop' } | { kind: 'byte'; value: number; ack: boolean };
 
-/** How many bit times a step takes: a byte is eight bits and the acknowledge. */
-export const i2cBits = (step: I2cStep): number => (step.kind === 'byte' ? 9 : 1);
+/** How many bit times a step takes: a byte is eight bits and the acknowledge, plus the time a device holds SCL low (`stretch`, in bit times). */
+export const i2cBits = (step: I2cStep, stretch = 0): number => (step.kind === 'byte' ? 9 + stretch : 1);
 
 /**
  * The lines of one step, as a logic analyzer would see them. A start pulls SDA down while SCL is high; each data bit
  * is set while SCL is low and read while it is high; the device acknowledges by pulling SDA low on the ninth bit;
  * a stop lets SDA go up while SCL is high. SCL is left low after a start or a byte, high after a stop.
  */
-export function i2cWaveform(step: I2cStep): I2cEdge[] {
+export function i2cWaveform(step: I2cStep, stretch = 0): I2cEdge[] {
   if (step.kind === 'start') {
     return [{ at: 0, sda: 1, scl: 1 }, { at: 0.5, sda: 0, scl: 1 }, { at: 0.75, sda: 0, scl: 0 }];
   }
@@ -81,9 +99,12 @@ export function i2cWaveform(step: I2cStep): I2cEdge[] {
     return [{ at: 0, sda: 0, scl: 0 }, { at: 0.25, sda: 0, scl: 1 }, { at: 0.5, sda: 1, scl: 1 }];
   }
   const edges: I2cEdge[] = [];
+  // A device that stretches the clock keeps SCL low after the eighth bit, before the acknowledge: that is where the time is added.
+  const total = 9 + stretch;
   for (let i = 0; i < 9; i++) {
     const sda = i < 8 ? (step.value >> (7 - i)) & 1 : step.ack ? 0 : 1;
-    edges.push({ at: i / 9, sda, scl: 0 }, { at: (i + 0.25) / 9, sda, scl: 1 }, { at: (i + 0.75) / 9, sda, scl: 0 });
+    const begin = i < 8 ? i : 8 + stretch;
+    edges.push({ at: begin / total, sda, scl: 0 }, { at: (begin + 0.25) / total, sda, scl: 1 }, { at: (begin + 0.75) / total, sda, scl: 0 });
   }
   return edges;
 }

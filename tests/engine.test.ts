@@ -10,7 +10,7 @@ import { EXAMPLES, chip } from '../src/engine/examples';
 import { NOTES, noteText } from '../src/engine/notes';
 import { pinsOf } from '../src/engine/parts';
 import { Eeprom25 } from '../src/engine/eeprom';
-import { i2cWaveform } from '../src/engine/i2c';
+import { i2cBits, i2cWaveform } from '../src/engine/i2c';
 import { waveform } from '../src/engine/spi';
 import { Oled } from '../src/engine/oled';
 import { I2cBus } from '../src/engine/i2c';
@@ -2266,6 +2266,102 @@ describe('I²C lines', () => {
       expect(lit).toBeGreaterThan(200);
     }, 120000);
   }
+});
+
+describe('I²C speed and clock stretching', () => {
+  /** The longest time SCL stays low, and the shortest time between two rises of SCL, in microseconds, as a probe sees them. */
+  const measure = (sim: Simulator, ms: number) => {
+    let before = 0;
+    let fell = 0;
+    let rose = -1;
+    let longestLow = 0;
+    let shortest = Infinity;
+    sim.advance(ms, () => {
+      const scl = sim.pin('scl', 'i', 0);
+      if (scl === before) return;
+      if (scl) {
+        longestLow = Math.max(longestLow, (sim.time - fell) * 1000);
+        if (rose >= 0) shortest = Math.min(shortest, (sim.time - rose) * 1000);
+        rose = sim.time;
+      } else fell = sim.time;
+      before = scl;
+    });
+    return { longestLow, shortest };
+  };
+
+  it('stretches the clock: the wave keeps SCL low before the acknowledge and the bus takes longer', () => {
+    const plain = i2cWaveform({ kind: 'byte', value: 0x55, ack: true });
+    const slow = i2cWaveform({ kind: 'byte', value: 0x55, ack: true }, 9);
+    expect(slow).toHaveLength(plain.length);
+    // 9 extra bit times: the acknowledge begins at 17 of 18 bit times, and SCL is low from the eighth bit to there.
+    expect(slow[24].at).toBeCloseTo(17 / 18);
+    expect(slow[23]).toMatchObject({ scl: 0 });
+    expect(i2cBits({ kind: 'byte', value: 0, ack: true }, 9)).toBe(18);
+    class Slow extends Thermometer {
+      stretch = () => 250;
+    }
+    const bus = new I2cBus();
+    bus.set([new Slow()]);
+    bus.connect(0x48, true);
+    expect(bus.takeStretch()).toBe(250);
+    expect(bus.takeStretch()).toBe(0);
+    bus.write(0);
+    expect(bus.takeStretch()).toBe(250);
+  });
+  it('holds SCL low on the Uno and on the Pico while a device stretches it', { timeout: 120_000 }, () => {
+    const prototype = Thermometer.prototype as unknown as { stretch?: () => number };
+    for (const id of ['ex-thermo', 'ex-pico-thermo']) {
+      const example = EXAMPLES.find((e) => e.id === id)!;
+      const circuit: Circuit = { parts: [...example.circuit.parts, { id: 'scl', type: 'probe', x: 0, y: 0 }], wires: [...example.circuit.wires] };
+      // The sensor's own SCL wire is the one to watch.
+      const sclWire = example.circuit.wires.find((w) => w.to.part === 't' && w.to.pin === 1)!;
+      circuit.wires.push({ id: 'probe-scl', from: sclWire.from, to: { part: 'scl', pin: 0 } });
+      const normal = measure(new Simulator(circuit, () => undefined), 400);
+      expect(normal.longestLow).toBeLessThan(1000);
+      prototype.stretch = () => 3000;
+      try {
+        const slow = measure(new Simulator(circuit, () => undefined), 400);
+        expect(slow.longestLow).toBeGreaterThan(2900);
+      } finally {
+        delete prototype.stretch;
+      }
+    }
+  });
+  describe.skipIf(!hasCompiler())('with a compiled sketch', () => {
+    const wired = (code: number[], type: 'arduino' | 'pico'): Circuit => ({
+      parts: [
+        { id: 'u', type, x: 0, y: 0, program: 'custom', code },
+        { id: 't', type: 'thermo', x: 0, y: 0 },
+        { id: 'scl', type: 'probe', x: 0, y: 0 },
+      ],
+      // The Uno has A4 and A5 after the 12 digital pins; the Pico has GP4 and GP5 among the first pins.
+      wires: type === 'arduino'
+        ? [{ id: 'a', from: { part: 'u', pin: 16 }, to: { part: 't', pin: 0 } }, { id: 'b', from: { part: 'u', pin: 17 }, to: { part: 't', pin: 1 } }, { id: 'c', from: { part: 'u', pin: 17 }, to: { part: 'scl', pin: 0 } }]
+        : [{ id: 'a', from: { part: 'u', pin: 4 }, to: { part: 't', pin: 0 } }, { id: 'b', from: { part: 'u', pin: 5 }, to: { part: 't', pin: 1 } }, { id: 'c', from: { part: 'u', pin: 5 }, to: { part: 'scl', pin: 0 } }],
+    });
+    const sketch = (clock: number) => `
+      #include <Wire.h>
+      void setup() { Wire.begin(); Wire.setClock(${clock}); }
+      void loop() { Wire.beginTransmission(0x48); Wire.write(0); Wire.endTransmission(); Wire.requestFrom(0x48, 2); while (Wire.available()) Wire.read(); }
+    `;
+    for (const [type, bus] of [['arduino', 'arduino'], ['pico', 'pico']] as const) {
+      it(`takes the speed of the bus from Wire.setClock on the ${type === 'pico' ? 'Pico' : 'Uno'}`, async () => {
+        const speeds: number[] = [];
+        for (const clock of [100_000, 400_000]) {
+          const result = await compile(sketch(clock), bus);
+          if ('error' in result) throw new Error(result.error);
+          const code = 'hex' in result ? parseHex(result.hex) : wordsOf(Uint8Array.from(atob(result.bin), (c) => c.charCodeAt(0)));
+          const sim = new Simulator(wired(code, type), () => undefined);
+          speeds.push(1000 / measure(sim, 30).shortest);
+        }
+        // Rises are one bit apart: about 100 kHz and about 400 kHz.
+        expect(speeds[0]).toBeGreaterThan(80_000 / 1000);
+        expect(speeds[0]).toBeLessThan(125_000 / 1000);
+        expect(speeds[1]).toBeGreaterThan(320_000 / 1000);
+        expect(speeds[1]).toBeLessThan(500_000 / 1000);
+      }, 400_000);
+    }
+  });
 });
 
 describe('SPI EEPROM 25LC256', () => {

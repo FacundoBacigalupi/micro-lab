@@ -107,10 +107,13 @@ export class Arduino implements Mcu {
     // Arduino's delay() and serial functions need these to make progress.
     for (const config of [timer0Config, timer1Config, timer2Config]) new AVRTimer(this.cpu, config);
     const twi = new AVRTWI(this.cpu, twiConfig, CYCLES_PER_MS * 1000);
-    // Each step takes as long as the clock of the bus says (100 kHz); the lines move meanwhile, so the circuit can see them.
+    // Each step takes as long as the clock of the bus says (TWBR and the prescaler; 100 kHz for Wire) plus the time a device
+    // holds SCL low; the lines move meanwhile, so the circuit can see them.
     const step = (what: I2cStep, done: () => void) => {
-      const total = i2cBits(what) * Math.round((CYCLES_PER_MS * 1000) / 100000);
-      for (const edge of i2cWaveform(what)) {
+      const bit = Math.max(1, Math.round((CYCLES_PER_MS * 1000) / twi.sclFrequency));
+      const stretch = this.i2c.takeStretch() * (CYCLES_PER_MS / 1000) / bit;
+      const total = i2cBits(what, stretch) * bit;
+      for (const edge of i2cWaveform(what, stretch)) {
         this.cpu.addClockEvent(() => {
           // A step repeats levels the lines already have: only a real change is worth waking the circuit.
           if (edge.sda === this.i2cLines.sda && edge.scl === this.i2cLines.scl) return;

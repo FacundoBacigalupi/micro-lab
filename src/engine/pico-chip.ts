@@ -15,12 +15,10 @@ interface SimClock {
   createAlarm(callback: () => void): { schedule(deltaNanos: number): void };
 }
 
-/** The system clock of the chip: every instruction takes some number of cycles at 125 MHz. */
-const CYCLE_NANOS = 1e9 / 125_000_000;
 const FLASH_START = 0x10000000;
 
 /**
- * An emulated Raspberry Pi Pico (RP2040, ARM Cortex-M0+ at 125 MHz). The program is the flash image
+ * An emulated Raspberry Pi Pico (RP2040, ARM Cortex-M0+, 125 MHz at first and then the system clock the program sets). The program is the flash image
  * as little-endian 32-bit words, which start at 0x10000000 with the second stage boot loader.
  */
 export class Pico implements Mcu {
@@ -33,6 +31,8 @@ export class Pico implements Mcu {
   private readonly usb: USBCDC;
   /** Turn off to run every instruction through the full decoder (the tests compare the two ways). */
   fast = true;
+  /** The length of one cycle of the system clock: 8 ns at 125 MHz at first, and whatever the program sets (the usual sketch asks for 200 MHz). */
+  private cycleNanos: number;
   private readonly burstState: { registers: Uint32Array; flash16: Uint16Array };
 
   constructor(
@@ -44,6 +44,8 @@ export class Pico implements Mcu {
     this.chip.logger = { debug() {}, info() {}, warn() {}, error() {} };
     this.chip.loadBootrom(bootromB1);
     this.clock = this.chip.clock as unknown as SimClock;
+    this.cycleNanos = 1e9 / this.chip.clkSys;
+    this.chip.addClockListener((hz) => (this.cycleNanos = 1e9 / hz));
     this.burstState = { registers: this.chip.core.registers, flash16: this.chip.flash16 };
     const flash = this.chip.flash;
     program.forEach((word, i) => {
@@ -90,10 +92,14 @@ export class Pico implements Mcu {
     // Both I²C controllers hand what the program says to the devices on their bus.
     this.chip.i2c.forEach((controller, index) => {
       const bus = this.buses[index];
-      // Each step takes as long as the clock of the bus says (100 kHz); the lines move meanwhile, so the circuit can see them.
+      // Each step takes as long as the clock of the bus says (the high and low counts the program set; 100 kHz for Wire)
+      // plus the time a device holds SCL low; the lines move meanwhile, so the circuit can see them.
       const step = (what: I2cStep, done: () => void) => {
-        const total = i2cBits(what) * 10000;
-        for (const edge of i2cWaveform(what)) {
+        // At least 37 cycles of the system clock per bit: 3.4 MHz is the fastest the controller goes.
+        const bit = Math.max(37, controller.sclHighPeriod + controller.sclLowPeriod) * this.cycleNanos;
+        const stretch = (bus.takeStretch() * 1000) / bit;
+        const total = i2cBits(what, stretch) * bit;
+        for (const edge of i2cWaveform(what, stretch)) {
           this.clock
             .createAlarm(() => {
               const lines = this.i2cLines[index];
@@ -168,7 +174,7 @@ export class Pico implements Mcu {
         // Asleep until the next timer or interrupt: jump straight to it, but not past the end of the slice.
         clock.tick(Math.max(1, Math.min(clock.nanosToNextAlarm, end - clock.nanos)));
       } else if (!(this.fast && this.burst(end))) {
-        clock.tick(core.executeInstruction() * CYCLE_NANOS);
+        clock.tick(core.executeInstruction() * this.cycleNanos);
       }
     }
   }
@@ -188,7 +194,7 @@ export class Pico implements Mcu {
     const origin = clock.nanos;
     const limit = Math.min(end, clock.nextAlarm ? clock.nextAlarm.nanos : Infinity);
     let cycles = 0;
-    while (!core.interruptsUpdated && origin + cycles * CYCLE_NANOS < limit) {
+    while (!core.interruptsUpdated && origin + cycles * this.cycleNanos < limit) {
       const pc = r[15];
       // Only the flash is read here; anywhere else (RAM, the boot ROM) goes the long way.
       if (pc < FLASH_START || (pc & 1) !== 0 || pc - FLASH_START >= flash16.length * 2) break;
@@ -232,7 +238,7 @@ export class Pico implements Mcu {
       cycles++;
     }
     if (cycles === 0) return false;
-    clock.tick(cycles * CYCLE_NANOS);
+    clock.tick(cycles * this.cycleNanos);
     return true;
   }
 

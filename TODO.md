@@ -40,5 +40,4 @@ Left over from the last round of work: each one can be fixed without a design de
 - [ ] Not seen in a browser yet: the sensor of the Pico, the clock at midnight (Uno and Pico) and the single dots of the OLED
 - [ ] Keyboard navigation of the side panel (arrow keys through the folders and parts, Enter to place one)
 - [ ] The notes of every annotated example take a lot of room at the top: check the zoom at which each example opens and shrink the ones below 50 %
-- [ ] The I²C bus is fixed at 100 kHz and the devices cannot stretch the clock: take the speed from the controller (`Wire.setClock`, TWBR) and let a device hold SCL low
 - [ ] At ×10 a busy board (the Pico, a heavy Uno sketch) cannot keep up with the page: measure it, and either lower the speed shown as available for a circuit with a board or run the boards in smaller steps
