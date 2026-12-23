@@ -2,15 +2,14 @@
 // USCK (PB2) is the clock. The chip on the other end is the slave of sketches/tiny-spi-slave.ino: it answers each byte with the
 // one it got before, plus one. The master sends 0x5A, then a zero to clock the answer out, and lights PB4 if it comes back as 0x5B.
 //
-// The clock is moved by software, one edge every two milliseconds: the simulator runs the chips one millisecond at a time, so
-// an edge every few microseconds would be over before the other chip looked at it.
+// The clock is moved by software at full speed: the simulator runs two chips that are wired together in steps of a microsecond.
 const byte STROBE = (1 << USIWM0) | (1 << USICS1) | (1 << USICLK) | (1 << USITC);
 
 byte transfer(byte value) {
   USIDR = value;
   USISR = (1 << USIOIF);
   do {
-    delay(2);
+    delayMicroseconds(5);
     USICR = STROBE;  // each write toggles USCK; the register shifts on the rising edge and the counter counts both
   } while (!(USISR & (1 << USIOIF)));
   return USIDR;
@@ -26,6 +25,7 @@ void setup() {
 void loop() {
   delay(100);
   transfer(0x5A);
+  delayMicroseconds(50);  // time for the slave to read the byte and prepare the answer
   byte answer = transfer(0x00);
   digitalWrite(4, answer == 0x5B);
 }

@@ -2,8 +2,7 @@
 // the clock, as TinyWireM does. The chip on the other end (sketches/tiny-i2c-slave.ino) is a device at address 0x20 that keeps
 // the byte it is sent and gives it back plus one. The master writes 0x3C, reads a byte and lights PB4 if it is 0x3D.
 //
-// Every step waits two milliseconds: the simulator runs the chips one millisecond at a time, so a bus at 100 kHz would be over
-// before the other chip looked at it. The master also waits for SCL to really go up, which a slave can hold down (clock stretching).
+// The master waits for SCL to really go up, which a slave can hold down (clock stretching).
 const byte SDA_PIN = 0;
 const byte SCL_PIN = 2;
 const byte ADDRESS = 0x20;
@@ -15,13 +14,13 @@ const byte STROBE = (1 << USIWM1) | (1 << USICS1) | (1 << USICLK) | (1 << USITC)
 byte transfer(byte status) {
   USISR = status;
   do {
-    delay(2);
+    delayMicroseconds(5);
     USICR = STROBE;                          // SCL goes up
     while (!(PINB & (1 << SCL_PIN))) {}      // unless the slave holds it down
-    delay(2);
+    delayMicroseconds(5);
     USICR = STROBE;                          // SCL goes down
   } while (!(USISR & (1 << USIOIF)));
-  delay(2);
+  delayMicroseconds(5);
   byte data = USIDR;
   USIDR = 0xFF;
   DDRB |= (1 << SDA_PIN);
@@ -31,9 +30,9 @@ byte transfer(byte status) {
 void start() {
   PORTB |= (1 << SCL_PIN);
   while (!(PINB & (1 << SCL_PIN))) {}
-  delay(2);
+  delayMicroseconds(5);
   PORTB &= ~(1 << SDA_PIN);                  // SDA falls while SCL is high
-  delay(2);
+  delayMicroseconds(5);
   PORTB &= ~(1 << SCL_PIN);
   PORTB |= (1 << SDA_PIN);
 }
@@ -41,9 +40,9 @@ void start() {
 void stop() {
   PORTB &= ~(1 << SDA_PIN);
   PORTB |= (1 << SCL_PIN);
-  delay(2);
+  delayMicroseconds(5);
   PORTB |= (1 << SDA_PIN);                   // SDA rises while SCL is high
-  delay(2);
+  delayMicroseconds(5);
 }
 
 // Sends a byte and returns true if the device acknowledged it.

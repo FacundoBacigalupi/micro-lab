@@ -61,7 +61,7 @@ ISR(USI_OVF_vect) {
     case CHECK_ADDRESS:
       if ((USIDR >> 1) == ADDRESS) {
         state = (USIDR & 1) ? SEND_DATA : RECEIVE_DATA;
-        delayMicroseconds(5000);  // busy for a while: the master has to wait, SCL is held low meanwhile
+        delayMicroseconds(200);  // busy for a while: the master has to wait, SCL is held low meanwhile
         sendAck();
       } else {
         waitForStart();

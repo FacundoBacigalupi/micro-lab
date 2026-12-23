@@ -253,6 +253,8 @@ describe.skipIf(!hasCompiler())('ATtiny85 timer 1 top of the count', () => {
 describe('ATtiny85 serial port in software', () => {
   it('shows the text a sketch sends with a bit-banged serial line at 9600 baud', () => {
     const chip = new Attiny85(code('tiny-serial'), 0);
+    // The simulator feeds the pins to the chip whenever one changes; the pull-up of RX is what keeps it high.
+    chip.onChange = () => chip.drive(2, null);
     chip.run(2500);
     expect(chip.serial).toBe('Hello from the ATtiny85, line 1\nHello from the ATtiny85, line 2\nHello from the ATtiny85, line 3\n');
   });
@@ -263,6 +265,38 @@ describe('ATtiny85 serial port in software', () => {
     sim.advance(1500);
     expect(sim.serial('u')).toContain('Hello from the ATtiny85, line 1\nHello from the ATtiny85, line 2\n');
   });
+
+  it('answers what is typed in the monitor, and finds the baud rate by itself', () => {
+    const chip = new Attiny85(code('tiny-serial'), 0);
+    // The simulator feeds the pins to the chip whenever one changes; the pull-up of RX is what keeps it high.
+    chip.onChange = () => chip.drive(2, null);
+    chip.run(1200);
+    chip.send('k');
+    chip.run(3200);
+    expect(chip.serial).toContain('You typed: k\n');
+  });
+
+  it('reads a sketch that sends at 115200 baud', async () => {
+    if (!hasCompiler()) return;
+    const program = await build(`
+      void setup() { pinMode(3, OUTPUT); PORTB |= 8; }
+      void loop() {
+        const char* text = "fast text\n";
+        for (const char* c = text; *c; c++) {
+          byte v = *c;
+          noInterrupts();
+          PORTB &= ~8; delayMicroseconds(6);
+          for (byte i = 0; i < 8; i++) { if (v & 1) PORTB |= 8; else PORTB &= ~8; v >>= 1; delayMicroseconds(6); }
+          PORTB |= 8; delayMicroseconds(12);
+          interrupts();
+        }
+        delay(50);
+      }`);
+    if (!program) return;
+    const chip = new Attiny85(program, 0);
+    chip.run(400);
+    expect(chip.serial).toContain('fast text\nfast text\n');
+  }, 120000);
 
   it('does not take a blinking pin for a serial line', () => {
     const chip = new Attiny85(ATTINY_PROGRAMS.tinyBlink, 0);

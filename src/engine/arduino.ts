@@ -142,7 +142,8 @@ export class Arduino implements Mcu {
     const spi = new AVRSPI(this.cpu, spiConfig, CYCLES_PER_MS * 1000);
     // The byte takes as long as the clock of the bus says; the lines of the bus move meanwhile, so the circuit can see them.
     spi.onByte = (value) => {
-      const back = this.spi.transfer(value);
+      // A device that does not understand the SPI mode of the sketch hears nothing and leaves the line high.
+      const back = this.spi.accepts(spi.spiMode) ? this.spi.transfer(value) : 0xff;
       const total = spi.transferCycles;
       for (const edge of waveform(value, back, 8, spi.spiMode, spi.dataOrder === 'lsbFirst')) {
         this.cpu.addClockEvent(() => {

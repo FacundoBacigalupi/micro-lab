@@ -96,6 +96,9 @@ const USI_INTERRUPTS: AVRInterruptConfig[] = [
   { address: 14, flagRegister: USI.USISR, flagMask: 1 << 6, enableRegister: USI.USICR, enableMask: 1 << 6, constant: true },
 ];
 const [USI_START, USI_OVF] = USI_INTERRUPTS;
+/** The baud rates a software serial port is looked for at, and how many printable bytes in a row make one of them the right one. */
+const BAUDS = [9600, 115200, 57600, 38400, 19200, 4800, 2400, 1200];
+const SERIAL_LOCK = 5;
 const SDA = 1 << 0;
 const SCL = 1 << 2;
 
@@ -490,38 +493,47 @@ export class Attiny85 implements Mcu {
     return bit;
   }
 
-  // A serial port made in software (the chip has none): any pin that the program drives like a TX line at 9600 baud, 8 data bits,
-  // no parity and one stop bit (a high line, a low start bit, the bits from the lowest, a high stop bit) shows its text in `serial`.
+  // A serial port made in software (the chip has none): any pin that the program drives like a TX line (a high line, a low start bit,
+  // eight data bits from the lowest, no parity, a high stop bit) shows its text in `serial`. The baud rate is not known: every one of
+  // BAUDS reads the frames on its own, and the first that gets SERIAL_LOCK printable bytes in a row is the one taken from then on.
   private serialLevel = [0, 0, 0, 0, 0];
-  /** When each pin last went high, when a frame started on it (or -1) and the changes of level since. */
+  /** When each pin last went high (-Infinity: never). */
   private serialRise = [-Infinity, -Infinity, -Infinity, -Infinity, -Infinity];
-  private serialStart = [-1, -1, -1, -1, -1];
-  private serialEdges: [number, number][][] = [[], [], [], [], []];
+  /** For each baud rate and pin: when a frame started (or -1) and the changes of level since; and the text and run of good bytes of each rate. */
+  private serialStart = BAUDS.map(() => [-1, -1, -1, -1, -1]);
+  private serialEdges: [number, number][][][] = BAUDS.map(() => [[], [], [], [], []]);
+  private serialPending = BAUDS.map(() => '');
+  private serialRun = BAUDS.map(() => 0);
+  private serialLocked = -1;
 
   /** Follows what the program drives on its output pins, to find the frames of a serial port among the changes. */
   private watchSerial(): void {
     const { cpu } = this;
     const { data } = cpu;
-    const bit = (CYCLES_PER_MS * 1000) / 9600;
     for (let pin = 0; pin < 5; pin++) {
       const level = data[portB.DDR] & (1 << pin) && data[portB.PORT] & (1 << pin) ? 1 : 0;
       if (level === this.serialLevel[pin]) continue;
       this.serialLevel[pin] = level;
-      if (this.serialStart[pin] >= 0) this.serialEdges[pin].push([cpu.cycles, level]);
-      else if (level) this.serialRise[pin] = cpu.cycles;
-      else if (this.serialRise[pin] > -Infinity) {
-        // A fall of a line that was high: the start bit of a frame, which is read when its stop bit is over.
-        this.serialStart[pin] = cpu.cycles;
-        this.serialEdges[pin] = [];
-        cpu.addClockEvent(() => this.readFrame(pin, bit), Math.round(9.8 * bit));
-      }
+      if (level) this.serialRise[pin] = cpu.cycles;
+      BAUDS.forEach((baud, rate) => {
+        if (this.serialLocked >= 0 && this.serialLocked !== rate) return;
+        if (this.serialStart[rate][pin] >= 0) this.serialEdges[rate][pin].push([cpu.cycles, level]);
+        else if (!level && this.serialRise[pin] > -Infinity) {
+          // A fall of a line that was high: the start bit of a frame, which is read when its stop bit is over.
+          const bit = (CYCLES_PER_MS * 1000) / baud;
+          this.serialStart[rate][pin] = cpu.cycles;
+          this.serialEdges[rate][pin] = [];
+          cpu.addClockEvent(() => this.readFrame(rate, pin, bit), Math.round(9.8 * bit));
+        }
+      });
     }
   }
 
-  private readFrame(pin: number, bit: number): void {
-    const start = this.serialStart[pin];
-    const edges = this.serialEdges[pin];
-    this.serialStart[pin] = -1;
+  private readFrame(rate: number, pin: number, bit: number): void {
+    const start = this.serialStart[rate][pin];
+    const edges = this.serialEdges[rate][pin];
+    this.serialStart[rate][pin] = -1;
+    if (this.serialLocked >= 0 && this.serialLocked !== rate) return;
     // The level in the middle of each bit time: the start bit, then the data and the stop bit.
     const at = (index: number) => {
       const time = start + (index + 0.5) * bit;
@@ -530,9 +542,53 @@ export class Attiny85 implements Mcu {
     let byte = 0;
     for (let i = 0; i < 8; i++) byte |= at(i + 1) << i;
     // Anything that is not text (a blink, a PWM) is not taken for a serial line.
-    if (at(0) === 0 && at(9) === 1 && (byte === 9 || byte === 10 || byte === 13 || (byte >= 32 && byte < 127))) {
-      this.serial = (this.serial + String.fromCharCode(byte)).slice(-4000);
+    if (!(at(0) === 0 && at(9) === 1 && (byte === 9 || byte === 10 || byte === 13 || (byte >= 32 && byte < 127)))) {
+      this.serialPending[rate] = '';
+      this.serialRun[rate] = 0;
+      return;
     }
+    const text = String.fromCharCode(byte);
+    if (this.serialLocked === rate) this.serial = (this.serial + text).slice(-4000);
+    else {
+      this.serialPending[rate] += text;
+      if (++this.serialRun[rate] >= SERIAL_LOCK) {
+        this.serialLocked = rate;
+        this.serial = (this.serial + this.serialPending[rate]).slice(-4000);
+      }
+    }
+  }
+
+  // Text typed in the serial monitor goes in as frames on every pin that is an input with nothing wired to it (the sketch listens on
+  // the one it chose), at the baud rate the chip is sending at, or 9600 before it has sent anything.
+  private rxLevel = 1;
+  private rxActive = false;
+  private rxQueue: number[] = [];
+  private rxBusy = false;
+
+  /** Sends the next queued byte as a frame: a low start bit, the data from the lowest bit and a high stop bit, one bit per event. */
+  private rxNext(): void {
+    if (this.rxBusy || !this.rxQueue.length) return;
+    this.rxBusy = true;
+    const byte = this.rxQueue.shift()!;
+    const bit = Math.round((CYCLES_PER_MS * 1000) / BAUDS[Math.max(0, this.serialLocked)]);
+    const levels = [0, ...Array.from({ length: 8 }, (_, i) => (byte >> i) & 1), 1];
+    levels.forEach((level, i) => {
+      this.cpu.addClockEvent(() => {
+        this.setRx(level);
+        if (i === levels.length - 1) {
+          // One more bit of idle line, then the next byte.
+          this.cpu.addClockEvent(() => {
+            this.rxBusy = false;
+            this.rxNext();
+          }, bit);
+        }
+      }, Math.max(1, i * bit));
+    });
+  }
+
+  private setRx(level: number): void {
+    this.rxLevel = level;
+    this.onChange(this.time);
   }
 
   /** The level timer 1 puts on each of its pins while its PWM is on, and the cycle at which its count was last at zero. */
@@ -718,7 +774,13 @@ export class Attiny85 implements Mcu {
     }
   }
 
-  send(): void {}
+  send(text: string): void {
+    this.rxActive = true;
+    this.rxQueue.push(...new TextEncoder().encode(text));
+    // The first byte goes out at once; the line is high while it waits.
+    this.rxNext();
+    this.onChange(this.time);
+  }
 
   attachI2c(_bus: number, devices: I2cDevice[]): void {
     this.bus.set(devices);
@@ -760,7 +822,8 @@ export class Attiny85 implements Mcu {
     if (channel >= 0 && this.pwmOn(channel)) return this.pwm[channel];
     const state = this.port.pinState(pin);
     // With nothing wired, the internal pull-up holds the pin high.
-    const input = external ?? (state === PinState.InputPullUp ? 1 : 0);
+    const typed = this.rxActive && (state === PinState.Input || state === PinState.InputPullUp) ? this.rxLevel : undefined;
+    const input = external ?? typed ?? (state === PinState.InputPullUp ? 1 : 0);
     this.port.setPin(pin, input === 1);
     if (state === PinState.High) return 1;
     return state === PinState.Low ? 0 : input;

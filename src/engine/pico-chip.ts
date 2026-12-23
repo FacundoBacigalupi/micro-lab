@@ -66,7 +66,9 @@ export class Pico implements Mcu {
         const bits = controller.dataBits;
         const bytes = bits > 8 ? 2 : 1;
         let back = 0;
-        for (let i = bytes - 1; i >= 0; i--) back = (back << 8) | bus.transfer((value >> (8 * i)) & 0xff);
+        // A device that does not understand the SPI mode of the sketch hears nothing and leaves the line high.
+        const heard = bus.accepts(controller.spiMode);
+        for (let i = bytes - 1; i >= 0; i--) back = (back << 8) | (heard ? bus.transfer((value >> (8 * i)) & 0xff) : 0xff);
         // The word takes as long as the clock of the bus says; the lines move meanwhile, so the circuit can see them.
         const total = (bits / Math.max(1, controller.clockFrequency)) * 1e9;
         for (const edge of waveform(value, back, bits, controller.spiMode, false)) {

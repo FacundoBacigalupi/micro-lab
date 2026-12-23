@@ -83,6 +83,8 @@ export const getWireDelay = (): number => wireDelay;
 
 /** Arduinos are run in slices this long, so that they can talk to each other. */
 const SLICE = 1;
+/** The step while a chip hears another one (their wires meet): a bit of a bus at 400 kHz lasts 1.25 us, so the chips must look at each other that often. */
+const COUPLED_SLICE = 0.001;
 
 /**
  * Flattens a circuit (chips included) into gates and signals, then propagates
@@ -95,6 +97,8 @@ export class Simulator {
   private gates: Gate[] = [];
   private sources: Source[] = [];
   private boards: Board[] = [];
+  /** Whether a chip's pins reach the inputs of another one (through wires and gates): then the chips run in fine steps. */
+  private coupled = false;
   private devices = new Map<string, { inputs: number[]; device: Device; /** Signal of the output pin of a device that has one. */ output?: number; /** The board and SPI bus it answers on. */ spi?: { board: Board; bus: number } }>();
   private pendingBoards: { path: string; part: Part }[] = [];
   private onEvent?: () => void;
@@ -215,6 +219,7 @@ export class Simulator {
       this.devices.set(path, { inputs: Array.from({ length: pins }, (_, i) => this.pins.get(`${path}:i${i}`) ?? 0), device, output: this.pins.get(`${path}:o0`) });
     }
     this.attachBuses();
+    this.coupled = this.findCoupled();
     for (const source of this.sources) {
       if (source.part.type === 'switch') this.values[source.signal] = source.part.on ? 1 : 0;
       else if (source.part.type === 'clock') this.values[source.signal] = this.clocks.find((c) => c.signal === source.signal)?.level ?? 0;
@@ -238,6 +243,25 @@ export class Simulator {
       this.gates.forEach((_, i) => this.enqueue(i));
       this.propagate();
     }
+  }
+
+  /** Whether what one chip drives reaches an input of another chip, directly or through gates. */
+  private findCoupled(): boolean {
+    if (this.boards.length < 2) return false;
+    for (const from of this.boards) {
+      const seen = new Set<number>();
+      const stack = [...from.outputs, ...from.analogOut, ...from.lateOut].filter((s) => s !== undefined);
+      while (stack.length) {
+        const signal = stack.pop()!;
+        if (seen.has(signal)) continue;
+        seen.add(signal);
+        for (const gate of this.fanout[signal] ?? []) stack.push(this.gates[gate].output);
+      }
+      for (const to of this.boards) {
+        if (to !== from && [...to.inputs, ...to.analog, ...to.late].some((s) => s && seen.has(s))) return true;
+      }
+    }
+    return false;
   }
 
   /** Puts each screen that is wired to the SDA and SCL pins of a chip on that chip's I²C bus. */
@@ -742,7 +766,7 @@ export class Simulator {
     while (now < end) {
       const due = this.events.length ? Math.max(now, this.events[0].time) : Infinity;
       const edge = this.nextEdge();
-      now = Math.min(end, edge, due, this.boards.length ? now + SLICE : end);
+      now = Math.min(end, edge, due, this.boards.length ? now + (this.coupled ? COUPLED_SLICE : SLICE) : end);
       for (const board of this.boards) board.arduino.run(now);
       this.time = now;
       if (this.flushEvents(now)) onEdge?.();
