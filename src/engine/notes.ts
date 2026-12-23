@@ -278,6 +278,10 @@ export const NOTES: Record<string, Text[]> = {
     { es: 'La misma pantalla OLED en una Raspberry Pi Pico: SDA en GP4 y SCL en GP5, que es lo que usa Wire por defecto en la Pico.', en: 'The same OLED screen on a Raspberry Pi Pico: SDA on GP4 and SCL on GP5, which is what Wire uses by default on the Pico.' },
     { es: 'El programa es el mismo que el del Arduino: cambia el chip, no el código que habla con la pantalla.', en: 'The sketch is the same as the Arduino one: the chip changes, not the code that talks to the screen.' },
   ],
+  'ex-pico-oled-spi': [
+    { es: 'Una pantalla OLED por SPI en una Raspberry Pi Pico: CS en GP17, SCK en GP18, MOSI en GP19, DC en GP20 y RES en GP21.', en: 'An OLED screen on SPI on a Raspberry Pi Pico: CS on GP17, SCK on GP18, MOSI on GP19, DC on GP20 and RES on GP21.' },
+    { es: 'El programa baja RES un momento para reiniciar la pantalla, y manda comandos (DC bajo) y dibujo (DC alto) con SPI.beginTransaction.', en: 'The sketch pulls RES low for a moment to reset the screen, and sends commands (DC low) and picture data (DC high) with SPI.beginTransaction.' },
+  ],
   'ex-lcd': [
     { es: 'Una pantalla de 16×2 caracteres manejada con la librería LiquidCrystal: usa los pines 8 a 13 (RS, E y D4 a D7).', en: 'A 16×2 character screen driven with the LiquidCrystal library: it uses pins 8 to 13 (RS, E and D4 to D7).' },
     { es: 'Escribe un mensaje arriba y los segundos desde que arrancó la placa abajo.', en: 'It writes a message on top and the seconds since the board started below.' },
