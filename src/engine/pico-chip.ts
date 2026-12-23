@@ -9,6 +9,8 @@ import { SpiBus, waveform, type SpiDevice } from './spi';
 interface SimClock {
   readonly nanos: number;
   readonly nanosToNextAlarm: number;
+  /** The first alarm in the list (private in the library); `null` when there are none. */
+  readonly nextAlarm: { readonly nanos: number } | null;
   tick(deltaNanos: number): void;
   createAlarm(callback: () => void): { schedule(deltaNanos: number): void };
 }
@@ -29,6 +31,9 @@ export class Pico implements Mcu {
   /** What the program wrote to the USB serial port (`Serial`) and to UART0 (`Serial1`). */
   serial = '';
   private readonly usb: USBCDC;
+  /** Turn off to run every instruction through the full decoder (the tests compare the two ways). */
+  fast = true;
+  private readonly burstState: { registers: Uint32Array; flash16: Uint16Array };
 
   constructor(
     program: number[],
@@ -39,6 +44,7 @@ export class Pico implements Mcu {
     this.chip.logger = { debug() {}, info() {}, warn() {}, error() {} };
     this.chip.loadBootrom(bootromB1);
     this.clock = this.chip.clock as unknown as SimClock;
+    this.burstState = { registers: this.chip.core.registers, flash16: this.chip.flash16 };
     const flash = this.chip.flash;
     program.forEach((word, i) => {
       if (i * 4 + 3 < flash.length) new DataView(flash.buffer, flash.byteOffset).setUint32(i * 4, word >>> 0, true);
@@ -149,14 +155,78 @@ export class Pico implements Mcu {
   run(until: number): void {
     const end = (until - this.start) * 1e6;
     const { core } = this.chip;
-    while (this.clock.nanos < end) {
+    const clock = this.clock;
+    while (clock.nanos < end) {
       if (core.waiting) {
         // Asleep until the next timer or interrupt: jump straight to it, but not past the end of the slice.
-        this.clock.tick(Math.max(1, Math.min(this.clock.nanosToNextAlarm, end - this.clock.nanos)));
-      } else {
-        this.clock.tick(core.executeInstruction() * CYCLE_NANOS);
+        clock.tick(Math.max(1, Math.min(clock.nanosToNextAlarm, end - clock.nanos)));
+      } else if (!(this.fast && this.burst(end))) {
+        clock.tick(core.executeInstruction() * CYCLE_NANOS);
       }
     }
+  }
+
+  /**
+   * Runs the simple instructions that only touch registers (moves, add and subtract, compare, branches)
+   * without going through the full decoder or the clock: a busy loop is made of them. It stops before an
+   * instruction it does not know, an interrupt, or the time of the next alarm or the end of the slice, so
+   * the result is the same as running every instruction by itself. Returns whether it ran any.
+   */
+  private burst(end: number): boolean {
+    const { core } = this.chip;
+    // Private in the library's types, but the same code the full decoder uses, so the flags come out the same.
+    const alu = core as unknown as { addUpdateFlags(a: number, b: number): number; substractUpdateFlags(a: number, b: number): number };
+    const { registers: r, flash16 } = this.burstState;
+    const clock = this.clock;
+    const origin = clock.nanos;
+    const limit = Math.min(end, clock.nextAlarm ? clock.nextAlarm.nanos : Infinity);
+    let cycles = 0;
+    while (!core.interruptsUpdated && origin + cycles * CYCLE_NANOS < limit) {
+      const pc = r[15];
+      // Only the flash is read here; anywhere else (RAM, the boot ROM) goes the long way.
+      if (pc < FLASH_START || (pc & 1) !== 0 || pc - FLASH_START >= flash16.length * 2) break;
+      const op = flash16[(pc - FLASH_START) >> 1];
+      const top = op >> 11;
+      if (top === 0b00100) {
+        // MOVS Rd, #imm8
+        r[(op >> 8) & 7] = op & 0xff;
+        core.N = false;
+        core.Z = (op & 0xff) === 0;
+      } else if (top === 0b00101) {
+        alu.substractUpdateFlags(r[(op >> 8) & 7], op & 0xff);
+      } else if (top === 0b00110) {
+        r[(op >> 8) & 7] = alu.addUpdateFlags(r[(op >> 8) & 7], op & 0xff);
+      } else if (top === 0b00111) {
+        r[(op >> 8) & 7] = alu.substractUpdateFlags(r[(op >> 8) & 7], op & 0xff);
+      } else if (op >> 9 === 0b0001110) {
+        r[op & 7] = alu.addUpdateFlags(r[(op >> 3) & 7], (op >> 6) & 7);
+      } else if (op >> 9 === 0b0001111) {
+        r[op & 7] = alu.substractUpdateFlags(r[(op >> 3) & 7], (op >> 6) & 7);
+      } else if (op >> 9 === 0b0001100) {
+        r[op & 7] = alu.addUpdateFlags(r[(op >> 3) & 7], r[(op >> 6) & 7]);
+      } else if (op >> 9 === 0b0001101) {
+        r[op & 7] = alu.substractUpdateFlags(r[(op >> 3) & 7], r[(op >> 6) & 7]);
+      } else if (op >> 12 === 0b1101 && ((op >> 8) & 0xf) < 0xe) {
+        // B<cond>: a taken branch takes a second cycle.
+        if (core.checkCondition((op >> 8) & 0xf)) {
+          r[15] = pc + 4 + (((op & 0xff) << 24) >> 23);
+          cycles++;
+        } else r[15] = pc + 2;
+        cycles++;
+        continue;
+      } else if (top === 0b11100) {
+        r[15] = pc + 4 + (((op & 0x7ff) << 21) >> 20);
+        cycles += 2;
+        continue;
+      } else if (op === 0xbf00) {
+        // NOP
+      } else break;
+      r[15] = pc + 2;
+      cycles++;
+    }
+    if (cycles === 0) return false;
+    clock.tick(cycles * CYCLE_NANOS);
+    return true;
   }
 
   send(text: string): void {

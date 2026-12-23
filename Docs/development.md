@@ -13,7 +13,7 @@ npm run preview   # serve the build
 
 ## Starting it for other people
 
-`scripts/start.mjs` is behind `npm start`, `start.bat`, `start.sh` and `start.command`. It installs the dependencies if `node_modules` is missing, offers `arduino-cli` and the `arduino:avr` core when they are missing (asking first, and never when there is no terminal to answer), builds when `src/`, `public/`, `index.html` or the config are newer than `dist/`, and serves it with `vite preview`, which also answers `/api/compile`. A "no" is remembered in `.micro-lab-no-compiler`. The shell launchers keep LF endings through `.gitattributes`.
+`scripts/start.mjs` is behind `npm start`, `start.bat`, `start.sh` and `start.command`. It installs the dependencies if `node_modules` is missing, offers `arduino-cli` (`winget` on Windows, `brew` on macOS, the official `install.sh` into `~/.local/bin` elsewhere) and the `arduino:avr` core with the libraries when they are missing (asking first, saying where it goes, and never when there is no terminal to answer), builds when `src/`, `public/`, `index.html` or the config are newer than `dist/`, and serves it with `vite preview`, which also answers `/api/compile`. A "no" is remembered in `.micro-lab-no-compiler`. The shell launchers keep LF endings through `.gitattributes`.
 
 ## Tests
 
@@ -26,7 +26,7 @@ npm run preview   # serve the build
 
 ## Adding a microcontroller
 
-See «Adding a microcontroller» in [architecture](architecture.md). `src/engine/attiny.ts` is a short worked case: the model, an emulator on top of `avr8js` with its own port and timer addresses, and hand-assembled programs. Check a new chip with such programs first (a test in `tests/engine.test.ts` per behaviour), and say in the [TODO](../TODO.md) what a real compiler has not confirmed. If compiling for it needs another `arduino-cli` core, add it to `scripts/install-core.mjs`, which must show what it downloads and ask first.
+See «Adding a microcontroller» in [architecture](architecture.md). `src/engine/attiny.ts` is a short worked case: the model, an emulator on top of `avr8js` with its own port and timer addresses, and hand-assembled programs. Check a new chip with such programs first (a test in `tests/engine.test.ts` per behaviour), and say in the [TODO](../TODO.md) what a real compiler has not confirmed. If compiling for it needs another `arduino-cli` core, add it to `scripts/install-core.mjs`, which (`scripts/cores.mjs`) must show what it downloads and ask first; the page asks the same through `/api/core` when compiling finds the core missing.
 
 ## Adding an example
 

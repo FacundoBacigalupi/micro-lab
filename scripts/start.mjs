@@ -4,16 +4,17 @@ import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { createInterface } from 'node:readline/promises';
+import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { findCli } from './cores.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 process.chdir(root);
 const flags = new Set(process.argv.slice(2));
 const say = (text) => console.log(`\n▸ ${text}`);
 
-/** Same lookup as server/compile.ts: ARDUINO_CLI, the Windows install folder, or the PATH. */
-const installed = join(process.env.ProgramFiles ?? '', 'Arduino CLI', 'arduino-cli.exe');
-const cli = process.env.ARDUINO_CLI ?? (existsSync(installed) ? installed : 'arduino-cli');
+/** Same lookup as server/compile.ts: ARDUINO_CLI, a usual install folder, or the PATH. */
+let cli = findCli();
 const works = (args) => spawnSync(cli, args, { encoding: 'utf8' });
 
 async function ask(question) {
@@ -25,7 +26,7 @@ async function ask(question) {
 
 const quote = (text) => (/\s/.test(text) ? `"${text}"` : text);
 /** Runs a command line in the shell (npm is a script on Windows), showing its output. */
-const run = (command, args = []) => spawnSync([quote(command), ...args.map(quote)].join(' '), { stdio: 'inherit', shell: true }).status === 0;
+const run = (command, args = []) => spawnSync([args.length || !/[|&]/.test(command) ? quote(command) : command, ...args.map(quote)].join(' '), { stdio: 'inherit', shell: true }).status === 0;
 
 // 1. Dependencies of the project.
 if (!existsSync('node_modules')) {
@@ -44,25 +45,35 @@ const lack = missing();
 if (lack && !process.stdin.isTTY) {
   console.log(`\nNote: compiling code in the page needs ${lack}. Run npm start in a terminal to be offered it.`);
 } else if (lack && (flags.has('--ask-compiler') || !existsSync(MARKER))) {
-  const how =
-    lack === 'arduino-cli'
-      ? process.platform === 'win32'
-        ? ['winget', ['install', '--id', 'ArduinoSA.CLI', '-e']]
-        : process.platform === 'darwin' && spawnSync('brew', ['--version']).status === 0
-          ? ['brew', ['install', 'arduino-cli']]
-          : null
-      : [cli, ['core', 'install', 'arduino:avr']];
+  const local = join(homedir(), '.local', 'bin');
+  const has = (command) => spawnSync(command, ['--version'], { stdio: 'ignore' }).status === 0;
+  // What would be run, and a sentence on where it puts things, so the question says both.
+  let how = null;
+  if (lack !== 'arduino-cli') how = { command: cli, args: ['core', 'install', 'arduino:avr'], where: 'the data folder of arduino-cli' };
+  else if (process.platform === 'win32') {
+    how = { command: 'winget', args: ['install', '--id', 'ArduinoSA.CLI', '-e', '--accept-source-agreements', '--accept-package-agreements'], where: 'C:\\Program Files\\Arduino CLI' };
+  } else if (process.platform === 'darwin' && has('brew')) {
+    how = { command: 'brew', args: ['install', 'arduino-cli'], where: 'the Homebrew folder' };
+  } else if (has('curl') || has('wget')) {
+    // The official installer of arduino-cli: it only copies one file into BINDIR.
+    const url = 'https://raw.githubusercontent.com/arduino/arduino-cli/master/install.sh';
+    const fetch = has('curl') ? `curl -fsSL ${url}` : `wget -qO- ${url}`;
+    how = { command: `mkdir -p "${local}" && ${fetch} | BINDIR="${local}" sh`, args: [], where: local };
+  }
   console.log(`\nWriting and compiling code in the page needs ${lack}, which is not installed.`);
   console.log('Everything else, the examples included, works without it.');
   if (!how) {
     console.log('Install it from https://arduino.github.io/arduino-cli/ and run this again.');
-  } else if (await ask(`Install it now with “${[how[0], ...how[1]].join(' ')}”?`)) {
-    if (run(how[0], how[1]) && lack === 'arduino-cli') {
-      const found = join(process.env.ProgramFiles ?? '', 'Arduino CLI', 'arduino-cli.exe');
+  } else if (await ask(`Install it now with “${[how.command, ...how.args].join(' ')}” (it goes into ${how.where})?`)) {
+    if (run(how.command, how.args) && lack === 'arduino-cli') {
+      // The program that was just installed may not be on the PATH of this terminal yet: look in the usual places.
+      cli = findCli();
       say('Installing the AVR core and the libraries the examples use…');
-      const tool = existsSync(found) ? found : cli;
-      run(tool, ['core', 'install', 'arduino:avr']);
-      run(tool, ['lib', 'install', 'Servo', 'LiquidCrystal']);
+      run(cli, ['core', 'install', 'arduino:avr']);
+      run(cli, ['lib', 'install', 'Servo', 'LiquidCrystal']);
+    } else if (lack !== 'arduino-cli') {
+      // The tool was there and only the core was missing: the libraries may be missing too.
+      run(cli, ['lib', 'install', 'Servo', 'LiquidCrystal']);
     }
   } else {
     writeFileSync(MARKER, 'Delete this file, or run: npm start -- --ask-compiler, to be asked again.\n');

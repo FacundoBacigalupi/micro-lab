@@ -1,12 +1,12 @@
 // Compiles sketches/*.ino into src/engine/sketches.json (and the Pico images into sketches-pico.json), so that the examples
 // work without a compiler. Run it after changing a sketch: npm run sketches
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { findCli } from './cores.mjs';
 
-const installed = join(process.env.ProgramFiles ?? '', 'Arduino CLI', 'arduino-cli.exe');
-const cli = process.env.ARDUINO_CLI ?? (existsSync(installed) ? installed : 'arduino-cli');
+const cli = findCli();
 const temporary = mkdtempSync(join(tmpdir(), 'micro-lab-'));
 const result = {};
 // The Pico images are kept apart: the page loads them only when a Pico example is used.

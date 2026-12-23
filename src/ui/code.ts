@@ -1,12 +1,34 @@
 /** Asks the dev server to compile a sketch; returns the HEX file or the compiler's complaint. */
-export async function compileSketch(source: string, board = 'arduino'): Promise<{ hex?: string; bin?: string; error?: string }> {
+/** What the server says a missing core needs (see `CoreOffer` in `server/compile.ts`). */
+export interface CoreOffer {
+  board: string;
+  title: string;
+  core: string;
+  url: string;
+  note: string;
+  where?: string;
+}
+
+type Compiled = { hex?: string; bin?: string; error?: string; install?: CoreOffer };
+
+/** Installs a core after the person agreed; resolves to an error text, or nothing when it worked. */
+export async function installCore(board: string): Promise<string | undefined> {
+  try {
+    const response = await fetch('/api/core', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ board }) });
+    return ((await response.json()) as { error?: string }).error;
+  } catch {
+    return 'No server';
+  }
+}
+
+export async function compileSketch(source: string, board = 'arduino'): Promise<Compiled> {
   try {
     const response = await fetch('/api/compile', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ source, board }),
     });
-    return (await response.json()) as { hex?: string; bin?: string; error?: string };
+    return (await response.json()) as Compiled;
   } catch {
     return {};
   }

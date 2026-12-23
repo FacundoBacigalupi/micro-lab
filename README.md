@@ -37,7 +37,7 @@ More components. See the [TODO](TODO.md).
 You host it on your own machine. It needs [Node.js](https://nodejs.org) 22 or later and nothing else.
 
 - **Windows:** double click `start.bat`.
-- **macOS:** double click `start.command`. **Linux:** run `./start.sh`.
+- **macOS:** double click `start.command` (if it is blocked because it came in a zip, right click it and choose Open once, or run `./start.sh`). **Linux:** run `./start.sh`.
 - **Any system, from a terminal:** `npm start`.
 
 The first time it installs the dependencies and builds the page; after that it only builds when the source changed. It serves the page on this machine only and opens it in your browser (port 5180, or the next free one).

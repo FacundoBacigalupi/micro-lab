@@ -12,7 +12,7 @@ import type { BuiltinType, ChipDef, Circuit, Part, PinRef, Wire } from './engine
 import { arrowPath, BUILTINS, drawPart, escapeHtml, GRID, partName, pinLabel, pinPosition, size, wirePath, type Extra, type Point } from './ui/draw';
 import { language, setLanguage, t, type Key } from './ui/i18n';
 import { elbow, junctions, route } from './ui/router';
-import { compileSketch, highlight } from './ui/code';
+import { compileSketch, highlight, installCore } from './ui/code';
 import * as store from './ui/store';
 import { drawWaves, snapToEdge, timeAt } from './ui/waves';
 import { icon, type IconName } from './ui/icons';
@@ -1074,7 +1074,31 @@ async function compileCode(): Promise<void> {
   const output = $('#compile-output');
   output.textContent = t('compiling');
   button.disabled = true;
-  const result = await compileSketch(source, part.type);
+  let result = await compileSketch(source, part.type);
+  // A missing core is installed only after saying what it is and where it goes, and the person agreeing.
+  if (result.install) {
+    const offer = result.install;
+    const question = t('coreAsk')
+      .replace('{title}', offer.title)
+      .replace('{core}', offer.core)
+      .replace('{note}', offer.note)
+      .replace('{url}', offer.url)
+      .replace('{where}', offer.where ?? 'arduino-cli');
+    if (!confirm(question)) {
+      output.textContent = t('coreDeclined');
+      button.disabled = false;
+      return;
+    }
+    output.textContent = t('coreInstalling');
+    const failure = await installCore(offer.board);
+    if (failure) {
+      output.textContent = t('coreFailed') + failure;
+      button.disabled = false;
+      return;
+    }
+    output.textContent = t('coreDone');
+    result = await compileSketch(source, part.type);
+  }
   button.disabled = false;
   // Another circuit may have been opened, or the board deleted, meanwhile.
   if (doc !== board || !doc.circuit.parts.includes(part)) return;
