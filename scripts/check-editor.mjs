@@ -917,6 +917,42 @@ await section('OLED I2C address', async () => {
   log(!(await visible()), 'an SPI OLED has no address control');
 });
 
+await section('Two pages of the app', async () => {
+  await fresh();
+  await place('switch');
+  const mark = await tabCount();
+  const activeA = () => ev(`document.querySelector('#tabs .tab.active button[data-tab]')?.dataset.tab`);
+  const activeBefore = await activeA();
+  const savedDocs = () => ev(`JSON.parse(localStorage.getItem('micro-lab.tabs')).docs.length`);
+  // The second page: another browser tab of the same profile.
+  const target = await (await fetch('http://127.0.0.1:' + port + '/json/new?' + PAGE, { method: 'PUT' })).json();
+  const ws2 = new WebSocket(target.webSocketDebuggerUrl);
+  await new Promise((r) => (ws2.onopen = r));
+  let n2 = 0; const pend2 = new Map();
+  ws2.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id) pend2.get(d.id)?.(d); };
+  const ev2 = async (expression) => (await new Promise((r) => { const i = ++n2; pend2.set(i, r); ws2.send(JSON.stringify({ id: i, method: 'Runtime.evaluate', params: { expression, returnByValue: true, awaitPromise: true } })); })).result?.result?.value;
+  try {
+    for (let i = 0; i < 80 && !(await ev2(`!!document.querySelector('#palette [data-type="and"]')`).catch(() => false)); i++) await sleep(500);
+    await sleep(700);
+    // Page B opens a new board and puts a part on it, while page A runs.
+    await ev2(`document.querySelector('#tabs [data-tab="new"]').click(); 1`); await sleep(500);
+    await ev2(`document.querySelector('#palette [data-type="or"]').click(); 1`); await wait(600);
+    log((await tabCount()) === mark + 1, 'a board that another page opened joins the tab bar of this one (' + mark + ' -> ' + (await tabCount()) + ' tabs)');
+    log((await activeA()) === activeBefore && (await onBoard()) === 1, 'and the board being looked at stays (tab ' + activeBefore + ', ' + (await onBoard()) + ' part)');
+    // This page edits and saves: every board is stored once.
+    await place('and');
+    log((await savedDocs()) === (await tabCount()), 'what this page saves holds each board once (' + (await savedDocs()) + ' stored, ' + (await tabCount()) + ' open)');
+    await ev2(`document.querySelector('#palette [data-type="and"]').click(); 1`); await wait(600);
+    log((await tabCount()) === mark + 1, 'a later save of the other page adds no second copy (' + (await tabCount()) + ' tabs)');
+    await send('Page.navigate', { url: PAGE });
+    await ready();
+    log((await tabCount()) === mark + 1, 'and a load finds the same boards (' + (await tabCount()) + ' tabs)');
+  } finally {
+    ws2.close();
+    await fetch('http://127.0.0.1:' + port + '/json/close/' + target.id).catch(() => {});
+  }
+});
+
 await section('Matrix keypad', async () => {
   await fresh();
   if (!(await openExample('ex-keypad'))) return;

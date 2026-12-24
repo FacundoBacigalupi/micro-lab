@@ -344,9 +344,34 @@ export function saveTabs(docs: Doc[], active: number): boolean {
     heldTabs.add(doc.tabId);
   }
   const mine = new Set(docs.map((d) => d.tabId));
-  // An empty board nobody touched is not worth keeping for the other page.
-  const foreign = (readTabs()?.docs ?? []).filter((d) => !mine.has(d.tabId) && !heldTabs.has(d.tabId!) && (d.dirty || d.chipId || d.circuit.parts.length));
-  return safeSet(TABS_KEY, JSON.stringify({ docs: [...docs, ...foreign], active }));
+  return safeSet(TABS_KEY, JSON.stringify({ docs: [...docs, ...foreignTabs(mine)], active }));
+}
+
+/** The stored boards that another page opened: not held by this page and not in `mine`. An empty board nobody touched is left out. */
+function foreignTabs(mine: Set<string | undefined>): Doc[] {
+  return (readTabs()?.docs ?? []).filter((d) => !mine.has(d.tabId) && !heldTabs.has(d.tabId!) && (d.dirty || d.chipId || d.circuit.parts.length));
+}
+
+let onTabsFromOtherPage: ((docs: Doc[]) => void) | undefined;
+/**
+ * Called with the boards that another page opened while this one runs, after this page has made them its own (so the
+ * next save keeps them once and does not duplicate them). They come last, so no tab of this page moves. A board
+ * that both pages edit is the one that was saved last: its text in the storage is taken as it is on a load only.
+ */
+export function onTabsOpenedElsewhere(callback: (docs: Doc[]) => void): void {
+  onTabsFromOtherPage = callback;
+}
+/** Takes in the boards another page opened (the work of the `storage` event, apart so that a test can call it). */
+export function takeInTabs(): Doc[] {
+  const fresh = foreignTabs(new Set());
+  for (const doc of fresh) heldTabs.add(doc.tabId!);
+  if (fresh.length) onTabsFromOtherPage?.(fresh);
+  return fresh;
+}
+if (typeof addEventListener === 'function') {
+  addEventListener('storage', (event) => {
+    if (event.key === TABS_KEY) takeInTabs();
+  });
 }
 
 /** A list of texts kept in the storage; empty when it is missing or damaged. */

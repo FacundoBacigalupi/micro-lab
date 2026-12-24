@@ -75,6 +75,37 @@ describe('two pages of the app on one storage', () => {
       expect(names()).toEqual(['edited']);
     });
 
+    it('takes in a board the other page opens while this one runs, once, without touching its own', async () => {
+      data.delete('micro-lab.tabs');
+      const a = await page();
+      const b = await page();
+      const mine = [doc('from-a')];
+      a.saveTabs(mine, 0);
+      const seen: string[][] = [];
+      a.onTabsOpenedElsewhere((docs) => seen.push(docs.map((d) => d.name)));
+      // Nothing new yet: the storage holds only what this page has.
+      expect(a.takeInTabs()).toEqual([]);
+      const theirs = [doc('from-b')];
+      b.saveTabs(theirs, 0);
+      expect(a.takeInTabs().map((d) => d.name)).toEqual(['from-b']);
+      // The same event again, or a second one with nothing new, adds nothing.
+      expect(a.takeInTabs()).toEqual([]);
+      b.saveTabs(theirs, 0);
+      expect(a.takeInTabs()).toEqual([]);
+      expect(seen).toEqual([['from-b']]);
+      // This page now saves its own board and the one it took in: one copy of each.
+      const taken = JSON.parse(data.get('micro-lab.tabs')!).docs.find((d: { name: string }) => d.name === 'from-b');
+      a.saveTabs([...mine, taken], 0);
+      expect(names()).toEqual(['from-a', 'from-b']);
+      // A board this page closed does not come back from the storage when the other page saves.
+      a.saveTabs(mine, 0);
+      b.saveTabs([taken], 0);
+      expect(a.takeInTabs()).toEqual([]);
+      // An empty untouched board of the other page is not taken in.
+      b.saveTabs([{ chipId: null, name: '', circuit: { parts: [], wires: [] }, dirty: false }], 0);
+      expect(a.takeInTabs()).toEqual([]);
+    });
+
     it('does not keep an empty untouched board for the other page, and loads old data without ids', async () => {
       data.set('micro-lab.tabs', JSON.stringify({ docs: [{ chipId: null, name: 'old', circuit: { parts: [], wires: [] }, dirty: false }], active: 0 }));
       const a = await page();

@@ -64,11 +64,12 @@ let byKind = localStorage.getItem('micro-lab.gate-by-kind') === '1';
 setWireDelay(Number(localStorage.getItem('micro-lab.wire-delay-ms')) || 0);
 
 const stored = store.loadTabs();
-const tabs: Tab[] = stored.docs.map((it) => {
+const tabOf = (it: store.Doc): Tab => {
   // The code that was open when the page was left, if its board is still there.
   const ui = it.ui && it.circuit.parts.some((p) => p.id === it.ui!.coding) ? it.ui : undefined;
   return { doc: it, history: [], analyzer: new Analyzer(), coding: ui?.coding ?? null, codeTab: ui?.codeTab ?? false, codeFull: ui?.codeFull ?? false };
-});
+};
+const tabs: Tab[] = stored.docs.map(tabOf);
 let active = stored.active;
 let doc = tabs[active].doc;
 /** Chips opened with a double click, outermost first. Read-only while inside. */
@@ -2962,6 +2963,11 @@ store.onStorageFull(() => {
   if (Date.now() - lastFullNotice < 20000) return;
   lastFullNotice = Date.now();
   notify(t('storageFull'), 'error');
+});
+// Another page of the app opened boards: they join the tab bar, after the ones here, and nothing else moves.
+store.onTabsOpenedElsewhere((docs) => {
+  tabs.push(...docs.map(tabOf));
+  renderTabs();
 });
 // Another page of the app saved to the library: take it in and draw it.
 store.onLibraryChanged(() => {
