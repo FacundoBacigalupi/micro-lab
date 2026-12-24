@@ -11,7 +11,7 @@ import { parseHex } from './engine/programs';
 import { Simulator, getWireDelay, setWireDelay } from './engine/simulator';
 import { Pulses, crossing, type Track } from './ui/pulses';
 import type { BuiltinType, ChipDef, Circuit, Part, PinRef, Wire } from './engine/types';
-import { arrowPath, BUILTINS, drawPart, encoderZone, escapeHtml, keypadKey, GRID, partName, pinLabel, pinPosition, size, wirePath, type Extra, type Point } from './ui/draw';
+import { arrowPath, BUILTINS, drawPart, encoderZone, escapeHtml, keypadKey, GRID, num, partName, pinLabel, pinPosition, size, wirePath, type Extra, type Point } from './ui/draw';
 import { language, setLanguage, t, type Key } from './ui/i18n';
 import { elbow, junctions, route } from './ui/router';
 import { compileSketch, findAll, highlight, installCore, issuesOf, lineOf, shiftLines, type CompileIssue } from './ui/code';
@@ -835,7 +835,7 @@ function render(): void {
     }),
   ];
   const part = (p: Part) =>
-    `<g data-part="${escapeHtml(p.id)}" class="part ${selected.has(p.id) ? 'selected' : ''}" transform="translate(${p.x} ${p.y})">${drawPart(p, (side, i) => sim.pin(pathOf(p.id), side, i), extraOf(p))}</g>`;
+    `<g data-part="${escapeHtml(p.id)}" class="part ${selected.has(p.id) ? 'selected' : ''}" transform="translate(${num(p.x, 0)} ${num(p.y, 0)})">${drawPart(p, (side, i) => sim.pin(pathOf(p.id), side, i), extraOf(p))}</g>`;
 
   let overlay = '';
   if (drag?.kind === 'wire') {
@@ -1284,10 +1284,10 @@ function renderPalette(): void {
   // What the extensions that are on offer.
   const partGroups = activeExtensions()
     .filter((e) => e.parts.length)
-    .map((e) => group(`x-${e.id}`, extName(e), builtins(e.parts), 'sub'))
+    .map((e) => group(`x-${e.id}`, escapeHtml(extName(e)), builtins(e.parts), 'sub'))
     .join('');
   const exampleGroups = activeExtensions()
-    .flatMap((e) => e.examples.map((g) => group(`ex-${g.id}`, groupTitle(e, g.title), examples(g.ids), 'sub')))
+    .flatMap((e) => e.examples.map((g) => group(`ex-${g.id}`, escapeHtml(groupTitle(e, g.title)), examples(g.ids), 'sub')))
     .join('');
 
   $('#palette').innerHTML =

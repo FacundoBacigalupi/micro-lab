@@ -1,6 +1,6 @@
 import { getWireDelay, type Simulator } from '../engine/simulator';
 import type { Circuit, Part } from '../engine/types';
-import { arrowPath, drawPart, escapeHtml, size, type Extra, type Point } from './draw';
+import { arrowPath, drawPart, escapeHtml, num, size, type Extra, type Point } from './draw';
 import { t } from './i18n';
 import { routeCircuit } from './layout';
 import { junctions } from './router';
@@ -208,7 +208,7 @@ export class Split {
       return `<g data-pane-wire="${escapeHtml(w.id)}" class="wire ${level(w.from.part, w.from.pin) ? 'high' : ''}"><path class="grab" d="${d}"/><path class="line" d="${d}"/></g>`;
     };
     const part = (p: Part) =>
-      `<g data-part="${escapeHtml(p.id)}" class="part" transform="translate(${p.x} ${p.y})">${drawPart(p, (side, i) => sim.pin(p.id, side, i), this.host.extra(sim, p))}</g>`;
+      `<g data-part="${escapeHtml(p.id)}" class="part" transform="translate(${num(p.x, 0)} ${num(p.y, 0)})">${drawPart(p, (side, i) => sim.pin(p.id, side, i), this.host.extra(sim, p))}</g>`;
     const behind = (p: Part) => p.type === 'frame' || (p.type === 'note' && !!p.target);
     const nets = new Map<string, Circuit['wires']>();
     for (const w of circuit.wires) nets.set(`${w.from.part}:${w.from.pin}`, [...(nets.get(`${w.from.part}:${w.from.pin}`) ?? []), w]);

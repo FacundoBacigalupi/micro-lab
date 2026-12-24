@@ -2,6 +2,7 @@ import { EXAMPLES } from '../engine/examples';
 import { chipId } from '../engine/parts';
 import type { ChipDef, Circuit, Part } from '../engine/types';
 import { t, type Key } from './i18n';
+import { cleanChip } from './sanitize';
 
 const LIBRARY_KEY = 'micro-lab.library';
 const DRAFT_KEY = 'micro-lab.draft';
@@ -28,7 +29,12 @@ function read<T>(key: string, fallback: T): T {
   }
 }
 
-export const library: ChipDef[] = read<ChipDef[]>(LIBRARY_KEY, []);
+const readChips = (key: string): ChipDef[] => {
+  const list = read<unknown>(key, []);
+  return Array.isArray(list) ? list.flatMap((c) => cleanChip(c) ?? []) : [];
+};
+
+export const library: ChipDef[] = readChips(LIBRARY_KEY);
 
 /**
  * A pack of circuits that someone shared as a file. It is plain data, with no code, so installing
@@ -44,7 +50,19 @@ export interface UserExtension {
 }
 
 const USER_EXTENSIONS_KEY = 'micro-lab.user-extensions';
-export const userExtensions: UserExtension[] = read<UserExtension[]>(USER_EXTENSIONS_KEY, []);
+/** Installed extensions as stored; anything that is not a pack, or has chips that cannot be read, is left out. */
+const readExtensions = (): UserExtension[] => {
+  const list = read<unknown>(USER_EXTENSIONS_KEY, []);
+  if (!Array.isArray(list)) return [];
+  return list.flatMap((e): UserExtension[] => {
+    if (typeof e?.id !== 'string' || typeof e.name !== 'string' || !Array.isArray(e.groups)) return [];
+    const groups = e.groups.flatMap((g: { id?: unknown; title?: unknown; chips?: unknown }) =>
+      typeof g?.id === 'string' && typeof g.title === 'string' && Array.isArray(g.chips) ? [{ id: g.id, title: g.title, chips: g.chips.flatMap((c) => cleanChip(c) ?? []) }] : [],
+    );
+    return [{ format: 'micro-lab-extension', version: 1, id: e.id, name: e.name, description: typeof e.description === 'string' ? e.description : '', groups }];
+  });
+};
+export const userExtensions: UserExtension[] = readExtensions();
 export const extensionChips = (): ChipDef[] => userExtensions.flatMap((e) => e.groups.flatMap((g) => g.chips));
 const saveExtensions = () => localStorage.setItem(USER_EXTENSIONS_KEY, JSON.stringify(userExtensions));
 
@@ -187,17 +205,13 @@ export function exportLibrary(): string {
 
 /** Adds or replaces the chips of an exported file. Returns how many were read. */
 export function importLibrary(text: string): number {
-  const data = JSON.parse(text) as { format?: string; chips?: ChipDef[] };
-  const valid =
-    data.format === 'logic-lab' &&
-    Array.isArray(data.chips) &&
-    data.chips.every((c) => typeof c.id === 'string' && typeof c.name === 'string' && Array.isArray(c.circuit?.parts) && Array.isArray(c.circuit?.wires));
-  if (!valid) throw new Error(t('badFile'));
-  data.chips!.forEach(saveChip);
-  return data.chips!.length;
+  const data = JSON.parse(text) as { format?: string; chips?: unknown };
+  const chips = Array.isArray(data?.chips) ? data.chips.map(cleanChip) : [];
+  if (data?.format !== 'logic-lab' || !Array.isArray(data.chips) || chips.some((c) => c === null)) throw new Error(t('badFile'));
+  const clean = chips as ChipDef[];
+  clean.forEach(saveChip);
+  return clean.length;
 }
-
-const validChip = (c: ChipDef) => typeof c?.id === 'string' && typeof c.name === 'string' && Array.isArray(c.circuit?.parts) && Array.isArray(c.circuit?.wires);
 
 /** Reads an extension file and installs it, replacing an older one with the same id. Returns it. */
 export function installExtension(text: string): UserExtension {
@@ -208,18 +222,20 @@ export function installExtension(text: string): UserExtension {
     /^[a-z0-9-]{1,40}$/.test(data.id) &&
     typeof data.name === 'string' &&
     Array.isArray(data.groups) &&
-    data.groups.every((g) => typeof g?.title === 'string' && Array.isArray(g.chips) && g.chips.every(validChip));
+    data.groups.every((g) => typeof g?.title === 'string' && Array.isArray(g.chips) && g.chips.every((c) => cleanChip(c) !== null));
   if (!valid) throw new Error(t('badExtension'));
+  // From here on only the checked copy of every chip is used.
+  const groups = data.groups!.map((g) => ({ title: g.title, chips: g.chips.map((c) => cleanChip(c)!) }));
   // Chip ids get the extension's name in front, so that they never collide with the user's own.
   const renamed = new Map<string, string>();
-  for (const g of data.groups!) for (const c of g.chips) renamed.set(c.id, `ex-x.${data.id}.${c.id}`);
+  for (const g of groups) for (const c of g.chips) renamed.set(c.id, `ex-x.${data.id}.${c.id}`);
   const extension: UserExtension = {
     format: 'micro-lab-extension',
     version: 1,
     id: data.id!,
     name: data.name!,
     description: typeof data.description === 'string' ? data.description : '',
-    groups: data.groups!.map((g, i) => ({
+    groups: groups.map((g, i) => ({
       id: `x.${data.id}.${i}`,
       title: g.title,
       chips: g.chips.map((c) => ({

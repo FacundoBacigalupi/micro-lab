@@ -24,6 +24,9 @@ export function partName(type: BuiltinType): string {
   return isGate(type) ? type.toUpperCase() : t(type as Parameters<typeof t>[0]);
 }
 
+/** A number from data that may come from a file: anything else becomes the fallback, so it can go into markup. */
+export const num = (value: unknown, fallback: number): number => (typeof value === 'number' && Number.isFinite(value) ? value : fallback);
+
 export const escapeHtml = (text: string) =>
   text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
@@ -65,7 +68,7 @@ export function size(part: Part): { w: number; h: number } {
   if (part.type === 'oled1327') return { w: 300, h: 310 };
   if (part.type === 'rtc') return { w: 180, h: 90 };
   if (part.type === 'lcd') return { w: 300, h: 160 };
-  if (part.type === 'frame') return { w: part.w ?? 240, h: part.h ?? 160 };
+  if (part.type === 'frame') return { w: num(part.w, 240), h: num(part.h, 160) };
   if (part.type === 'note') {
     const lines = noteLines(part);
     return { w: Math.max(80, Math.ceil((Math.max(...lines.map((l) => l.length), 4) * 7.4 + 24) / GRID) * GRID), h: noteHeight(lines.length) };
@@ -222,7 +225,7 @@ export function drawPart(part: Part, level: (side: 'i' | 'o', index: number) => 
   } else if (part.type === 'clock') {
     svg += `<rect class="body" width="40" height="40" rx="6"/>`;
     svg += `<path class="${level('o', 0) ? 'wave lit-stroke' : 'wave'}" d="M8 27 V13 H20 V27 H32 V13"/>`;
-    svg += `<text class="value" x="20" y="-6">${part.freq ?? 1} Hz</text>`;
+    svg += `<text class="value" x="20" y="-6">${num(part.freq, 1)} Hz</text>`;
   } else if (part.type === 'led') {
     svg += `<circle class="body" cx="20" cy="20" r="18"/>`;
     const brightness = extra.brightness ?? level('i', 0);
@@ -230,7 +233,7 @@ export function drawPart(part: Part, level: (side: 'i' | 'o', index: number) => 
     if (brightness > 0.01) svg += `<circle class="led-on" style="opacity:${brightness.toFixed(2)}" cx="20" cy="20" r="12"/>`;
   } else if (part.type === 'pot') {
     // The needle sweeps 270 degrees.
-    const value = part.value ?? 512;
+    const value = num(part.value, 512);
     svg += `<circle class="body" cx="20" cy="20" r="18"/>`;
     svg += `<path class="needle" d="M20 20 V6" transform="rotate(${(value / 1023) * 270 - 135} 20 20)"/>`;
     svg += `<text class="value" x="20" y="-6">${value}</text>`;
@@ -392,7 +395,7 @@ export function drawPart(part: Part, level: (side: 'i' | 'o', index: number) => 
     pins.inputs.forEach((name, i) => (svg += `<text class="pin-name" x="8" y="${24 + i * GRID}">${name}</text>`));
   }
 
-  if (isGate(part.type) && part.delay !== undefined) svg += `<text class="label" x="${w / 2}" y="${h + 14}">${part.delay} ms</text>`;
+  if (isGate(part.type) && part.delay !== undefined) svg += `<text class="label" x="${w / 2}" y="${h + 14}">${num(part.delay, 0)} ms</text>`;
   if (part.label) svg += `<text class="label" x="${w / 2}" y="${h + 14}">${escapeHtml(part.label)}</text>`;
 
   for (const side of ['i', 'o'] as const) {
