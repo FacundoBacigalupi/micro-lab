@@ -78,6 +78,60 @@ describe('ATtiny85 PLL and the asynchronous clock of timer 1 (sections 6.1.5, 12
     expect(cpu.readData(TCNT1)).toBe(18);
   });
 
+  it('flags and latches that wait on the clock of timer 1 follow it when PCKE is cleared or set', () => {
+    // PCKE off after a long run on PCK: TOV1 (period 256 ticks of the CPU clock now) comes within a few hundred cycles, not tens of thousands.
+    {
+      const { chip, cpu } = make();
+      cpu.writeData(PLLCSR, PLLE | PCKE);
+      cpu.writeData(TCCR1, 1);
+      chip.run(chip.time + 8000 * CYCLE);
+      cpu.writeData(TIFR, 0x64);
+      cpu.writeData(PLLCSR, PLLE);
+      chip.run(chip.time + 2000 * CYCLE);
+      expect(cpu.readData(TIFR) & 0x04).toBe(0x04);
+    }
+    // PCKE on: a flag that was just cleared stays clear and TCNT1 goes on from where it was.
+    {
+      const { chip, cpu } = make();
+      cpu.writeData(PLLCSR, PLLE);
+      cpu.writeData(TCCR1, 5);
+      chip.run(chip.time + 1000 * CYCLE);
+      cpu.writeData(TIFR, 0x64);
+      expect(cpu.readData(TIFR) & 0x64).toBe(0);
+      cpu.writeData(PLLCSR, PLLE | PCKE);
+      expect(cpu.readData(TIFR) & 0x64).toBe(0);
+    }
+    // A compare value written in PWM mode is latched at the top of the count, which comes soon after PCKE goes off.
+    {
+      const { chip, cpu } = make();
+      cpu.writeData(DDRB, 0x02);
+      cpu.writeData(PLLCSR, PLLE | PCKE);
+      cpu.writeData(OCR1A, 10);
+      cpu.writeData(TCCR1, 0x61);
+      chip.run(chip.time + 8000 * CYCLE);
+      cpu.writeData(OCR1A, 200);
+      cpu.writeData(PLLCSR, PLLE);
+      chip.run(chip.time + 600 * CYCLE);
+      let high = 0;
+      for (let i = 0; i < 2560; i++) {
+        chip.run(chip.time + CYCLE);
+        high += chip.drive(1, null);
+      }
+      expect(high / 2560).toBeGreaterThan(0.7);
+    }
+  });
+
+  it('stopping timer 1 and starting it again later raises no flag', () => {
+    const { chip, cpu } = make();
+    cpu.writeData(TCCR1, 1);
+    chip.run(chip.time + 10 * CYCLE);
+    cpu.writeData(TIFR, 0x64);
+    cpu.writeData(TCCR1, 0);
+    chip.run(chip.time + 10000 * CYCLE);
+    cpu.writeData(TCCR1, 1);
+    expect(cpu.readData(TIFR) & 0x64).toBe(0);
+  });
+
   it('a PWM on PCK has eight times the frequency, and the overflow flag follows it', () => {
     const run = (pll: number) => {
       const { chip, cpu } = make();

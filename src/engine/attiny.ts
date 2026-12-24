@@ -825,6 +825,7 @@ export class Attiny85 implements Mcu {
       cpu.writeHooks[address] = (value) => {
         // The compare matches that came before this write are settled with the registers they came with.
         this.settle();
+        const running = prescale() !== 0;
         const before = this.count();
         const driven = this.driven();
         pre?.(value);
@@ -835,7 +836,8 @@ export class Attiny85 implements Mcu {
           if (!(cpu.data[CHANNELS[channel].control] & 0x40) || !prescale()) this.pendingOcr[channel] = null;
         });
         this.applied.fill(null);
-        // A stopped timer keeps the count it had when it stopped.
+        // A stopped timer keeps the count it had when it stopped, and no event comes while it is stopped.
+        if (prescale() && !running) for (const interrupt of flags) this.since.set(interrupt, this.fine());
         if (prescale()) this.align(before, prescale());
         else cpu.data[T1.TCNT1] = before;
         this.plan();
@@ -847,6 +849,7 @@ export class Attiny85 implements Mcu {
     for (const address of [T1.TCCR1, T1.OCR1C]) watch(address);
     // PLLCSR: PLOCK is read only and rises 100 µs after PLLE is set; PCKE can be set only while PLLE is set, and clearing PLLE takes both
     // away. Changing PCKE or LSM changes the clock of the count, which keeps its value across the change (as for any register write).
+    let oldRatio = 1;
     watch(T1.PLLCSR, (value) => {
       let next = value & (PLL.LSM | PLL.PCKE | PLL.PLLE);
       if (!(next & PLL.PLLE)) {
@@ -863,6 +866,14 @@ export class Attiny85 implements Mcu {
         }, PLL_LOCK_CYCLES);
       }
       cpu.data[T1.PLLCSR] = next;
+      // The times of the flags and of the latches waiting are in ticks of the clock of timer 1: put them on the new clock.
+      const scale = this.ratio() / oldRatio;
+      for (const [interrupt, since] of this.since) this.since.set(interrupt, since * scale);
+      this.pendingSince = this.pendingSince.map((since) => since * scale);
+    }, () => {
+      // What came on the old clock is settled before the clock changes.
+      this.catchUp();
+      oldRatio = this.ratio();
     });
     // In PWM mode a write to OCR1A or OCR1B goes to a temporary location and is latched when the count reaches OCR1C (section 12.2.2);
     // a read gives the temporary value. `pendingOcr` keeps the value still in use until then.
