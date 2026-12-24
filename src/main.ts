@@ -2835,6 +2835,7 @@ const split = new Split({
   extra: (s, part) => extraOf(part, s, part.id, false),
   running: () => running,
   pulses: () => showPulses,
+  save: saveDraft,
 });
 
 let lastSounding = '';

@@ -21,6 +21,8 @@ export interface SplitHost {
   running(): boolean;
   /** Whether the pulses along the wires are shown. */
   pulses(): boolean;
+  /** A switch of a tab that is not being edited was flipped: keep the boards. */
+  save(): void;
 }
 
 const KEY = 'micro-lab.split';
@@ -56,6 +58,8 @@ export class Split {
     this.svg.addEventListener('pointerdown', (e) => this.down(e));
     this.svg.addEventListener('pointermove', (e) => this.move(e));
     this.svg.addEventListener('pointerup', (e) => this.up(e));
+    // A press that is taken away (a touch that turns into a scroll, the pointer lost) lets go of the button it holds.
+    this.svg.addEventListener('pointercancel', (e) => this.up(e));
     this.svg.addEventListener(
       'wheel',
       (e) => {
@@ -260,6 +264,7 @@ export class Split {
     if (part?.type === 'switch') {
       part.on = !part.on;
       sim.setSource(part.id, part.on);
+      this.host.save();
       this.draw();
       return;
     }
