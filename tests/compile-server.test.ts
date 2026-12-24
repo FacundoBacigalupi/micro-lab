@@ -1,4 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
+import { EventEmitter } from 'node:events';
+import { homedir, tmpdir } from 'node:os';
 import { Readable } from 'node:stream';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -12,8 +14,10 @@ type Done = (error: Error | null, out: { stdout: string; stderr: string }) => vo
 let compileTimeout: number | undefined;
 let onCompile: ((args: string[], done: Done) => void) | undefined;
 vi.mock('node:child_process', () => ({
-  execFile: (_file: string, args: string[], options: { timeout?: number }, done: Done) => {
+  execFile: (_file: string, args: string[], options: { timeout?: number; signal?: AbortSignal }, done: Done) => {
     calls.push(args);
+    // Like the real one: an aborted signal stops the process and the call fails with an AbortError.
+    options.signal?.addEventListener('abort', () => done(Object.assign(new Error('The operation was aborted'), { name: 'AbortError', code: 'ABORT_ERR' }), { stdout: '', stderr: '' }), { once: true });
     if (args[0] === 'compile') compileTimeout = options.timeout;
     if (args[0] === 'core' && args[1] === 'install') release = () => done(null, { stdout: '', stderr: '' });
     else if (args[0] === 'compile') (onCompile ?? writeOutput)(args, done);
@@ -43,27 +47,43 @@ vi.mock('node:fs/promises', async (original) => {
   };
 });
 
-const { MAX_COMPILES, MAX_WAITING, compile, handleCompile, handleCore, installCore, unsafeSource } = await import('../server/compile');
+const { BODY_TIMEOUT, MAX_COMPILES, MAX_WAITING, compile, handleCompile, handleCore, hidePaths, installCore, unsafeSource } = await import('../server/compile');
 
-function call(handler: typeof handleCompile, body: Buffer[] | object, { address = '127.0.0.1', host = 'localhost:5180', origin }: { address?: string; host?: string; origin?: string } = {}) {
+type Answer = { status: number; body: { error?: string; ok?: boolean }; headers: Record<string, string> };
+/** A request that sends `body` (an object, or the chunks) and a response that records the answer; `response.emit('close')` is the client leaving. */
+function fake(body: Buffer[] | object | Readable, { address = '127.0.0.1', host = 'localhost:5180', origin, headers = {} }: { address?: string; host?: string; origin?: string; headers?: Record<string, string> } = {}) {
   const chunks = Array.isArray(body) ? body : [Buffer.from(JSON.stringify(body))];
-  const request = Object.assign(Readable.from(chunks), {
+  const request = Object.assign(body instanceof Readable ? body : Readable.from(chunks), {
     method: 'POST',
-    headers: { 'content-type': 'application/json', host, ...(origin ? { origin } : {}) },
+    headers: { 'content-type': 'application/json', host, ...(origin ? { origin } : {}), ...headers },
     socket: { remoteAddress: address },
   }) as unknown as IncomingMessage;
-  return new Promise<{ status: number; body: { error?: string; ok?: boolean } }>((resolve) => {
-    const response = {
-      status: 0,
-      writeHead(status: number) {
-        this.status = status;
-      },
-      end(text: string) {
-        resolve({ status: this.status, body: JSON.parse(text) });
-      },
-    };
-    void handler(request, response as unknown as ServerResponse);
+  return { request, ...fakeResponse() };
+}
+function fakeResponse() {
+  let finish: (answer: Answer) => void;
+  const answered = new Promise<Answer>((resolve) => (finish = resolve));
+  const response = Object.assign(new EventEmitter(), {
+    status: 0,
+    headers: {} as Record<string, string>,
+    writableEnded: false,
+    writableFinished: false,
+    destroyed: false,
+    writeHead(status: number, headers: Record<string, string> = {}) {
+      this.status = status;
+      this.headers = headers;
+    },
+    end(text: string) {
+      this.writableEnded = this.writableFinished = true;
+      finish({ status: this.status, body: JSON.parse(text), headers: this.headers });
+    },
   });
+  return { response, answered };
+}
+function call(handler: typeof handleCompile, body: Buffer[] | object, options: Parameters<typeof fake>[1] = {}) {
+  const { request, response, answered } = fake(body, options);
+  void handler(request, response as unknown as ServerResponse);
+  return answered;
 }
 
 afterEach(() => {
@@ -129,7 +149,7 @@ describe('board names are not properties of the tables', () => {
       const compiled = await call(handleCompile, { source: 'void setup() {}', board: name });
       expect(compiled.body).toEqual({ error: 'Unknown board' });
       const core = await call(handleCore, { board: name });
-      expect(core).toEqual({ status: 400, body: { error: 'Unknown board' } });
+      expect(core).toMatchObject({ status: 400, body: { error: 'Unknown board' } });
       expect(await installCore(name)).toEqual({ error: 'Unknown board' });
       expect(calls).toEqual([]);
     });
@@ -229,5 +249,117 @@ describe('compiles at once', () => {
   it('gives the place back when a compile fails', async () => {
     onCompile = (_args, done) => done(Object.assign(new Error('failed'), { stderr: 'sketch.ino:1:1: error: x' }), { stdout: '', stderr: '' });
     for (let n = 0; n < MAX_COMPILES * 3; n++) expect(await compile('void setup() {}\nvoid loop() {}')).toEqual({ error: expect.stringContaining('error: x') });
+  });
+});
+
+describe('clients that leave', () => {
+  const sketch = 'void setup() {}\nvoid loop() {}';
+
+  it('a waiting compile leaves the queue when its client aborts, and a running one is stopped: the places are free again', async () => {
+    onCompile = () => undefined; // never ends by itself
+    const clients = [...Array(MAX_COMPILES + MAX_WAITING)].map(() => {
+      const gone = new AbortController();
+      return { gone, result: compile(sketch, 'arduino', gone.signal) };
+    });
+    await vi.waitFor(() => expect(calls.filter((a) => a[0] === 'compile')).toHaveLength(MAX_COMPILES));
+    // The queue is full: one more is refused.
+    expect(await compile(sketch)).toEqual({ error: expect.stringContaining('Too many') });
+    // The waiting ones leave without having started anything.
+    for (const { gone } of clients.slice(MAX_COMPILES)) gone.abort();
+    expect(await Promise.all(clients.slice(MAX_COMPILES).map((c) => c.result))).toEqual(Array(MAX_WAITING).fill({ error: expect.stringContaining('cancelled') }));
+    expect(calls.filter((a) => a[0] === 'compile')).toHaveLength(MAX_COMPILES);
+    // The running ones are stopped.
+    for (const { gone } of clients.slice(0, MAX_COMPILES)) gone.abort();
+    expect(await Promise.all(clients.slice(0, MAX_COMPILES).map((c) => c.result))).toEqual(Array(MAX_COMPILES).fill({ error: expect.stringContaining('cancelled') }));
+    // Everything is free: MAX_COMPILES + MAX_WAITING new ones are accepted again.
+    onCompile = undefined;
+    const again = await Promise.all([...Array(MAX_COMPILES + MAX_WAITING)].map(() => compile(sketch)));
+    expect(again.every((r) => 'hex' in r)).toBe(true);
+  });
+
+  it('a compile whose client left before its turn never starts', async () => {
+    const gone = new AbortController();
+    gone.abort();
+    expect(await compile(sketch, 'arduino', gone.signal)).toEqual({ error: expect.stringContaining('cancelled') });
+    expect(calls).toEqual([]);
+  });
+
+  it('handleCompile stops the compile when the response closes before it was finished', async () => {
+    onCompile = () => undefined;
+    const { request, response, answered } = fake({ source: sketch });
+    void handleCompile(request, response as unknown as ServerResponse);
+    await vi.waitFor(() => expect(calls.filter((a) => a[0] === 'compile')).toHaveLength(1));
+    response.emit('close');
+    expect(await answered).toMatchObject({ status: 200, body: { error: expect.stringContaining('cancelled') } });
+  });
+
+  it('a client that aborts in the middle of its body gets nothing and takes no place', async () => {
+    const body = new Readable({ read() {} });
+    const request = Object.assign(body, { method: 'POST', headers: { 'content-type': 'application/json', host: 'localhost:5180' }, socket: { remoteAddress: '::1' } }) as unknown as IncomingMessage;
+    const { response } = fakeResponse();
+    const handled = handleCompile(request, response as unknown as ServerResponse);
+    body.push('{"sou');
+    body.destroy(Object.assign(new Error('aborted'), { code: 'ECONNRESET' }));
+    await expect(handled).resolves.toBeUndefined();
+    expect(response.status).toBe(0);
+    expect(calls).toEqual([]);
+  });
+});
+
+describe('bodies that do not arrive', () => {
+  it('a body that never ends is answered with 408 after BODY_TIMEOUT and the connection is closed', async () => {
+    vi.useFakeTimers();
+    try {
+      const body = new Readable({ read() {} });
+      body.push('{"source": "void');
+      const request = Object.assign(body, { method: 'POST', headers: { 'content-type': 'application/json', host: 'localhost:5180' }, socket: { remoteAddress: '::1' } }) as unknown as IncomingMessage;
+      const { response, answered } = fakeResponse();
+      void handleCompile(request, response as unknown as ServerResponse);
+      await vi.advanceTimersByTimeAsync(BODY_TIMEOUT - 1);
+      expect(response.status).toBe(0);
+      await vi.advanceTimersByTimeAsync(2);
+      expect(await answered).toMatchObject({ status: 408, headers: { Connection: 'close' } });
+      expect(calls).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a body that is too long is refused from its Content-Length without reading it, or while reading, and the request is not destroyed', async () => {
+    const early = fake([Buffer.alloc(10)], { headers: { 'content-length': '5000000' } });
+    void handleCompile(early.request, early.response as unknown as ServerResponse);
+    expect(await early.answered).toMatchObject({ status: 413, headers: { Connection: 'close' } });
+    const late = fake(Readable.from([Buffer.alloc(60_000), Buffer.alloc(60_000), Buffer.alloc(60_000)], { autoDestroy: false }));
+    void handleCompile(late.request, late.response as unknown as ServerResponse);
+    expect(await late.answered).toMatchObject({ status: 413, headers: { Connection: 'close' } });
+    expect(late.request.destroyed).toBe(false); // a destroyed request resets the connection before the client reads the 413
+  });
+});
+
+describe('what is sent back', () => {
+  it('is JSON that is not cached or sniffed', async () => {
+    expect((await call(handleCompile, { source: 1 })).headers).toEqual({ 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+    expect((await call(handleCore, { board: 'nope' })).headers['X-Content-Type-Options']).toBe('nosniff');
+  });
+  it.each(['null', '[]', '{', '"x"', '42'])('the body %s is a 400, not a crash', async (text) => {
+    expect((await call(handleCompile, [Buffer.from(text)])).status).toBe(400);
+    expect((await call(handleCore, [Buffer.from(text)])).status).toBe(400);
+  });
+  it('a board that is not a string compiles for the Uno, and the answer carries no temporary or home path', async () => {
+    onCompile = (_args, done) => done(Object.assign(new Error(`Command failed: ${tmpdir()}`), { stderr: `${tmpdir()}\\ccX.ltrans0.o: in function main\n${homedir()}/Arduino15/packages/x.cpp:4: error` }), { stdout: '', stderr: '' });
+    const { body } = await call(handleCompile, { source: 'void setup() {}', board: { x: 1 } });
+    expect(body.error).toContain('error');
+    expect(body.error).not.toContain(tmpdir());
+    expect(body.error).not.toContain(homedir());
+  });
+  it('hidePaths: the sketch folder disappears, other paths of the machine are replaced, either slash', () => {
+    const folder = `${tmpdir()}/micro-lab-abc123`;
+    const text = hidePaths(`${folder}/sketch/sketch.ino:3:5: error\n${folder.replaceAll('/', '\\')}\\out\\x\n${homedir().replaceAll('/', '\\')}\\Arduino15\\y.cpp`, folder);
+    expect(text).toBe('sketch.ino:3:5: error\n<tmp>\\out\\x\n~\\Arduino15\\y.cpp');
+  });
+  it('an error that is not the compiler\'s does not carry the command line', async () => {
+    onCompile = (_args, done) => done(Object.assign(new Error(`Command failed: arduino-cli compile ${tmpdir()}/micro-lab-q/sketch`), {}), { stdout: '', stderr: '' });
+    const { body } = await call(handleCompile, { source: 'void setup() {}' });
+    expect(body.error).toBe('The compiler failed.');
   });
 });
