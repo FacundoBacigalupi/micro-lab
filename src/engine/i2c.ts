@@ -34,7 +34,10 @@ export class I2cBus {
   /** Replaces the devices that are on the bus. */
   set(devices: I2cDevice[]): void {
     this.devices = devices;
+    // A transaction that was going on belongs to the old devices.
     this.current = undefined;
+    this.reader = undefined;
+    this.held = 0;
   }
 
   /** Whether a device answers at `address` for this direction; selects it for the bytes that follow. */
