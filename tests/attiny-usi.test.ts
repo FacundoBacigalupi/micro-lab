@@ -364,7 +364,7 @@ describe('ATtiny85 serial port in software', () => {
     const chip = new Attiny85(ATTINY_PROGRAMS.tinyBlink, 0);
     chip.run(3000);
     expect(chip.serial).toBe('');
-  });
+  }, 30000); // 24 million cycles: close to the default 5 s when the machine is busy
 });
 
 describe('ATtiny85 timer 1 prescaler', () => {
