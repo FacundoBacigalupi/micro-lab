@@ -2928,6 +2928,8 @@ function switchLanguage(next: 'es' | 'en'): void {
   setLanguage(next);
   translate();
   renderPalette();
+  // The text of a selected note or frame is shown in the new language the next time the inspector is filled.
+  delete $('#label').dataset.of;
   render();
   showRunning();
 }
