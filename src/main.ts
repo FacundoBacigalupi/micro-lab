@@ -790,6 +790,7 @@ function extraOf(part: Part, s: Simulator = sim, path: string = pathOf(part.id),
 
 function render(): void {
   drawnEdges = sim.edges;
+  watching = undefined;
   const circuit = shownCircuit();
   scene.setAttribute('transform', `translate(${view.x} ${view.y}) scale(${view.zoom})`);
   board.style.backgroundSize = `${GRID * view.zoom}px ${GRID * view.zoom}px`;
@@ -914,6 +915,24 @@ interface Channel {
 
 /** The analyzer's channels, top to bottom; the probes inside a chip come where the chip is, named after it. */
 function probeChannels(): Channel[] {
+  return watched().channels;
+}
+
+/**
+ * The analyzer's channels and the LEDs that are sampled, for the simulation that is running. The board is walked (through
+ * every chip) to find them, and the simulator asks on every edge, so the answer is kept until the board is drawn again
+ * or the simulation is replaced, which is when anything that changes it (a new part, a name, a moved probe) shows.
+ */
+let watching: { sim: Simulator; channels: Channel[]; leds: string[] } | undefined;
+
+function watched(): { channels: Channel[]; leds: string[] } {
+  if (!watching || watching.sim !== sim) {
+    watching = { sim, channels: findChannels(), leds: doc.circuit.parts.filter((p) => p.type === 'led').map((p) => p.id) };
+  }
+  return watching;
+}
+
+function findChannels(): Channel[] {
   const seen = new Map<string, number>();
   const walk = (circuit: Circuit, prefix: string, owner: string, depth: number): Channel[] =>
     [...circuit.parts]
@@ -933,8 +952,9 @@ function probeChannels(): Channel[] {
 }
 
 function record(): void {
-  for (const part of doc.circuit.parts) if (part.type === 'led') glow.sample(part.id, sim.time, sim.pin(part.id, 'i', 0));
-  for (const { path } of probeChannels()) analyzer.sample(path, sim.time, sim.pin(path, 'i', 0));
+  const { channels, leds } = watched();
+  for (const id of leds) glow.sample(id, sim.time, sim.pin(id, 'i', 0));
+  for (const { path } of channels) analyzer.sample(path, sim.time, sim.pin(path, 'i', 0));
 }
 
 /** The two cursors of the analyzer, in simulated milliseconds. */
@@ -944,7 +964,11 @@ function formatTime(ms: number): string {
   return ms >= 1000 ? `${(ms / 1000).toFixed(2).replace(/\.?0+$/, '')} s` : `${Math.round(ms)} ms`;
 }
 
+/** When the waves were last drawn, in the time of the animation frames. */
+let lastWaves = -Infinity;
+
 function renderAnalyzer(): void {
+  lastWaves = performance.now();
   const channels = probeChannels();
   $('#analyzer').hidden = !channels.length;
   $('#split-analyzer').hidden = !channels.length;
@@ -2703,6 +2727,8 @@ function speed(): number {
 }
 
 let lastStatus = 0;
+/** The waves move with time but are not worth redrawing on every frame: about 30 times a second. */
+const WAVES_EVERY = 33;
 let lastDraw = 0;
 
 function frame(now: number): void {
@@ -2730,7 +2756,7 @@ function frame(now: number): void {
       if (sim.edges !== drawnEdges && now - lastDraw >= 50) {
         lastDraw = now;
         render();
-      } else renderAnalyzer();
+      } else if (now - lastWaves >= WAVES_EVERY) renderAnalyzer();
       drawPulses();
       renderSerial();
     }
