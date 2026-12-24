@@ -7,6 +7,7 @@ import { createInterface } from 'node:readline/promises';
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { findCli } from './cores.mjs';
+import { INSTALL_URL, installCli } from './install-cli.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 process.chdir(root);
@@ -59,17 +60,19 @@ if (lack && !process.stdin.isTTY) {
     how = { command: 'brew', args: ['install', 'arduino-cli'], where: 'the Homebrew folder' };
   } else if (has('curl') || has('wget')) {
     // The official installer of arduino-cli: it only copies one file into BINDIR.
-    const url = 'https://raw.githubusercontent.com/arduino/arduino-cli/master/install.sh';
-    // It is saved to a file first: in a pipe, a failed download would leave `sh` running an empty script and report success.
-    const fetch = has('curl') ? `curl -fsSL "${url}" -o "$f"` : `wget -q "${url}" -O "$f"`;
-    how = { command: `f=$(mktemp) && ${fetch} && mkdir -p "${local}" && BINDIR="${local}" sh "$f"; status=$?; rm -f "$f"; exit $status`, args: [], where: local };
+    const tool = has('curl') ? 'curl' : 'wget';
+    how = { command: `${tool} ${INSTALL_URL} and run it with sh`, args: [], where: local, exec: () => installCli(local, { tool }) };
   }
   console.log(`\nWriting and compiling code in the page needs ${lack}, which is not installed.`);
   console.log('Everything else, the examples included, works without it.');
   if (!how) {
     console.log('Install it from https://arduino.github.io/arduino-cli/ and run this again.');
   } else if (await ask(`Install it now with “${[how.command, ...how.args].join(' ')}” (it goes into ${how.where})?`)) {
-    if (run(how.command, how.args) && lack === 'arduino-cli') {
+    const done = how.exec ? how.exec() : run(how.command, how.args);
+    if (!done && !how.exec) {
+      console.log(`\nThat did not work. Install ${lack} by hand (https://arduino.github.io/arduino-cli/) and run this again; until then the page runs without compiling.`);
+    }
+    if (done && lack === 'arduino-cli') {
       // The program that was just installed may not be on the PATH of this terminal yet: look in the usual places.
       cli = findCli();
       say('Installing the AVR core and the libraries the examples use…');

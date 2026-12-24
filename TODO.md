@@ -27,7 +27,6 @@ Everyone hosts it on their own machine, so it has to be easy to install and open
 ## Known limitations to fix
 
 Left over from the last round of work: each one can be fixed without a design decision, unless it says otherwise.
-- [ ] The Linux and macOS installer says nothing when the download of `arduino-cli` fails: it writes nothing, skips the core step and goes on to build and serve (`scripts/start.mjs`)
 - [ ] The OLED has an I²C address (0x3C, or 0x3D as SA0 picks it) only through `"address": 61` on the part in a saved circuit: the editor has no control for it (decision: a toggle in the inspector, or a second part in the palette)
 - [ ] The compile server was audited for the include and `.incbin` refusal, the request guards, the body limit and the board names only; the rest of its argument handling was not. arduino-cli leaves one build-cache folder per compile (about 4,100 now, pruned by its own 30 days); `--build-path` inside the temp folder fixes it but made each compile about 3 times slower (3.3 s to 10 s), so it was not used
 - [ ] The engine has no explicit «Reset board» action: the EEPROM of the Uno and the ATtiny85 survives a change of program on the same board (as on the chip), and only another board model or a new simulator starts it at FF. The Pico has no EEPROM of its own (arduino-pico keeps it in flash: `EEPROM.begin()`/`commit()` on the Pico was not tried)
