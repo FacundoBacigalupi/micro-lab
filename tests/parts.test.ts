@@ -8,6 +8,7 @@ import { Keypad } from '../src/engine/keypad';
 import { I2cBus } from '../src/engine/i2c';
 import { Oled } from '../src/engine/oled';
 import { Oled1327 } from '../src/engine/oled1327';
+import { Ranger } from '../src/engine/ranger';
 import { PICO, PICO_TEST_BLINK, loadPico } from '../src/engine/pico';
 import { Simulator } from '../src/engine/simulator';
 import type { Circuit, Part } from '../src/engine/types';
@@ -655,5 +656,11 @@ describe('25LC256 block protection', () => {
     expect(run(e, 0x05, 0)[1] & 0x0c).toBe(bp << 2);
     [0x0000, 0x4000, 0x6000, 0x7fff].forEach((at) => write(e, at, 0x55));
     expect([0x0000, 0x4000, 0x6000, 0x7fff].map((at) => e.memory[at] === 0x55)).toEqual(writable);
+  });
+});
+
+describe('HC-SR04 default distance', () => {
+  it('puts the object at 100 cm with nothing wired to DIST', () => {
+    expect(new Ranger().centimetres).toBe(100);
   });
 });

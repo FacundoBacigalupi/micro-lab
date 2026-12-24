@@ -14,8 +14,8 @@ const LONGEST = 38;
  * (1023), the range of the module; with nothing wired the object is at 100 cm. A new pulse on TRIG while it measures is ignored.
  */
 export class Ranger {
-  /** What is on pin DIST, from 0 to 1023. */
-  level = 250;
+  /** What is on pin DIST, from 0 to 1023 (252 is 100 cm, where an object starts with nothing wired). */
+  level = 252;
   private trig = 0;
   private since = 0;
   private start = -1;
