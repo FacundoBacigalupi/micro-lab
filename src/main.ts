@@ -784,7 +784,14 @@ function extraOf(part: Part, s: Simulator = sim, path: string = pathOf(part.id),
   if (modelOf(part.type)) return { chip: s.chipStatus(path) };
   const trace = glow.trace(part.id);
   // Only the lights of the board itself are recorded; a switch shows at once.
-  if (main && part.type === 'led' && !readOnly() && running && trace.length > 2) return { brightness: duty(trace, s.time, GLOW_WINDOW) };
+  if (main && part.type === 'led' && !readOnly() && running && trace.length > 2) {
+    if (drawingFresh) glowSettle = performance.now() + GLOW_WINDOW / speed() + 40;
+    return { brightness: duty(trace, s.time, GLOW_WINDOW) };
+  }
+/** When the board is drawn once more to let the glow of a light settle (its brightness looks back over `GLOW_WINDOW`, so a light that stopped changing would stay as bright as it was at its last flip); 0 for never. */
+let glowSettle = 0;
+/** The circuit changed since the board was last drawn: what the drawing in progress shows is not settled yet. */
+let drawingFresh = false;
   return {};
 }
 
@@ -810,6 +817,7 @@ function render(): void {
     const middle = wires[wires.length >> 1];
     const points = paths.get(middle.id)!;
     // A trunk along each end joins the pins of every wire of the bus to the line of the middle one.
+  drawingFresh = sim.edges !== drawnEdges;
     const trunks = [trunkOf(wires.map((w) => pinPoint(w.from, 'o'))), trunkOf(wires.map((w) => pinPoint(w.to, 'i')))]
       .map((t) => (t ? ` M${t[0].x} ${t[0].y} L${t[1].x} ${t[1].y}` : ''))
       .join('');
@@ -2770,6 +2778,11 @@ function frame(now: number): void {
       lastStatus = now;
       renderStatus();
     }
+      } else if (glowSettle && now >= glowSettle) {
+        // The lights that stopped changing are drawn as they are now.
+        glowSettle = 0;
+        lastDraw = now;
+        render();
   }
   // Buzzers sound at their pitch (and go quiet when paused); the part is drawn again when one starts or stops.
   const pitches = running ? sim.pitches() : new Map<string, number>();
