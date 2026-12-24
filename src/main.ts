@@ -212,8 +212,8 @@ function duplicateSelected(): void {
 }
 
 function redo(): void {
-  const next = future.pop();
-  if (!next || readOnly()) return;
+  if (readOnly() || !future.length) return;
+  const next = future.pop()!;
   history.push(JSON.stringify(doc.circuit));
   doc.circuit = JSON.parse(next) as Circuit;
   selected.clear();
@@ -378,8 +378,8 @@ function insertGate(wireId: string, type: Part['type']): void {
 }
 
 function undo(): void {
-  const previous = history.pop();
-  if (!previous || readOnly()) return;
+  if (readOnly() || !history.length) return;
+  const previous = history.pop()!;
   future.push(JSON.stringify(doc.circuit));
   doc.circuit = JSON.parse(previous) as Circuit;
   selected.clear();
@@ -2628,6 +2628,14 @@ window.addEventListener('keydown', (event) => {
   if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement) return;
   const command = event.ctrlKey || event.metaKey;
   const key = event.key.toLowerCase();
+  if (event.target instanceof HTMLElement) {
+    // Text being edited in place keeps every key.
+    if (event.target.isContentEditable) return;
+    // In the side panel or a dialog the keys are theirs; Ctrl and Cmd shortcuts still work.
+    if (!command && event.target.closest('#palette, dialog, .quick, [role=dialog], [role=alertdialog]')) return;
+    // Space presses a focused button, summary or link: it must not be taken away to pan the board.
+    if (key === ' ' && event.target.closest('button, summary, a[href], [role=button], [role=menuitem]')) return;
+  }
   // The board is hidden while the code has the whole area.
   if (codeFull && !command) return;
   if (key === ' ') spaceHeld = true;
