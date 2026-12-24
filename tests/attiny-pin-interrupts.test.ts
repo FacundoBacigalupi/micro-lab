@@ -67,6 +67,30 @@ describe('ATtiny85 INT0 and pin-change interrupts, by hand', () => {
     expect(cpu.pendingInterrupts[1]).toBeFalsy();
   });
 
+  it('a write to GIFR does not cancel the low-level request while the pin is still low', () => {
+    const chip = new Attiny85([], 0);
+    const cpu = cpuOf(chip) as unknown as Cpu & { pendingInterrupts: unknown[] };
+    chip.drive(2, 0);
+    cpu.writeData(GIMSK, 0x40);
+    expect(cpu.pendingInterrupts[1]).toBeTruthy();
+    cpu.writeData(GIFR, 0x40);
+    expect(cpu.pendingInterrupts[1]).toBeTruthy();
+    chip.drive(2, 1);
+    expect(cpu.pendingInterrupts[1]).toBeFalsy();
+  });
+
+  it('INTF0 reads zero in the low-level mode, also when it was raised by an edge mode before', () => {
+    const chip = new Attiny85([], 0);
+    const cpu = cpuOf(chip) as unknown as Cpu & { pendingInterrupts: unknown[] };
+    cpu.writeData(MCUCR, 1);
+    cpu.writeData(GIMSK, 0x40);
+    chip.drive(2, 1);
+    expect(cpu.readData(GIFR) & 0x40).toBe(0x40);
+    cpu.writeData(MCUCR, 0);
+    expect(cpu.readData(GIFR) & 0x40).toBe(0);
+    expect(cpu.pendingInterrupts[1]).toBeFalsy(); // the pin is high: no level request either
+  });
+
   it('PCINT0..4 flag only the pins that PCMSK enables, and PCIE gates the request', () => {
     const chip = new Attiny85([], 0);
     const cpu = cpuOf(chip) as unknown as Cpu & { pendingInterrupts: unknown[] };

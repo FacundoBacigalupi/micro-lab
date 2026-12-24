@@ -196,6 +196,8 @@ export class Attiny85 implements Mcu {
     cpu.writeHooks[GI.GIFR] = (value) => {
       // Writing a one clears a flag; INT0 in the low-level mode has no flag to clear (the request follows the pin).
       for (const interrupt of [INT0_INTERRUPT, PCINT_INTERRUPT]) cpu.clearInterruptByFlag(interrupt, value);
+      // The clearing took the request of the low-level mode with it (they share the vector): the pin still asks while it is low.
+      this.levelInterrupt();
       return true;
     };
     cpu.writeHooks[GI.GIMSK] = (value) => {
@@ -215,9 +217,13 @@ export class Attiny85 implements Mcu {
   /** The INT0 request of the low-level mode: pending for as long as the pin is low (and enabled), and not a flag. */
   private levelInterrupt(): void {
     const { cpu } = this;
-    const low = (cpu.data[GI.MCUCR] & 3) === 0 && (cpu.data[GI.GIMSK] & INT0_INTERRUPT.enableMask) !== 0 && !(cpu.data[portB.PIN] & 4);
+    const level = (cpu.data[GI.MCUCR] & 3) === 0;
+    const low = level && (cpu.data[GI.GIMSK] & INT0_INTERRUPT.enableMask) !== 0 && !(cpu.data[portB.PIN] & 4);
+    const pending = (cpu as unknown as { pendingInterrupts: (AVRInterruptConfig | null)[] }).pendingInterrupts[INT0_LEVEL.address];
+    // INTF0 is always cleared when INT0 is a level interrupt (section 9.3.2): a flag raised by an edge mode goes away with the mode.
+    if (level) cpu.data[GI.GIFR] &= ~INT0_INTERRUPT.flagMask;
     if (low) cpu.queueInterrupt(INT0_LEVEL);
-    else if ((cpu as unknown as { pendingInterrupts: (AVRInterruptConfig | null)[] }).pendingInterrupts[INT0_LEVEL.address]?.constant) cpu.clearInterrupt(INT0_LEVEL, false);
+    else if (pending?.constant || (level && pending)) cpu.clearInterrupt(INT0_LEVEL, false);
   }
 
   /** A pin of port B changed (`rising`: to high): INT0 on PB2 by the sense of MCUCR, and any pin enabled in PCMSK for the pin-change interrupt. */
