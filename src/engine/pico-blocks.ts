@@ -17,7 +17,6 @@ export interface BlockEnv {
   readonly ramCode: boolean;
   readonly ramBytes: number;
   readonly flashBytes: number;
-  readonly flash32: Uint32Array;
   readonly arrays: {
     r: Uint32Array;
     ram8: Uint8Array;
@@ -255,7 +254,7 @@ export function compileBlock(env: BlockEnv, start: number): Block | null {
 
   const generate = (careful: boolean) => {
     const rd = (n: number) => `r${n}`;
-    const wr = (n: number) => `r${n}`;
+    const wr = rd;
     /** The instruction being written: what `leave` puts back depends on where it is. */
     let current = 0;
     const writeBack = (own: boolean) => [...(selfLoop ? allWrites : writtenBefore[current + (own ? 1 : 0)])].map((n) => `r[${n}] = r${n};`).join(' ') + ((careful ? defsFlags : setsFlags) ? ' st[0] = f;' : '');
@@ -355,7 +354,6 @@ export function compileBlock(env: BlockEnv, start: number): Block | null {
           break;
         case Op.CmpI:
           code = want ? `{ const x = ${rd(a)}; const y = ${imm}; const res = (x - y) | 0; ${subFlags} }` : '';
-          if (!want) rd(a);
           break;
         case Op.AddI8:
           code = `{ const x = ${rd(a)}; const y = ${imm}; const res = (x + y) | 0; ${wr(a)} = res; ${want ? addFlags : ''} }`;
@@ -383,10 +381,6 @@ export function compileBlock(env: BlockEnv, start: number): Block | null {
           break;
         case Op.Tst:
           code = want ? `{ const res = ${rd(a)} & ${rd(b)}; f = (f & 3) | ${n()} | ${z()}; }` : '';
-          if (!want) {
-            rd(a);
-            rd(b);
-          }
           break;
         case Op.LslR:
           code = `{ const x = ${rd(a)}; const count = ${rd(b)} & 255; const res = count >= 32 ? 0 : x << count; ${wr(a)} = res; ${want ? `f = (f & 1) | ${n()} | ${z()} | (count !== 0 ? (count <= 32 && (x & (1 << (32 - count))) !== 0 ? 2 : 0) : f & 2);` : ''} }`;
@@ -412,17 +406,9 @@ export function compileBlock(env: BlockEnv, start: number): Block | null {
         case Op.Cmp:
         case Op.CmpH:
           code = want ? `{ const x = ${rd(a)}; const y = ${rd(b)}; const res = (x - y) | 0; ${subFlags} }` : '';
-          if (!want) {
-            rd(a);
-            rd(b);
-          }
           break;
         case Op.Cmn:
           code = want ? `{ const x = ${rd(a)}; const y = ${rd(b)}; const res = (x + y) | 0; ${addFlags} }` : '';
-          if (!want) {
-            rd(a);
-            rd(b);
-          }
           break;
         case Op.AddH:
           code = `${wr(a)} = (${rd(a)} + ${rd(b)}) | 0;`;
@@ -495,7 +481,7 @@ export function compileBlock(env: BlockEnv, start: number): Block | null {
             imm >= RAM_START
               ? `${wr(a)} = ram32[${(imm - RAM_START) >> 2}] | 0;`
               : imm - FLASH_START + 4 <= env.split * 2
-                ? `${wr(a)} = ${env.flash32[(imm - FLASH_START) >> 2] | 0};`
+                ? `${wr(a)} = ${env.arrays.flash32[(imm - FLASH_START) >> 2] | 0};`
                 : `${wr(a)} = flash32[${(imm - FLASH_START) >> 2}] | 0;`;
           break;
         case Op.MemI:

@@ -49,8 +49,9 @@ export class Pico implements Mcu {
     this.chip.addClockListener((hz) => (this.cycleNanos = this.fastPath.cycleNanos = 1e9 / hz));
     this.fastPath = new PicoFast(this.chip, this.clock, program.length * 4, this.cycleNanos, true);
     const flash = this.chip.flash;
+    const image = new DataView(flash.buffer, flash.byteOffset, flash.byteLength);
     program.forEach((word, i) => {
-      if (i * 4 + 3 < flash.length) new DataView(flash.buffer, flash.byteOffset).setUint32(i * 4, word >>> 0, true);
+      if (i * 4 + 3 < flash.length) image.setUint32(i * 4, word >>> 0, true);
     });
     // The vector that an exception loads has the Thumb bit set, and the library leaves it in the program counter until the handler jumps. The hardware
     // reads the program counter with its low bit clear (`mov r0, pc`, `add r0, pc`, `add pc, r1` inside a handler), so it is cleared when the exception
@@ -60,6 +61,13 @@ export class Pico implements Mcu {
     core.exceptionEntry = (number) => {
       enter(number);
       core.registers[15] &= ~1;
+    };
+    // The inter-core FIFO is not modelled, and the library reports every write to it as one to an invalid address. The runtime clears the sticky error
+    // bits of FIFO_ST (offset 0x50, write any value) when it starts, which does nothing here and which the chip accepts: ignore it quietly.
+    const sio = this.chip.sio as unknown as { writeUint32(offset: number, value: number): void };
+    const writeSio = sio.writeUint32.bind(sio);
+    sio.writeUint32 = (offset, value) => {
+      if (offset !== 0x50) writeSio(offset, value);
     };
     // Starts at the second stage loader, as the boot ROM would leave it.
     this.chip.core.PC = FLASH_START;
@@ -188,7 +196,7 @@ export class Pico implements Mcu {
     } else if (changedScl && nextScl === 0 && state.bits === 8) {
       // The eighth bit is over: a device at that address pulls SDA low for the ninth.
       state.bits = 9;
-    const found = this.buses[index].connect(state.address >> 1, (state.address & 1) === 0);
+      const found = this.buses[index].connect(state.address >> 1, (state.address & 1) === 0);
       this.buses[index].takeStretch();
       this.buses[index].stop();
       if (found) {

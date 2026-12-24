@@ -222,3 +222,16 @@ describe('lean peripheral models against the library', () => {
     }
   });
 });
+
+describe('the FIFO status register of the SIO', () => {
+  it('takes a write at offset 0x50 without the library reporting an invalid address', async () => {
+    // The runtime clears the sticky error bits of FIFO_ST when it starts; the library has no FIFO and would warn on every program.
+    const { createPico } = await import('../src/engine/pico-chip');
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const pico = createPico([0xe7fee7fe], 0) as unknown as { chip: Chip };
+    pico.chip.writeUint32(0xd0000050, 0xff);
+    pico.chip.writeUint32(0xd0000054, 0x1); // an address the library still does not know is still reported
+    expect(warn.mock.calls.map((call) => String(call[0]))).toEqual([expect.stringContaining('invalid SIO address: 54')]);
+    warn.mockRestore();
+  });
+});

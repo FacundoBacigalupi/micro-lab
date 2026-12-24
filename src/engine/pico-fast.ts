@@ -51,7 +51,8 @@ export class PicoFast {
   private readonly heat: Uint8Array;
   /**
    * [flags, next program counter, a block did the clock's work (1), the room after the last access (cycles from the start of the block),
-   * minus the cycles of the block the clock has been brought up to, the cycles of the last access, a block must stop (1)].
+   * minus the cycles of the block the clock has been brought up to, the cycles of the last access, a block must stop (1), how many blocks have been
+   * chained since the dispatch loop (7)].
    * The fourth is the cycles that were pending before the block, and after an access, minus the ones up to it.
    */
   private readonly state = new Float64Array(8);
@@ -117,7 +118,6 @@ export class PicoFast {
       },
       ramBytes: this.ram8.length,
       flashBytes: this.flash16.length * 2,
-      flash32: this.flash32,
       arrays: { r: this.r, ram8: this.ram8, ram16: this.ram16, ram32: this.ram32, flash16: this.flash16, flash32: this.flash32, st: this.state, blocks: this.blocks, io: this.io, core: this.core, range: this.range, smc: (offset, size) => this.smc(offset, size) },
     };
     // A store to the flash through the chip (a program writing its own code, or a copy by the DMA) must not leave stale instructions behind.
