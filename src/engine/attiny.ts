@@ -103,6 +103,17 @@ const USI_INTERRUPTS: AVRInterruptConfig[] = [
   { address: 14, flagRegister: USI.USISR, flagMask: 1 << 6, enableRegister: USI.USICR, enableMask: 1 << 6, constant: true },
 ];
 const [USI_START, USI_OVF] = USI_INTERRUPTS;
+/**
+ * External interrupt INT0 (PB2) and the pin-change interrupts PCINT0..5 (PB0..PB5), datasheet DS40002196 section 9. Data space addresses:
+ * MCUCR 0x55 (ISC01:0 in bits 1:0: 00 low level, 01 any change, 10 falling edge, 11 rising edge), GIMSK 0x5B and GIFR 0x5A (INT0 is bit 6, PCIE
+ * and PCIF are bit 5) and PCMSK 0x35. The vectors are the 2nd and 3rd after reset (the 0-based numbering of the rest of this file).
+ * avr8js has configs for these, but they share no register layout with this chip (its flag and enable registers would collide), so the
+ * port's own handling is replaced by `pinEdge`.
+ */
+const GI = { MCUCR: 0x55, GIMSK: 0x5b, GIFR: 0x5a, PCMSK: 0x35 };
+const INT0_INTERRUPT: AVRInterruptConfig = { address: 1, flagRegister: GI.GIFR, flagMask: 1 << 6, enableRegister: GI.GIMSK, enableMask: 1 << 6 };
+const INT0_LEVEL: AVRInterruptConfig = { ...INT0_INTERRUPT, constant: true };
+const PCINT_INTERRUPT: AVRInterruptConfig = { address: 2, flagRegister: GI.GIFR, flagMask: 1 << 5, enableRegister: GI.GIMSK, enableMask: 1 << 5 };
 /** The baud rates a software serial port is looked for at, and how many printable bytes in a row make one of them the right one. */
 const BAUDS = [9600, 115200, 57600, 38400, 19200, 4800, 2400, 1200];
 const SERIAL_LOCK = 5;
@@ -155,6 +166,7 @@ export class Attiny85 implements Mcu {
     new AVREEPROM(this.cpu, new EEPROMMemoryBackend(512), eeprom);
     this.startTimer1();
     this.startUsi();
+    this.startPinInterrupts();
     this.port.addListener(() => {
       this.refreshLines();
       this.watchSerial();
@@ -162,6 +174,51 @@ export class Attiny85 implements Mcu {
       if (!this.pwmEvent && CHANNELS.some((channel) => this.cpu.data[channel.control] & 0x40)) this.plan();
       this.onChange(this.time);
     });
+  }
+
+  private startPinInterrupts(): void {
+    const { cpu } = this;
+    // The port reports every change of a PIN bit (an input moving, or an output toggled by the program) here.
+    (this.port as unknown as { toggleInterrupt: (pin: number, rising: boolean) => void }).toggleInterrupt = (pin, rising) => this.pinEdge(pin, rising);
+    cpu.writeHooks[GI.GIFR] = (value) => {
+      // Writing a one clears a flag; INT0 in the low-level mode has no flag to clear (the request follows the pin).
+      for (const interrupt of [INT0_INTERRUPT, PCINT_INTERRUPT]) cpu.clearInterruptByFlag(interrupt, value);
+      return true;
+    };
+    cpu.writeHooks[GI.GIMSK] = (value) => {
+      cpu.data[GI.GIMSK] = value;
+      cpu.updateInterruptEnable(INT0_INTERRUPT, value);
+      cpu.updateInterruptEnable(PCINT_INTERRUPT, value);
+      this.levelInterrupt();
+      return true;
+    };
+    cpu.writeHooks[GI.MCUCR] = (value) => {
+      cpu.data[GI.MCUCR] = value;
+      this.levelInterrupt();
+      return true;
+    };
+  }
+
+  /** The INT0 request of the low-level mode: pending for as long as the pin is low (and enabled), and not a flag. */
+  private levelInterrupt(): void {
+    const { cpu } = this;
+    const low = (cpu.data[GI.MCUCR] & 3) === 0 && (cpu.data[GI.GIMSK] & INT0_INTERRUPT.enableMask) !== 0 && !(cpu.data[portB.PIN] & 4);
+    if (low) cpu.queueInterrupt(INT0_LEVEL);
+    else if ((cpu as unknown as { pendingInterrupts: (AVRInterruptConfig | null)[] }).pendingInterrupts[INT0_LEVEL.address]?.constant) cpu.clearInterrupt(INT0_LEVEL, false);
+  }
+
+  /** A pin of port B changed (`rising`: to high): INT0 on PB2 by the sense of MCUCR, and any pin enabled in PCMSK for the pin-change interrupt. */
+  private pinEdge(pin: number, rising: boolean): void {
+    const { cpu } = this;
+    const { data } = cpu;
+    if (pin === 2) {
+      if ((data[GI.MCUCR] & 3) === 0) this.levelInterrupt();
+      else if (data[GI.GIMSK] & INT0_INTERRUPT.enableMask) {
+        const sense = data[GI.MCUCR] & 3;
+        if (sense === 1 || (sense === 2 && !rising) || (sense === 3 && rising)) cpu.setInterruptFlag(INT0_INTERRUPT);
+      }
+    }
+    if (pin < 6 && data[GI.PCMSK] & (1 << pin)) cpu.setInterruptFlag(PCINT_INTERRUPT);
   }
 
   // The I²C bus the USI talks on: what the program sends is decoded from the two lines, bit by bit, as a device would.
