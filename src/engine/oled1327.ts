@@ -1,4 +1,5 @@
 import type { I2cDevice } from './i2c';
+import { OledBytes } from './oled-bytes';
 
 const SIZE = 128;
 
@@ -53,11 +54,7 @@ export class Oled1327 implements I2cDevice {
   private rows: [number, number] = [0, SIZE - 1];
   private column = 0;
   private row = 0;
-  private state: 'control' | 'command' | 'data' = 'control';
-  private single = false;
-  private pending: number[] = [];
-  private needed = 0;
-  private opcode = 0;
+  private bytes = new OledBytes();
   /** Counts what the program has drawn, so that the page knows when to draw it again. */
   version = 0;
 
@@ -69,23 +66,15 @@ export class Oled1327 implements I2cDevice {
   step(): void {}
 
   start(): void {
-    this.state = 'control';
+    this.bytes.restart();
   }
 
   stop(): void {
-    this.state = 'control';
+    this.bytes.restart();
   }
 
   write(byte: number): boolean {
-    if (this.state === 'control') {
-      this.single = (byte & 0x80) !== 0;
-      this.state = byte & 0x40 ? 'data' : 'command';
-      return true;
-    }
-    if (this.state === 'data') this.data(byte);
-    else this.command(byte);
-    if (this.single) this.state = 'control';
-    return true;
+    return this.bytes.write(byte, (b) => this.data(b), (b) => this.command(b));
   }
 
   private data(byte: number): void {
@@ -112,18 +101,12 @@ export class Oled1327 implements I2cDevice {
   }
 
   private command(byte: number): void {
-    if (this.needed) {
-      this.pending.push(byte);
-      if (--this.needed === 0) this.finish(this.opcode, this.pending);
-      return;
-    }
+    if (this.bytes.argument(byte, (opcode, args) => this.finish(opcode, args))) return;
     // A locked controller only listens to the command that unlocks it.
     if (this.locked && byte !== 0xfd) return;
     const count = ARGUMENTS.get(byte);
     if (count) {
-      this.opcode = byte;
-      this.pending = [];
-      this.needed = count;
+      this.bytes.expect(byte, count);
       return;
     }
     if (byte === 0xae || byte === 0xaf) this.on = byte === 0xaf;

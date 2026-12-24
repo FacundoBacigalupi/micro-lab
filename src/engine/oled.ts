@@ -1,5 +1,6 @@
 import type { I2cDevice } from './i2c';
 import type { SpiDevice } from './spi';
+import { OledBytes } from './oled-bytes';
 
 const WIDTH = 128;
 /** The chip refreshes about 104 times a second; the scroll commands count their steps in these frames. */
@@ -85,13 +86,7 @@ export class Oled implements I2cDevice {
   private page = 0;
   private columns: [number, number] = [0, WIDTH - 1];
   private pages: [number, number];
-  /** Where we are in the bytes of a transaction. */
-  private state: 'control' | 'command' | 'data' = 'control';
-  /** After a control byte with Co = 1 only the next byte is payload. */
-  private single = false;
-  private pending: number[] = [];
-  private needed = 0;
-  private opcode = 0;
+  private bytes = new OledBytes();
   constructor(rows = 64, controller: OledController = 'ssd1306', address = 0x3c) {
     this.address = address === 0x3d ? 0x3d : 0x3c;
     this.rows = oledRows(rows);
@@ -139,9 +134,7 @@ export class Oled implements I2cDevice {
     this.page = 0;
     this.columns = [0, this.stride - 1];
     this.pages = [0, this.pageCount - 1];
-    this.state = 'control';
-    this.single = false;
-    this.needed = 0;
+    this.bytes.clear();
     this.rmw = null;
     this.locked = false;
     this.edits++;
@@ -162,23 +155,15 @@ export class Oled implements I2cDevice {
 
   start(): void {
     // The arguments of a command may come in the next message: the usual libraries send each byte of a command on its own.
-    this.state = 'control';
+    this.bytes.restart();
   }
 
   stop(): void {
-    this.state = 'control';
+    this.bytes.restart();
   }
 
   write(byte: number): boolean {
-    if (this.state === 'control') {
-      this.single = (byte & 0x80) !== 0;
-      this.state = byte & 0x40 ? 'data' : 'command';
-      return true;
-    }
-    if (this.state === 'data') this.data(byte);
-    else this.command(byte);
-    if (this.single) this.state = 'control';
-    return true;
+    return this.bytes.write(byte, (b) => this.data(b), (b) => this.command(b));
   }
 
   private data(byte: number): void {
@@ -206,11 +191,7 @@ export class Oled implements I2cDevice {
   }
 
   private command(byte: number): void {
-    if (this.needed) {
-      this.pending.push(byte);
-      if (--this.needed === 0) this.finish(this.opcode, this.pending);
-      return;
-    }
+    if (this.bytes.argument(byte, (opcode, args) => this.finish(opcode, args))) return;
     if (this.locked && byte !== 0xfd) return;
     // Commands that carry arguments, from the command tables of the datasheets (SSD1306 rev. 1.1 Table 9-1, SSD1309 rev. 1.1 Tables 9-1 to
     // 9-5, SSD1305 rev. 2.1 Table 9-1). The SH1106 has no addressing modes and no scrolling: those bytes take no arguments there, but it has
@@ -237,9 +218,7 @@ export class Oled implements I2cDevice {
     }
     const count = this.controller === 'sh1106' && [0x20, 0x21, 0x22, 0x26, 0x27, 0x29, 0x2a, 0xa3].includes(byte) ? undefined : args.get(byte);
     if (count) {
-      this.opcode = byte;
-      this.pending = [];
-      this.needed = count;
+      this.bytes.expect(byte, count);
       return;
     }
     if (byte >= 0x40 && byte <= 0x7f) this.startLine = byte & 63;
