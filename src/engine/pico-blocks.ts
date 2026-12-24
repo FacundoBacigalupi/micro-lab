@@ -574,7 +574,11 @@ export function compileBlock(env: BlockEnv, start: number): Block | null {
     return { lines };
   };
 
-  const loads = [...loaded].map((n) => `let r${n} = r[${n}] | 0;`).join(' ');
+  // Every register a block touches is its own variable: loaded when something reads it first, else started at 0 (it is written before it is read).
+  const loads = [...loaded]
+    .map((n) => `let r${n} = r[${n}] | 0;`)
+    .concat([...allWrites].filter((n) => !loaded.has(n)).map((n) => `let r${n} = 0;`))
+    .join(' ');
   const variant = (careful: boolean) => {
     const body = generate(careful).lines.join('\n');
     return (
@@ -582,8 +586,9 @@ export function compileBlock(env: BlockEnv, start: number): Block | null {
     );
   };
   // The quick version runs when there is room for the whole block; with less, the careful one checks before each instruction.
+  // Strict mode, so that a register that was not declared throws instead of becoming a global of every chip.
   const source =
-    `const careful = function (room, base) {\n${variant(true)}};\n` +
+    `'use strict';\nconst careful = function (room, base) {\n${variant(true)}};\n` +
     `return function (room, base) {\n if (!(room > base + ${pre})) return careful(room, base);\n${variant(false)}}`;
   try {
     const { r, ram8, ram16, ram32, flash16, flash32, st, blocks, io, range, smc, core } = env.arrays;

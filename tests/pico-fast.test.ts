@@ -1023,4 +1023,14 @@ describe('Pico fast path: cases the audit found', () => {
     expect(results[0].registers[0]).toBe(5);
     expect(results[2].blocks).toBeGreaterThan(0);
   });
+  it('keeps the registers of a block in its own variables: no globals are left behind', { timeout: 60_000 }, () => {
+    // Registers that a block writes before it reads them (r2 and r3 here) were never declared, so they became globals shared by every chip.
+    const code = [t.movs(0, 0), t.movs(2, 5), t.adds(0, 0, 2), t.b(at(3), at(5)), t.nop(), t.movs(3, 1), t.adds(0, 0, 3), t.b(at(7), at(1))];
+    const loop = [t.movs(0, 0), t.movs(2, 5), t.adds(0, 0, 2), t.lsli(3, 0, 1), t.b(at(4), at(1))];
+    for (const program of [code, loop]) {
+      const results = threeWays(words(program), [0.05]);
+      expect(results[2].blocks).toBeGreaterThan(0);
+    }
+    expect(Object.keys(globalThis).filter((name) => /^r\d+$/.test(name))).toEqual([]);
+  });
 });
