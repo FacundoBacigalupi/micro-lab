@@ -67,7 +67,7 @@ const eeprom = { ...eepromConfig, eepromReadyInterrupt: 0x06, EECR: 0x3c, EEDR: 
  * (CS13:0 are the prescaler, COM1A1:0 bits 5:4, PWM1A bit 6), GTCCR 0x4C (PWM1B is bit 6, COM1B1:0 bits 5:4), TCNT1 0x4F,
  * OCR1A 0x4E, OCR1B 0x4B and OCR1C 0x4D (the top of the count).
  */
-const T1 = { TCCR1: 0x50, GTCCR: 0x4c, TCNT1: 0x4f, OCR1A: 0x4e, OCR1B: 0x4b, OCR1C: 0x4d, PLLCSR: 0x47 };
+const T1 = { TCCR1: 0x50, GTCCR: 0x4c, TCNT1: 0x4f, OCR1A: 0x4e, OCR1B: 0x4b, OCR1C: 0x4d, PLLCSR: 0x47, DTPS1: 0x43, DT1B: 0x44, DT1A: 0x45 };
 /** PLLCSR (I/O 0x27, section 12.3.9): LSM bit 7 (PCK at 32 MHz), PCKE bit 2 (timer 1 on PCK), PLLE bit 1 (PLL on), PLOCK bit 0 (locked, read only). */
 const PLL = { LSM: 0x80, PCKE: 4, PLLE: 2, PLOCK: 1 };
 /** The PLL is steady within 100 µs of being enabled (section 12.3.9); PLOCK is raised after this many CPU cycles at 8 MHz. */
@@ -83,11 +83,11 @@ const T1_INTERRUPTS: Record<'A' | 'B' | 'OVF', AVRInterruptConfig> = {
 /**
  * The two output compare units of timer 1: where their mode bits are, their compare register, their pin (OC1A is PB1, OC1B is PB4)
  * and the pin of the complementary output (/OC1A is PB0, /OC1B is PB3), which exists in PWM mode with COM1x1:0 = 01 only (datasheet
- * DS40002196, section 12.2.2 and Table 12-1). The dead time generator is not emulated: the two outputs never overlap or leave a gap.
+ * DS40002196, section 12.2.2 and Table 12-1). Dead time (chapter 14): `dt` is the register DT1A or DT1B.
  */
 const CHANNELS = [
-  { control: T1.TCCR1, ocr: T1.OCR1A, pin: 1, inverse: 0 },
-  { control: T1.GTCCR, ocr: T1.OCR1B, pin: 4, inverse: 3 },
+  { control: T1.TCCR1, ocr: T1.OCR1A, pin: 1, inverse: 0, dt: T1.DT1A },
+  { control: T1.GTCCR, ocr: T1.OCR1B, pin: 4, inverse: 3, dt: T1.DT1B },
 ];
 
 /**
@@ -775,6 +775,9 @@ export class Attiny85 implements Mcu {
   /** For a compare unit in normal mode (no PWM): the number of compare matches counted so far, to tell the ones that came meanwhile (null: not counting). */
   private applied: (number | null)[] = [null, null];
   private origin = 0;
+  /** For each channel: whether it is in a dead time (both outputs low), and the event that ends it. */
+  private late = [false, false];
+  private lateEvent: (ReturnType<CPU['addClockEvent']> | null)[] = [null, null];
   private pllEvent: ReturnType<CPU['addClockEvent']> | null = null;
   private pllLocked = false;
   /** For each channel in PWM mode with a compare value written but not latched yet: the value still in use, and the cycle of the write (null: none waiting). */
@@ -890,6 +893,11 @@ export class Attiny85 implements Mcu {
       return true;
     };
     cpu.readHooks[T1.TCNT1] = () => this.count();
+    // DTPS1 has two bits (section 14.1.1); DT1A and DT1B are plain registers, read when an edge of the PWM signal starts a dead time.
+    cpu.writeHooks[T1.DTPS1] = (value) => {
+      cpu.data[T1.DTPS1] = value & 3;
+      return true;
+    };
     // TIFR and TIMSK are shared with timer 0, whose hooks stay: after them, the bits of timer 1 are taken care of here.
     const flags = Object.values(T1_INTERRUPTS);
     const timer0Flags = cpu.writeHooks[0x58];
@@ -994,29 +1002,75 @@ export class Attiny85 implements Mcu {
     return this.connected(channel) && (data[control] & 0x70) === 0x50 && (data[portB.DDR] & (1 << inverse)) !== 0;
   }
 
+  /**
+   * The levels a channel's PWM puts on its pin and on its complementary pin: the PWM signal and its inverse, except during a dead time,
+   * when both are low (chapter 14: the rising edge of one output is delayed, the falling edge of the other is not).
+   */
+  private levels(channel: number): [number, number] {
+    const on = this.late[channel] ? 0 : 1;
+    return [this.pwm[channel] & on, (1 - this.pwm[channel]) & on];
+  }
+
   /** What each channel drives on its pin and then on its complementary pin now: its level while it does, -1 while the port has the pin. */
   private driven(): number[] {
-    return [...CHANNELS.map((_, channel) => (this.pwmOn(channel) ? this.pwm[channel] : -1)), ...CHANNELS.map((_, channel) => (this.inverseOn(channel) ? 1 - this.pwm[channel] : -1))];
+    return [...CHANNELS.map((_, channel) => (this.pwmOn(channel) ? this.levels(channel)[0] : -1)), ...CHANNELS.map((_, channel) => (this.inverseOn(channel) ? this.levels(channel)[1] : -1))];
   }
 
   /** What timer 1 puts on a pin of port B (0 to 4), or -1 if it leaves the pin to the port. */
   private outputLevel(pin: number): number {
     const channel = CHANNELS.findIndex((c) => c.pin === pin);
-    if (channel >= 0 && this.pwmOn(channel)) return this.pwm[channel];
+    if (channel >= 0 && this.pwmOn(channel)) return this.levels(channel)[0];
     const inverse = CHANNELS.findIndex((c) => c.inverse === pin);
-    return inverse >= 0 && this.inverseOn(inverse) ? 1 - this.pwm[inverse] : -1;
+    return inverse >= 0 && this.inverseOn(inverse) ? this.levels(inverse)[1] : -1;
+  }
+
+  /** The dead time of a channel, in CPU cycles, before the output that rises when the PWM signal goes to `level` (DT1xH for OC1x, DT1xL for /OC1x). */
+  private deadCycles(channel: number, level: number): number {
+    const { data } = this.cpu;
+    const value = data[CHANNELS[channel].dt];
+    // The dead time prescaler divides the clock of timer 1 before its own prescaler (section 14, DTPS1 and Table 14-1): CK or PCK.
+    const ticks = (level ? value >> 4 : value & 15) << (data[T1.DTPS1] & 3);
+    return Math.round(ticks / this.ratio());
+  }
+
+  /** Whether a channel has both of its outputs: PWM mode with COM1x1:0 = 01 (the dead time generator works on that pair). */
+  private complementary(channel: number): boolean {
+    const { control } = CHANNELS[channel];
+    return this.connected(channel) && (this.cpu.data[control] & 0x70) === 0x50;
+  }
+
+  /** Tells the circuit, and the pin-change interrupt, which pins of a channel moved since `before` (its two levels). */
+  private moved(channel: number, before: [number, number]): void {
+    const after = this.levels(channel);
+    const { pin, inverse } = CHANNELS[channel];
+    const own = this.pwmOn(channel) && after[0] !== before[0];
+    const other = this.inverseOn(channel) && after[1] !== before[1];
+    if (own || other) this.onChange(this.time);
+    if (own) this.pinEdge(pin, after[0] === 1);
+    if (other) this.pinEdge(inverse, after[1] === 1);
   }
 
   /** Changes the level of a channel and tells the circuit, and the pin-change interrupt, if that moves a pin. */
   private setLevel(channel: number, level: number): void {
     if (this.pwm[channel] === level) return;
+    const { cpu } = this;
+    const before = this.levels(channel);
+    if (this.lateEvent[channel]) cpu.clearClockEvent(this.lateEvent[channel]!);
+    this.lateEvent[channel] = null;
+    this.late[channel] = false;
     this.pwm[channel] = level;
-    const { pin, inverse } = CHANNELS[channel];
-    const own = this.pwmOn(channel);
-    const other = this.inverseOn(channel);
-    if (own || other) this.onChange(this.time);
-    if (own) this.pinEdge(pin, level === 1);
-    if (other) this.pinEdge(inverse, level === 0);
+    // An edge of the PWM signal starts a dead time: the output that rises waits for it and the other one falls at once.
+    const delay = this.complementary(channel) ? this.deadCycles(channel, level) : 0;
+    if (delay > 0) {
+      this.late[channel] = true;
+      this.lateEvent[channel] = cpu.addClockEvent(() => {
+        this.lateEvent[channel] = null;
+        const during = this.levels(channel);
+        this.late[channel] = false;
+        this.moved(channel, during);
+      }, delay);
+    }
+    this.moved(channel, before);
   }
 
   /**
