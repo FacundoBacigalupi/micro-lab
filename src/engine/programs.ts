@@ -47,6 +47,21 @@ export type ProgramName = keyof typeof PROGRAMS;
 
 const FLASH_BYTES = 0x8000;
 
+/**
+ * A program that cannot be loaded. The engine has no translations: `code` and `params` say what went wrong so the page can say it in
+ * its language, and the message is the English text, for anything that only logs it.
+ */
+export class ProgramError extends Error {
+  constructor(
+    readonly code: 'notHex' | 'damaged' | 'noProgram' | 'tooBig',
+    message: string,
+    readonly params: Record<string, string | number> = {},
+  ) {
+    super(message);
+    this.name = 'ProgramError';
+  }
+}
+
 /** Reads an Intel HEX file, as produced by the Arduino IDE, into flash words. */
 export function parseHex(text: string): number[] {
   const flash = new Uint8Array(FLASH_BYTES);
@@ -54,20 +69,20 @@ export function parseHex(text: string): number[] {
   let base = 0;
   for (const line of text.split(/\r?\n/)) {
     if (!line.trim()) continue;
-    if (!/^:([0-9a-fA-F]{2}){5,}$/.test(line.trim())) throw new Error('Not an Intel HEX file');
+    if (!/^:([0-9a-fA-F]{2}){5,}$/.test(line.trim())) throw new ProgramError('notHex', 'Not an Intel HEX file');
     const bytes = line.trim().slice(1).match(/../g)!.map((b) => parseInt(b, 16));
     const [count, high, low, type] = bytes;
-    if (bytes.length !== count + 5 || bytes.reduce((a, b) => a + b, 0) % 256) throw new Error('Damaged HEX file');
+    if (bytes.length !== count + 5 || bytes.reduce((a, b) => a + b, 0) % 256) throw new ProgramError('damaged', 'Damaged HEX file');
     const data = bytes.slice(4, 4 + count);
     if (type === 1) break;
     if (type === 2) base = ((data[0] << 8) | data[1]) * 16;
     if (type === 4) base = ((data[0] << 8) | data[1]) * 65536;
     if (type !== 0) continue;
     const address = base + (high << 8) + low;
-    if (address + count > FLASH_BYTES) throw new Error('The program does not fit in an Arduino Uno');
+    if (address + count > FLASH_BYTES) throw new ProgramError('tooBig', 'The program does not fit in an Arduino Uno', { chip: 'Arduino Uno' });
     flash.set(data, address);
     end = Math.max(end, address + count);
   }
-  if (!end) throw new Error('The HEX file has no program');
+  if (!end) throw new ProgramError('noProgram', 'The HEX file has no program');
   return Array.from({ length: Math.ceil(end / 2) }, (_, i) => flash[i * 2] | (flash[i * 2 + 1] << 8));
 }

@@ -1,3 +1,4 @@
+import { ProgramError } from '../engine/programs';
 /** Interface texts. Spanish is the reference: English must have the same keys. */
 const es = {
   new: 'Nuevo',
@@ -69,6 +70,11 @@ const es = {
   sketchTooLong: 'La sketch es demasiado larga: el límite es de 100.000 bytes.',
   noCompiler: 'Esta página es solo una vista previa y no compila. Para compilar tu código, descargá el repositorio y levantalo en tu máquina con npm start.',
   hexFailed: 'No se pudo cargar el programa: {error}',
+  programNotHex: 'No es un archivo Intel HEX',
+  programDamaged: 'El archivo HEX está dañado',
+  programEmpty: 'El archivo HEX no tiene programa',
+  programTooBig: 'El programa no entra en un {chip}',
+  programTooBigSize: 'El programa no entra en un {chip}: tiene {bytes} bytes y el chip tiene {size}',
   pauseSerial: 'Pausar el monitor (la placa sigue enviando)',
   resumeSerial: 'Seguir mostrando',
   saveSerial: 'Guardar el texto en un archivo',
@@ -477,6 +483,11 @@ const en: Record<Key, string> = {
   sketchTooLong: 'The sketch is too long: the limit is 100,000 bytes.',
   noCompiler: 'This page is only a preview and cannot compile. To compile your own code, download the repository and run it on your machine with npm start.',
   hexFailed: 'Could not load the program: {error}',
+  programNotHex: 'Not an Intel HEX file',
+  programDamaged: 'Damaged HEX file',
+  programEmpty: 'The HEX file has no program',
+  programTooBig: 'The program does not fit in an {chip}',
+  programTooBigSize: 'The program does not fit in an {chip}: it has {bytes} bytes and the chip has {size}',
   pauseSerial: 'Pause the monitor (the board keeps sending)',
   resumeSerial: 'Resume showing',
   saveSerial: 'Save the text to a file',
@@ -835,4 +846,11 @@ export function setLanguage(next: Language): void {
 export function t(key: Key, values: Record<string, string | number> = {}): string {
   const text = (language === 'es' ? es : en)[key];
   return text.replace(/\{(\w+)\}/g, (match, name: string) => String(values[name] ?? match));
+}
+
+/** The text of an error from loading a program, in the language of the page (the engine only says what went wrong). */
+export function programErrorText(error: unknown): string {
+  if (!(error instanceof ProgramError)) return error instanceof Error ? error.message : String(error);
+  const key = { notHex: 'programNotHex', damaged: 'programDamaged', noProgram: 'programEmpty', tooBig: 'bytes' in error.params ? 'programTooBigSize' : 'programTooBig' }[error.code] as Key;
+  return t(key, error.params);
 }

@@ -4,6 +4,7 @@
  */
 
 import type { I2cDevice } from './i2c';
+import { ProgramError } from './programs';
 import type { SpiDevice } from './spi';
 
 /** A pin of a model, as the pin list of the model names it. */
@@ -115,6 +116,6 @@ export function standardBaud(rate: number): number {
 /** Throws a readable error if a program (flash words) is larger than the memory of the chip, instead of letting the chip run a cut copy of it. */
 export function checkFits(model: McuModel | undefined, words: number[]): void {
   if (model?.flashBytes && words.length * 2 > model.flashBytes) {
-    throw new Error(`The program does not fit in an ${model.title}: it has ${words.length * 2} bytes and the chip has ${model.flashBytes}`);
+    throw new ProgramError('tooBig', `The program does not fit in an ${model.title}: it has ${words.length * 2} bytes and the chip has ${model.flashBytes}`, { chip: model.title, bytes: words.length * 2, size: model.flashBytes });
   }
 }

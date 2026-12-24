@@ -12,7 +12,7 @@ import { Simulator, getWireDelay, setWireDelay } from './engine/simulator';
 import { Pulses, crossing, type Track } from './ui/pulses';
 import type { BuiltinType, ChipDef, Circuit, Part, PinRef, Wire } from './engine/types';
 import { arrowPath, BUILTINS, drawPart, encoderZone, escapeHtml, keypadKey, GRID, num, partName, pinLabel, pinPosition, size, wirePath, type Extra, type Point } from './ui/draw';
-import { language, setLanguage, t, type Key } from './ui/i18n';
+import { language, programErrorText, setLanguage, t, type Key } from './ui/i18n';
 import { elbow, netJunctions, route } from './ui/router';
 import { compileSketch, findAll, highlight, installCore, issuesOf, lineOf, shiftLines, type CompileIssue } from './ui/code';
 import * as store from './ui/store';
@@ -2439,7 +2439,7 @@ $<HTMLInputElement>('#hex-file').addEventListener('change', async (event) => {
     checkProgram(part.type, code);
     setProgram(part, 'custom', code);
   } catch (error) {
-    notify(t('hexFailed', { error: (error as Error).message }), 'error');
+    notify(t('hexFailed', { error: programErrorText(error) }), 'error');
   }
   input.value = '';
 });
