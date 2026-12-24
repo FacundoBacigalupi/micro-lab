@@ -2,7 +2,7 @@ import { EXAMPLES } from '../engine/examples';
 import { chipId } from '../engine/parts';
 import type { ChipDef, Circuit, Part } from '../engine/types';
 import { t, type Key } from './i18n';
-import { cleanChip } from './sanitize';
+import { cleanChip, cleanCircuit } from './sanitize';
 
 const LIBRARY_KEY = 'micro-lab.library';
 const DRAFT_KEY = 'micro-lab.draft';
@@ -64,7 +64,7 @@ const readExtensions = (): UserExtension[] => {
 };
 export const userExtensions: UserExtension[] = readExtensions();
 export const extensionChips = (): ChipDef[] => userExtensions.flatMap((e) => e.groups.flatMap((g) => g.chips));
-const saveExtensions = () => localStorage.setItem(USER_EXTENSIONS_KEY, JSON.stringify(userExtensions));
+const saveExtensions = () => safeSet(USER_EXTENSIONS_KEY, JSON.stringify(userExtensions));
 
 export const resolve = (id: string): ChipDef | undefined =>
   library.find((c) => c.id === id) ?? EXAMPLES.find((c) => c.id === id) ?? extensionChips().find((c) => c.id === id);
@@ -90,14 +90,14 @@ export const favourites = read<string[]>(FAVOURITES_KEY, []);
 export function pushRecent(type: string): void {
   const rest = recent.filter((it) => it !== type);
   recent.splice(0, recent.length, type, ...rest.slice(0, 7));
-  localStorage.setItem(RECENT_KEY, JSON.stringify(recent));
+  safeSet(RECENT_KEY, JSON.stringify(recent));
 }
 
 export function toggleFavourite(type: string): void {
   const index = favourites.indexOf(type);
   if (index >= 0) favourites.splice(index, 1);
   else favourites.push(type);
-  localStorage.setItem(FAVOURITES_KEY, JSON.stringify(favourites));
+  safeSet(FAVOURITES_KEY, JSON.stringify(favourites));
 }
 
 /**
@@ -269,15 +269,52 @@ export function deleteChip(id: string): void {
   persist();
 }
 
-export function loadTabs(): { docs: Doc[]; active: number } {
-  // Before there were tabs, only one board was kept.
-  const single = read<Doc>(DRAFT_KEY, { chipId: null, name: '', circuit: { parts: [], wires: [] }, dirty: false });
-  const saved = read(TABS_KEY, { docs: [single], active: 0 });
-  return saved.docs.length ? { docs: saved.docs, active: Math.min(saved.active, saved.docs.length - 1) } : { docs: [single], active: 0 };
+/** A board as stored, with every field of the right kind; null when it has no circuit to speak of. */
+function cleanDoc(raw: unknown): Doc | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const d = raw as Partial<Doc> & { ui?: Partial<NonNullable<Doc['ui']>> };
+  const circuit = cleanCircuit(d.circuit);
+  if (!circuit) return null;
+  const doc: Doc = { chipId: typeof d.chipId === 'string' ? d.chipId : null, name: typeof d.name === 'string' ? d.name : '', circuit, dirty: d.dirty === true };
+  if (d.preview === true) doc.preview = true;
+  const ui = d.ui;
+  if (ui && typeof ui === 'object' && Array.isArray(ui.selected) && ui.selected.every((id) => typeof id === 'string')) {
+    doc.ui = { coding: typeof ui.coding === 'string' ? ui.coding : null, codeTab: ui.codeTab === true, codeFull: ui.codeFull === true, selected: ui.selected };
+  }
+  return doc;
 }
 
-export function saveTabs(docs: Doc[], active: number): void {
-  localStorage.setItem(TABS_KEY, JSON.stringify({ docs, active }));
+/** The boards that were open. Whatever cannot be read is left out, and there is always at least one board. */
+export function loadTabs(): { docs: Doc[]; active: number } {
+  // Before there were tabs, only one board was kept.
+  const single = cleanDoc(read<unknown>(DRAFT_KEY, null)) ?? { chipId: null, name: '', circuit: { parts: [], wires: [] }, dirty: false };
+  const saved = read<{ docs?: unknown; active?: unknown } | null>(TABS_KEY, null);
+  const docs = Array.isArray(saved?.docs) ? saved.docs.flatMap((d) => cleanDoc(d) ?? []) : [];
+  if (!docs.length) return { docs: [single], active: 0 };
+  const active = typeof saved?.active === 'number' && Number.isFinite(saved.active) ? Math.trunc(saved.active) : 0;
+  return { docs, active: Math.max(0, Math.min(active, docs.length - 1)) };
+}
+
+/** Stores the open boards; false when the browser has no room left for them. */
+export function saveTabs(docs: Doc[], active: number): boolean {
+  return safeSet(TABS_KEY, JSON.stringify({ docs, active }));
+}
+
+/** A list of texts kept in the storage; empty when it is missing or damaged. */
+export function readStrings(key: string): string[] {
+  const list = read<unknown>(key, []);
+  return Array.isArray(list) ? list.filter((n): n is string => typeof n === 'string') : [];
+}
+
+/** Removes what the app keeps about the open boards and the panel, never the library. Used to start over after a failure. */
+export function resetBoard(): void {
+  for (const key of [TABS_KEY, DRAFT_KEY, 'micro-lab.closed-groups', 'micro-lab.extensions-off']) {
+    try {
+      localStorage.removeItem(key);
+    } catch {
+      /* nothing else to do */
+    }
+  }
 }
 
 export function exportLibrary(): string {

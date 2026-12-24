@@ -117,6 +117,9 @@ const es = {
   imported: 'Se importaron {count} circuito(s).',
   importFailed: 'No se pudo importar: {error}',
   badFile: 'El archivo no es una librería de Logic Lab.',
+  storageFull: 'El navegador no tiene más espacio: lo último que hiciste no se guardó. Borrá circuitos que ya no uses o exportá la librería.',
+  startFailed: 'No se pudo iniciar el tablero. Probablemente un dato guardado quedó dañado. Tus circuitos guardados no se tocan.',
+  startReset: 'Reiniciar el tablero',
 
   'ex-half-adder': 'Medio sumador',
   'ex-full-adder': 'Sumador completo',
@@ -517,6 +520,9 @@ const en: Record<Key, string> = {
   imported: 'Imported {count} circuit(s).',
   importFailed: 'Could not import: {error}',
   badFile: 'The file is not a Logic Lab library.',
+  storageFull: 'The browser is out of space: what you just did was not saved. Delete circuits you no longer use or export the library.',
+  startFailed: 'The board could not start. A stored value is probably damaged. Your saved circuits are not touched.',
+  startReset: 'Reset the board',
 
   'ex-half-adder': 'Half adder',
   'ex-full-adder': 'Full adder',

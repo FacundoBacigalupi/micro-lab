@@ -7,11 +7,7 @@ import * as store from './store';
 const DONE_KEY = 'micro-lab.challenges-done';
 
 function solved(): Set<string> {
-  try {
-    return new Set<string>(JSON.parse(localStorage.getItem(DONE_KEY) ?? '[]'));
-  } catch {
-    return new Set();
-  }
+  return new Set<string>(store.readStrings(DONE_KEY));
 }
 
 const say = (text: { es: string; en: string }) => text[language];
@@ -56,7 +52,7 @@ function begin(challenge: Challenge, circuit: () => Circuit, load: (challenge: C
     result.className = verdict.ok ? '' : 'bad';
     if (verdict.ok) {
       const done = solved().add(challenge.id);
-      localStorage.setItem(DONE_KEY, JSON.stringify([...done]));
+      store.safeSet(DONE_KEY, JSON.stringify([...done]));
       result.textContent = '';
       notify(t('challengeDone', { name: say(challenge.title) }));
       leaveChallenge();

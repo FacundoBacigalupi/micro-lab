@@ -135,9 +135,13 @@ function remember(snapshot = JSON.stringify(doc.circuit)): void {
 /** Call after any structural change to the circuit. */
 function changed(): void {
   doc.dirty = true;
-  saveDraft();
-  rebuild();
-  render();
+  // Drawn first: a full storage must not keep the board from showing what was done.
+  try {
+    rebuild();
+    render();
+  } finally {
+    saveDraft();
+  }
 }
 
 function addPart(type: Part['type'], at: Point): void {
@@ -1107,7 +1111,7 @@ let serialHidden = localStorage.getItem('micro-lab.serial-hidden') === '1';
 
 function setSerialHidden(hidden: boolean): void {
   serialHidden = hidden;
-  localStorage.setItem('micro-lab.serial-hidden', hidden ? '1' : '0');
+  store.safeSet('micro-lab.serial-hidden', hidden ? '1' : '0');
   render();
 }
 $('#hide-serial').addEventListener('click', () => setSerialHidden(true));
@@ -1131,7 +1135,7 @@ const ENDINGS = { none: '', lf: '\n', crlf: '\r\n' } as const;
 const ending = $<HTMLSelectElement>('#serial-ending');
 ending.value = localStorage.getItem('micro-lab.serial-ending') ?? 'lf';
 if (!ending.value) ending.value = 'lf';
-ending.addEventListener('change', () => localStorage.setItem('micro-lab.serial-ending', ending.value));
+ending.addEventListener('change', () => store.safeSet('micro-lab.serial-ending', ending.value));
 $('#show-serial').addEventListener('click', () => setSerialHidden(false));
 
 async function compileCode(): Promise<void> {
@@ -1193,7 +1197,7 @@ function setProgram(part: Part, program: string, code?: number[]): void {
 }
 
 const CLOSED_KEY = 'micro-lab.closed-groups';
-const closedGroups = new Set<string>(JSON.parse(localStorage.getItem(CLOSED_KEY) ?? '[]') as string[]);
+const closedGroups = new Set<string>(store.readStrings(CLOSED_KEY));
 
 /** What is being named in the side panel, in place. */
 type Editing = { kind: 'new-folder'; parent?: string } | { kind: 'folder'; name: string } | { kind: 'chip'; id: string };
@@ -1710,7 +1714,7 @@ function makeSplitter(id: string, name: string, options: { target: string; verti
       window.removeEventListener('pointerup', up);
       bar.classList.remove('dragging');
       document.body.classList.remove('resizing', 'row');
-      localStorage.setItem(key, String(size()));
+      store.safeSet(key, String(size()));
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
@@ -1875,7 +1879,7 @@ palette.addEventListener(
     const id = list.dataset.group!;
     if (list.open) closedGroups.delete(id);
     else closedGroups.add(id);
-    localStorage.setItem(CLOSED_KEY, JSON.stringify([...closedGroups]));
+    store.safeSet(CLOSED_KEY, JSON.stringify([...closedGroups]));
   },
   true,
 );
@@ -2519,7 +2523,7 @@ function topMenu(name: string): MenuItem[] {
           label: mark(gateDelay === ms, ms ? t('delayed', { ms }) : t('instant')),
           run: () => {
             gateDelay = ms;
-            localStorage.setItem('micro-lab.gate-delay', String(ms));
+            store.safeSet('micro-lab.gate-delay', String(ms));
             sim.setGateDelay(ms, variation, byKind);
             render();
           },
@@ -2531,7 +2535,7 @@ function topMenu(name: string): MenuItem[] {
           label: mark(getWireDelay() === ms, ms ? t('wireDelayMs', { ms }) : t('noWireDelay')),
           run: () => {
             setWireDelay(ms);
-            localStorage.setItem('micro-lab.wire-delay-ms', String(ms));
+            store.safeSet('micro-lab.wire-delay-ms', String(ms));
             // Wires are part of the circuit's structure: build it again, keeping what the memories hold.
             rebuild();
             render();
@@ -2543,7 +2547,7 @@ function topMenu(name: string): MenuItem[] {
         checked: showPulses,
         run: () => {
           showPulses = !showPulses;
-          localStorage.setItem('micro-lab.pulses', showPulses ? '1' : '0');
+          store.safeSet('micro-lab.pulses', showPulses ? '1' : '0');
           pulses.clear();
           drawPulses();
           render();
@@ -2555,7 +2559,7 @@ function topMenu(name: string): MenuItem[] {
           label: mark(variation === fraction, `${fraction * 100} %`),
           run: () => {
             variation = fraction;
-            localStorage.setItem('micro-lab.gate-variation', String(fraction));
+            store.safeSet('micro-lab.gate-variation', String(fraction));
             sim.setGateDelay(gateDelay, fraction, byKind);
             render();
           },
@@ -2565,7 +2569,7 @@ function topMenu(name: string): MenuItem[] {
         label: mark(byKind, t('delayByKind')),
         run: () => {
           byKind = !byKind;
-          localStorage.setItem('micro-lab.gate-by-kind', byKind ? '1' : '0');
+          store.safeSet('micro-lab.gate-by-kind', byKind ? '1' : '0');
           sim.setGateDelay(gateDelay, variation, byKind);
           render();
         },
@@ -2859,6 +2863,13 @@ for (const id of doc.ui?.selected ?? []) if (doc.circuit.parts.some((p) => p.id 
 addEventListener('pagehide', saveDraft);
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') saveDraft();
+});
+// Nothing is kept when the browser's storage is full: say so, but not at every edit.
+let lastFullNotice = 0;
+store.onStorageFull(() => {
+  if (Date.now() - lastFullNotice < 20000) return;
+  lastFullNotice = Date.now();
+  notify(t('storageFull'), 'error');
 });
 // Another page of the app saved to the library: take it in and draw it.
 store.onLibraryChanged(() => {

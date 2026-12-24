@@ -85,13 +85,13 @@ export const allExtensions = (): Extension[] => [
 const KEY = 'micro-lab.extensions-off';
 
 /** The ones turned off, so that an extension added later starts turned on. */
-const off = new Set<string>(JSON.parse(localStorage.getItem(KEY) ?? '[]') as string[]);
+const off = new Set<string>(store.readStrings(KEY));
 
 export const isOn = (extension: Extension): boolean => (extension.core || !off.has(extension.id));
 
 export function toggle(id: string): void {
   if (!off.delete(id)) off.add(id);
-  localStorage.setItem(KEY, JSON.stringify([...off]));
+  store.safeSet(KEY, JSON.stringify([...off]));
 }
 
 export const active = (): Extension[] => allExtensions().filter(isOn);
