@@ -705,6 +705,8 @@ export class Simulator {
       this.stuck.clear();
       return this.scheduleGates();
     }
+    // Gates cut off by the limit last time are worked out again: what changed since may have let them settle.
+    if (this.queue.length) for (const i of this.stuck) this.enqueue(i);
     const limit = this.gates.length * 50 + 100;
     let head = 0;
     while (head < this.queue.length && head < limit) {
