@@ -155,6 +155,38 @@ describe('two pages of the app on one storage', () => {
       expect(JSON.parse(data.get('micro-lab.tabs')!).docs.find((x: { tabId: string }) => x.tabId === 'own-c').circuit.parts.length).toBe(3);
     });
 
+    it('refreshes a board that the other page changed and this one never edited, and keeps local edits', async () => {
+      data.delete('micro-lab.tabs');
+      const board = (n: number, extra = {}) => ({ chipId: null, name: 'shared', tabId: 'look-1', circuit: { parts: Array.from({ length: n }, (_, i) => ({ id: `p${i}`, type: 'and' as const, x: i, y: 0 })), wires: [] }, dirty: true, ...extra });
+      const parts = () => (JSON.parse(data.get('micro-lab.tabs')!).docs as { circuit: { parts: unknown[] } }[]).map((d) => d.circuit.parts.length);
+      data.set('micro-lab.tabs', JSON.stringify({ docs: [board(1)], active: 0 }));
+      const a = await page();
+      const b = await page();
+      const mineA = a.loadTabs().docs;
+      const mineB = b.loadTabs().docs;
+      // Nothing changed yet: nothing to take in.
+      expect(a.takeInChanges(mineA)).toEqual([]);
+      // B edits and saves; A only looked.
+      mineB[0].circuit = board(4).circuit;
+      b.saveTabs(mineB, 0);
+      const seen: number[] = [];
+      a.onTabsChangedElsewhere(() => mineA, (docs) => seen.push(...docs.map((d) => d.circuit.parts.length)));
+      a.takeInStorageEvent();
+      expect(seen).toEqual([4]);
+      // Reported once; A applies it and its next save does not write an old copy.
+      a.takeInStorageEvent();
+      expect(seen).toEqual([4]);
+      mineA[0].circuit = board(4).circuit;
+      a.saveTabs(mineA, 0);
+      expect(parts()).toEqual([4]);
+      // Now A edits, and B changes the board again: A keeps its edit, and its save is the one that stays.
+      mineA[0].circuit = board(6).circuit;
+      b.saveTabs([{ ...mineB[0], circuit: board(9).circuit }], 0);
+      expect(a.takeInChanges(mineA)).toEqual([]);
+      a.saveTabs(mineA, 0);
+      expect(parts()).toEqual([6]);
+    });
+
     it('does not pass a preview tab to the other page', async () => {
       data.delete('micro-lab.tabs');
       const a = await page();

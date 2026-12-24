@@ -3000,6 +3000,40 @@ store.onTabsOpenedElsewhere((docs) => {
   tabs.push(...docs.map(tabOf));
   renderTabs();
 });
+// Another page of the app changed a board that this page only looked at: it is loaded again. A board with edits here
+// stays as it is (the next save of this page writes it, the last to save wins).
+store.onTabsChangedElsewhere(
+  () => tabs.map((tab) => tab.doc),
+  (fresh) => {
+    for (const theirs of fresh) {
+      const tab = tabs.find((it) => it.doc.tabId === theirs.tabId);
+      if (!tab) continue;
+      Object.assign(tab.doc, { chipId: theirs.chipId, name: theirs.name, circuit: theirs.circuit, dirty: theirs.dirty });
+      const shown = tab === tabs[active];
+      if (shown) {
+        history = [];
+        future = [];
+        inside = [];
+        drag = null;
+        selected = new Set([...selected].filter((id) => doc.circuit.parts.some((p) => p.id === id)));
+        if (coding && !doc.circuit.parts.some((p) => p.id === coding)) coding = null;
+        prune(doc.circuit);
+        rebuild();
+        sim.setGateDelay(gateDelay, variation, byKind);
+        glow.clear();
+        // The simulation starts over, so say it instead of changing the board under the user's eyes.
+        notify(t('boardChangedElsewhere', { name: nameOf(doc) || t('untitled') }));
+      } else {
+        tab.history = [];
+        tab.future = [];
+        tab.sim = undefined;
+        if (tab.coding && !tab.doc.circuit.parts.some((p) => p.id === tab.coding)) tab.coding = null;
+      }
+    }
+    render();
+    renderTabs();
+  },
+);
 // Another page of the app saved to the library: take it in and draw it.
 store.onLibraryChanged(chipsChanged);
 translate();

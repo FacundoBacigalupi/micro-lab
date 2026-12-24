@@ -474,9 +474,42 @@ export function takeInTabs(): Doc[] {
   if (fresh.length) onTabsFromOtherPage?.(fresh);
   return fresh;
 }
+
+/**
+ * The stored copies of the boards this page holds that another page changed since, for the boards that were not edited
+ * here (the copy this page last read or wrote is still what it has). Each one is now the copy this page knows, so the
+ * same change is reported once. A board with edits here is left alone, and the next save of this page writes it (the
+ * last to save wins), so no local edit is lost.
+ */
+export function takeInChanges(open: Doc[]): Doc[] {
+  const stored = new Map((readTabs()?.docs ?? []).map((d) => [d.tabId!, d]));
+  const changed: Doc[] = [];
+  for (const doc of open) {
+    const theirs = doc.tabId ? stored.get(doc.tabId) : undefined;
+    if (!theirs || doc.preview || fingerprint(doc) !== tabBase.get(doc.tabId!) || fingerprint(theirs) === fingerprint(doc)) continue;
+    tabBase.set(doc.tabId!, fingerprint(theirs));
+    changed.push(theirs);
+  }
+  return changed;
+}
+
+let openBoards: (() => Doc[]) | undefined;
+let onBoardsChanged: ((docs: Doc[]) => void) | undefined;
+/** Called with the stored copy of each open board that another page changed and this page had not edited (see `takeInChanges`). */
+export function onTabsChangedElsewhere(open: () => Doc[], callback: (docs: Doc[]) => void): void {
+  openBoards = open;
+  onBoardsChanged = callback;
+}
+/** The work of the `storage` event on the boards, apart so that a test can call it. */
+export function takeInStorageEvent(): void {
+  takeInTabs();
+  if (!openBoards) return;
+  const changed = takeInChanges(openBoards());
+  if (changed.length) onBoardsChanged?.(changed);
+}
 if (typeof addEventListener === 'function') {
   addEventListener('storage', (event) => {
-    if (event.key === TABS_KEY) takeInTabs();
+    if (event.key === TABS_KEY) takeInStorageEvent();
   });
 }
 
