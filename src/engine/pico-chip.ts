@@ -8,6 +8,26 @@ import { SpiBus, waveform, type SpiDevice } from './spi';
 
 const FLASH_START = 0x10000000;
 
+/** Where the two stubs of the flash routines write (SIO offsets the chip does not use): erase takes two stores, program three. */
+const ERASE_PORT = 0x1f0;
+const PROGRAM_PORT = 0x200;
+
+/**
+ * The boot ROM, with `flash_range_erase` and `flash_range_program` (the entries 'RE' and 'RP' of its function table, at 0x237c and 0x23c4) replaced by
+ * stubs that store their arguments in the SIO. The real routines drive the flash chip through the SSI, which the emulator does not model (writes to
+ * it do nothing), so `EEPROM.commit()`, LittleFS and the like seemed to work and kept nothing. The Pico constructor does the work when the last
+ * store arrives. The other routines (connect, exit XIP, flush, enter XIP) are left as they are: they only talk to the SSI, which accepts it.
+ */
+function withFlashRoutines(rom: Uint32Array): Uint32Array {
+  const patched = Uint32Array.from(rom);
+  const sio = 0xd0000000;
+  // flash_range_erase(addr, count, ...): ldr r3, [pc, #4]; str r0, [r3]; str r1, [r3, #4]; bx lr; then the address of the port.
+  patched.set([0x60184b01, 0x47706059, (sio + ERASE_PORT) >>> 0], 0x237c >> 2);
+  // flash_range_program(addr, data, count): ldr r3, [pc, #8]; str r0, [r3]; str r1, [r3, #4]; str r2, [r3, #8]; bx lr; nop; then the address of the port.
+  patched.set([0x60184b02, 0x609a6059, 0x46c04770, (sio + PROGRAM_PORT) >>> 0], 0x23c4 >> 2);
+  return patched;
+}
+
 /**
  * An emulated Raspberry Pi Pico (RP2040, ARM Cortex-M0+, 125 MHz at first and then the system clock the program sets). The program is the flash image
  * as little-endian 32-bit words, which start at 0x10000000 with the second stage boot loader.
@@ -33,6 +53,29 @@ export class Pico implements Mcu {
   fast = true;
   /** The length of one cycle of the system clock: 8 ns at 125 MHz at first, and whatever the program sets (the usual sketch asks for 200 MHz). */
   private cycleNanos: number;
+  /**
+   * The last 4 kB of the 2 MB of flash, where arduino-pico keeps `EEPROM.commit()` (the board's `FS` size is 0): the board keeps it when it is given
+   * another program, as the flash of the chip does (the simulator copies it over, as it does for the EEPROM of the Uno).
+   */
+  get eeprom(): Uint8Array {
+    return this.chip.flash.subarray(0x200000 - 4096, 0x200000);
+  }
+
+  /** What `flash_range_erase` does: the sectors from `offset` (from the start of the flash) read as 0xFF again. */
+  private eraseFlash(offset: number, count: number): void {
+    const flash = this.chip.flash;
+    if (offset >= flash.length) return;
+    flash.fill(0xff, offset, Math.min(flash.length, offset + count));
+    this.fastPath.invalidate(FLASH_START + offset, count);
+  }
+
+  /** What `flash_range_program` does: bytes from the RAM at `from` go to the flash at `offset`; a program can only clear bits, as on the chip. */
+  private programFlash(offset: number, from: number, count: number): void {
+    const flash = this.chip.flash;
+    for (let i = 0; i < count && offset + i < flash.length; i++) flash[offset + i] &= this.chip.readUint8((from + i) >>> 0);
+    this.fastPath.invalidate(FLASH_START + offset, count);
+  }
+
   /** The fast path for the simple instructions of a busy loop. */
   private readonly fastPath: PicoFast;
 
@@ -43,7 +86,7 @@ export class Pico implements Mcu {
     this.chip = new RP2040();
     // The emulator reports every register it does not model, which is most of them and not useful here.
     this.chip.logger = { debug() {}, info() {}, warn() {}, error() {} };
-    this.chip.loadBootrom(bootromB1);
+    this.chip.loadBootrom(withFlashRoutines(bootromB1));
     this.clock = this.chip.clock as unknown as SimClock;
     this.cycleNanos = 1e9 / this.chip.clkSys;
     this.chip.addClockListener((hz) => (this.cycleNanos = this.fastPath.cycleNanos = 1e9 / hz));
@@ -66,8 +109,14 @@ export class Pico implements Mcu {
     // bits of FIFO_ST (offset 0x50, write any value) when it starts, which does nothing here and which the chip accepts: ignore it quietly.
     const sio = this.chip.sio as unknown as { writeUint32(offset: number, value: number): void };
     const writeSio = sio.writeUint32.bind(sio);
+    const stored: number[] = [];
     sio.writeUint32 = (offset, value) => {
-      if (offset !== 0x50) writeSio(offset, value);
+      if (offset === ERASE_PORT || offset === ERASE_PORT + 4 || (offset >= PROGRAM_PORT && offset <= PROGRAM_PORT + 8)) {
+        // The arguments of a flash routine (see `withFlashRoutines`): the last store does the work.
+        stored[offset] = value >>> 0;
+        if (offset === ERASE_PORT + 4) this.eraseFlash(stored[ERASE_PORT], stored[ERASE_PORT + 4]);
+        else if (offset === PROGRAM_PORT + 8) this.programFlash(stored[PROGRAM_PORT], stored[PROGRAM_PORT + 4], stored[PROGRAM_PORT + 8]);
+      } else if (offset !== 0x50) writeSio(offset, value);
     };
     // Starts at the second stage loader, as the boot ROM would leave it.
     this.chip.core.PC = FLASH_START;
