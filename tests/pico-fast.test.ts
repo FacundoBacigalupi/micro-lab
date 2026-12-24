@@ -505,7 +505,7 @@ describe('Pico fast path against the full decoder', () => {
   });
 
   it('takes timer interrupts in the middle of a compiled loop', { timeout: 300_000 }, () => {
-    // The vector table is at 0x100; alarm 0 of the timer goes off about every 29 Âµs and its handler counts in RAM. The main loop keeps computing.
+    // The vector table is at 0x100; alarm 0 of the timer goes off about every 29 us and its handler counts in RAM. The main loop keeps computing.
     const TIMER = 0x40054000;
     const code: number[] = new Array(0xe0).fill(t.nop());
     const at = (n: number) => FLASH + n * 2;
@@ -607,6 +607,51 @@ describe('Pico fast path against the full decoder', () => {
     expect(changes).toBeGreaterThan(100);
   });
 
+  it('cuts a chain of blocks at 48 deep: the stack stays small, and the result is the one of the full decoder', { timeout: 120_000 }, () => {
+    // A ring of blocks: each one ends with a jump back to the one below it, and the lowest jumps forward to the highest, so that every block
+    // calls the next from its own end for as long as the slice lasts (tens of thousands of blocks). Without a cap the calls nest until the stack is gone.
+    const BLOCKS = 6;
+    const base = 0x40;
+    const start = (k: number) => base + (BLOCKS - 1 - k) * 0x10;
+    const code: number[] = new Array(0x200).fill(t.nop());
+    code[0] = t.b(FLASH, FLASH + start(0) * 2);
+    for (let k = 0; k < BLOCKS; k++) {
+      const at = start(k);
+      code[at] = t.adds(0, 0, 1);
+      code[at + 1] = t.addi8(1, k + 1);
+      code[at + 2] = t.alu(1, 1, 0);
+      code[at + 3] = t.adds(2, 2, 1);
+      const to = start((k + 1) % BLOCKS);
+      code[at + 4] = t.b(FLASH + (at + 4) * 2, FLASH + to * 2);
+    }
+    const program = words(code);
+    const slices = [0.3, 0.6, 1.0, 2.0];
+    let deepest = 0;
+    let calls = 0;
+    const watch = (chip: Inner) => {
+      // The blocks are looked up in this array every time one goes on into the next, so a wrapper in it sees the whole chain.
+      const blocks = chip.fastPath.blocks as ((room: number, base: number) => number)[];
+      let depth = 0;
+      blocks.forEach((block, index) => {
+        if (typeof block !== 'function') return;
+        blocks[index] = (room, from) => {
+          calls++;
+          deepest = Math.max(deepest, ++depth);
+          const used = block(room, from);
+          depth--;
+          return used;
+        };
+      });
+    };
+    const full = run(program, 'full', slices);
+    const blocks = run(program, 'blocks', slices, { 0: watch });
+    expect(same(blocks)).toEqual(same(full));
+    expect(blocks.blocks).toBeGreaterThanOrEqual(BLOCKS);
+    expect(calls).toBeGreaterThan(1000);
+    // One call from the dispatch loop and 48 more from the blocks themselves.
+    expect(deepest).toBe(49);
+  });
+
   it('stops a chain of blocks where the time of the slice runs out, whichever cycle that is', { timeout: 300_000 }, () => {
     // Each slice ends one cycle (8 ns) after the last, or a little off the grid of cycles, so the end of the slice falls on every instruction of the
     // loop in turn, including the last cycle of the instruction that leaves a block and the very boundary between two blocks.
@@ -673,7 +718,7 @@ describe('Pico fast path against the full decoder', () => {
     put(0xb672); // CPSID i: the alarm that comes while the mask is set is taken at the CPSIE
     put(t.memImm(0x6800, 0, 5, 3)); // r0 = TIMELR
     put(t.addi8(0, 1));
-    put(t.memImm(0x6000, 0, 5, 0x10 / 4)); // ALARM0 = now + 1 µs
+    put(t.memImm(0x6000, 0, 5, 0x10 / 4)); // ALARM0 = now + 1 us
     for (let i = 0; i < 24; i++) put([t.adds(2, 2, 3), t.alu(1, 2, 3), t.lsli(3, 2, 1), t.subi8(3, 1)][i % 4]);
     put(0xb662); // CPSIE i
     for (let i = 0; i < 6; i++) put([t.adds(2, 2, 3), t.alu(1, 2, 3), t.lsli(3, 2, 1)][i % 3]);
