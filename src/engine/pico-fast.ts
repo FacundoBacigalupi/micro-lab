@@ -118,7 +118,7 @@ export class PicoFast {
       ramBytes: this.ram8.length,
       flashBytes: this.flash16.length * 2,
       flash32: this.flash32,
-      arrays: { r: this.r, ram8: this.ram8, ram16: this.ram16, ram32: this.ram32, flash16: this.flash16, flash32: this.flash32, st: this.state, blocks: this.blocks, io: (address, value, kind, spent, room) => this.io(address, value, kind, spent, room), core: this.core, range: this.range, smc: (offset, size) => this.smc(offset, size) },
+      arrays: { r: this.r, ram8: this.ram8, ram16: this.ram16, ram32: this.ram32, flash16: this.flash16, flash32: this.flash32, st: this.state, blocks: this.blocks, io: this.io, core: this.core, range: this.range, smc: (offset, size) => this.smc(offset, size) },
     };
     // A store to the flash through the chip (a program writing its own code, or a copy by the DMA) must not leave stale instructions behind.
     const target = chip as unknown as Record<string, (address: number, value: number) => void>;
@@ -195,7 +195,7 @@ export class PicoFast {
    * the block are left before the next alarm or the end of the slice, as the access may have set an alarm.
    * `kind` is 1 to 3 for a store of a word, halfword or byte, and 4 to 8 for a load of a word, halfword, byte, signed byte and signed halfword.
    */
-  private io(address: number, value: number, kind: number, spent: number, room: number): number {
+  private readonly io = (address: number, value: number, kind: number, spent: number, room: number): number => {
     const { clock, state } = this;
     const cycleNanos = this.cycleNanos;
     // The instruction starts now: the clock goes up to it, by the same sum as ever (the time must come out to the last bit, whatever the path).
@@ -231,7 +231,7 @@ export class PicoFast {
     state[3] = (Math.min(this.end, next !== null ? next.nanos : Infinity) - clock.nanos) / this.cycleNanos + spent;
     if (this.interruptDue() || this.cycleNanos !== cycleNanos) state[6] = 1;
     return result;
-  }
+  };
 
   /**
    * The access itself: the chip's own code, but a word goes straight to the SIO or to the peripheral that owns the page (the chip finds it

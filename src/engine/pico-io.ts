@@ -124,7 +124,7 @@ export class PicoIo {
       }
       if (offset < 0x10 || offset > 0x2c) {
         // The divider and the rest of the SIO never reach a pin (the QSPI pins, which are not in the list the program can see, have no listeners).
-        sio.writeUint32(offset, value);
+        this.writeOther(sio, offset, value);
         return true;
       }
       let out = sio.gpioValue;
@@ -339,7 +339,40 @@ export class PicoIo {
       sio.spinLock |= mask;
       return mask;
     }
+    // The hardware divider (what a sketch uses to print a number): the registers are plain fields.
+    switch (offset) {
+      case 0x60:
+      case 0x68:
+        return sio.divDividend;
+      case 0x64:
+      case 0x6c:
+        return sio.divDivisor;
+      case 0x70:
+        sio.divCSR &= ~0b10;
+        return sio.divQuotient;
+      case 0x74:
+        return sio.divRemainder;
+      case 0x78:
+        return sio.divCSR;
+    }
     return sio.readUint32(offset);
+  }
+
+  /** A store to the SIO that is not a pin output (nothing the pins can see): the divider here, anything else to the library. */
+  private writeOther(sio: RP2040['sio'], offset: number, value: number): void {
+    switch (offset) {
+      case 0x60:
+      case 0x68:
+        sio.divDividend = value;
+        sio.updateHardwareDivider(offset === 0x68);
+        return;
+      case 0x64:
+      case 0x6c:
+        sio.divDivisor = value;
+        sio.updateHardwareDivider(offset === 0x6c);
+        return;
+    }
+    sio.writeUint32(offset, value);
   }
 
   private writeSio(offset: number, value: number): void {
@@ -350,7 +383,7 @@ export class PicoIo {
       return;
     }
     if (offset < 0x10 || offset > 0x2c) {
-      sio.writeUint32(offset, value);
+      this.writeOther(sio, offset, value);
       return;
     }
     const out = sio.gpioValue;

@@ -3,12 +3,13 @@
 //
 //   node scripts/bench-pico.mjs                         # this checkout, 5 rounds
 //   node scripts/bench-pico.mjs --only digitalWrite      # one program (compute, digitalWrite, uart, thumb blink)
-//   node scripts/bench-pico.mjs --rounds 9 --cpu 600    # more rounds, longer runs (CPU milliseconds measured and warmed up)
+//   node scripts/bench-pico.mjs --rounds 9 --cpu 1500  # more rounds, longer runs (CPU milliseconds measured; --warm is the warm-up)
 //   node scripts/bench-pico.mjs --baseline ../old-copy  # interleaved against another checkout (with its own node_modules)
 //
 // The sketches are compiled with arduino-cli (the Pico core must be installed) and cached in the temp folder. Every run is measured as
 // CPU time (process.cpuUsage), the rounds alternate between the checkouts, and the median of each is printed; on a slow, noisy machine
-// single runs vary by half, so trust the ratios and not the absolute numbers.
+// single runs vary by half, so trust the ratios and not the absolute numbers. The warm-up is long on purpose: the code is optimised by the
+// JavaScript engine while it runs, and a page that runs for minutes is in that steady state, which can be twice as fast as the first second.
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -22,9 +23,9 @@ const option = (name, fallback) => {
   return at >= 0 ? args[at + 1] : fallback;
 };
 const rounds = Number(option('rounds', 5));
-const warmCpu = Number(option('warm', 150));
+const warmCpu = Number(option('warm', 1500));
 const only = option('only');
-const measureCpu = Number(option('cpu', 300));
+const measureCpu = Number(option('cpu', 800));
 // No websocket, no file watcher, no dependency scan: this only loads modules.
 const SERVER = { middlewareMode: true, hmr: false, ws: false, watch: null };
 const here = resolve(import.meta.dirname, '..');
