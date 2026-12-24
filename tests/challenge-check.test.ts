@@ -27,6 +27,14 @@ describe('checking a challenge', () => {
     circuit.parts.find((p) => p.id === 'o')!.type = 'and';
     expect(check(find('mux2'), circuit, () => undefined)).toMatchObject({ ok: false, problem: 'wrong' });
   });
+  it('does not accept extra inputs or outputs next to the right ones', () => {
+    const extraIn = mux();
+    extraIn.parts.push(part('e', 'switch', 0, 300, 'EXTRA'));
+    expect(check(find('mux2'), extraIn, () => undefined)).toEqual({ ok: false, problem: 'inputs', expected: 3, found: 4 });
+    const extraOut = mux();
+    extraOut.parts.push(part('q2', 'led', 400, 250, 'Q2'));
+    expect(check(find('mux2'), extraOut, () => undefined)).toEqual({ ok: false, problem: 'outputs', expected: 1, found: 2 });
+  });
   it('falls back to the position when the labels do not match', () => {
     const circuit = mux();
     circuit.parts.forEach((p) => { if (p.type === 'switch') p.label = undefined; });

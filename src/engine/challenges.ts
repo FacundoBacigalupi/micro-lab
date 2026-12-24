@@ -316,7 +316,8 @@ export function gateCount(circuit: Circuit, resolve: ChipResolver, depth = 0): n
 function inOrder(found: Part[], names: string[]): Part[] {
   const norm = (text?: string) => (text ?? '').trim().toLowerCase();
   const byLabel = names.map((name) => found.filter((part) => norm(part.label) === norm(name)));
-  return byLabel.every((list) => list.length === 1) && new Set(byLabel.map((list) => list[0])).size === names.length ? byLabel.map((list) => list[0]) : found;
+  // Only a circuit with exactly the ports the challenge lists is reordered: an extra port stays counted.
+  return found.length === names.length && byLabel.every((list) => list.length === 1) && new Set(byLabel.map((list) => list[0])).size === names.length ? byLabel.map((list) => list[0]) : found;
 }
 
 /** Tries the circuit with every combination of inputs and compares it with the challenge. */
