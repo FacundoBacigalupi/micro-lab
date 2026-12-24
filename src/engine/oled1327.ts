@@ -89,6 +89,8 @@ export class Oled1327 implements I2cDevice {
   }
 
   private data(byte: number): void {
+    // SSD1327 datasheet 9.1.23: while locked there is no memory access either.
+    if (this.locked) return;
     // Which of the two pixels of the byte is the first one: the high half, unless the nibble re-map is on.
     const first = this.remap & 2 ? byte & 0xf : byte >> 4;
     const second = this.remap & 2 ? byte >> 4 : byte & 0xf;
@@ -143,7 +145,7 @@ export class Oled1327 implements I2cDevice {
     else if (opcode === 0xa1) this.startLine = a & 0x7f;
     else if (opcode === 0xa2) this.offset = a & 0x7f;
     else if (opcode === 0xb8) this.table = args.slice();
-    else if (opcode === 0xfd) this.locked = a === 0x16;
+    else if (opcode === 0xfd) this.locked = (a & 4) !== 0;
     this.version++;
   }
 

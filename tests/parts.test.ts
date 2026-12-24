@@ -333,6 +333,19 @@ describe('SSD1327 16-gray OLED screen', () => {
     expect(screen.contrast).toBe(1);
   });
 
+  it('locks on bit 2 of the argument (datasheet 9.1.23) and refuses picture data while locked', () => {
+    const screen = new Oled1327();
+    init(screen);
+    command(screen, 0xfd, 0x06);
+    data(screen, [0xff]);
+    expect([...screen.gray()].every((level) => level === 0)).toBe(true);
+    command(screen, 0x81, 0x01);
+    expect(screen.contrast).toBe(0x80);
+    command(screen, 0xfd, 0x02);
+    command(screen, 0x81, 0x01);
+    expect(screen.contrast).toBe(1);
+  });
+
   it('is drawn by the sketch of the example: the bars, the ramp and the disc, with the contrast moving', { timeout: 120_000 }, () => {
     const example = EXAMPLES.find((e) => e.id === 'ex-oled-gray')!;
     const sim = new Simulator(example.circuit, () => undefined);
