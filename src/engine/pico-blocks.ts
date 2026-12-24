@@ -70,7 +70,7 @@ const MAX_DEPTH = 6;
 const isTerminator = (id: number) => id === Op.Bcc || id === Op.B || id === Op.Bl || id === Op.Bx || id === Op.Blx || id === Op.PopPc || id === Op.Cpsie || id === Op.MsrPm;
 
 /** The instructions of 32 bits: two halfwords. */
-const isWide = (id: number) => id === Op.Bl || id === Op.Barrier || id === Op.MrsIpsr || id === Op.MrsPm || id === Op.MsrPm;
+export const isWide = (id: number) => id === Op.Bl || id === Op.Barrier || id === Op.MrsIpsr || id === Op.MrsPm || id === Op.MsrPm;
 
 /** 0: leaves the flags alone; 1: sets all four; 2: sets some and keeps the rest; 3: reads them and sets all; 4: only reads them. */
 function flagKind(id: number): number {

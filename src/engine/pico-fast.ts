@@ -1,5 +1,5 @@
 import type { RP2040 } from 'rp2040js';
-import { compileBlock, type Block, type BlockEnv } from './pico-blocks';
+import { compileBlock, isWide, type Block, type BlockEnv } from './pico-blocks';
 import { PicoIo } from './pico-io';
 import { CONDITIONS, FLASH_START, HEAD, NEVER, Op, RAM_START } from './pico-ops';
 
@@ -487,8 +487,8 @@ export class PicoFast {
     this.ins[index] = entry;
     this.imm[index] = imm;
     if (inRam) {
-      // Remember where the code is (both halves of a BL), so that a store there is noticed.
-      const halves = id === Op.Bl ? 2 : 1;
+      // Remember where the code is (both halves of a 32-bit instruction), so that a store there is noticed.
+      const halves = isWide(id) ? 2 : 1;
       for (let k = 0; k < halves && ramIndex + k < this.codeMask.length; k++) this.codeMask[ramIndex + k] = 1;
       this.range[0] = Math.min(this.range[0], ramIndex * 2);
       this.range[1] = Math.max(this.range[1], (ramIndex + halves) * 2);

@@ -943,3 +943,43 @@ describe('Pico fast path against the full decoder', () => {
     expect(results[2].blocks).toBeGreaterThan(0);
   });
 });
+
+// Cases found by reading the fast path against the full decoder: each one differed before it was fixed.
+describe('Pico fast path: cases the audit found', () => {
+  const at = (n: number) => FLASH + n * 2;
+  const put32 = (code: number[], slot: number, value: number) => {
+    code[slot] = value & 0xffff;
+    code[slot + 1] = (value >>> 16) & 0xffff;
+  };
+  const threeWays = (program: number[], slices: number[], setup?: (chip: Inner) => void) => {
+    const results = (['full', 'table', 'blocks'] as const).map((way) => run(program, way, slices, {}, setup));
+    expect(same(results[1])).toEqual(same(results[0]));
+    expect(same(results[2])).toEqual(same(results[0]));
+    return results;
+  };
+
+  it('notices a store to the second halfword of a 32-bit instruction in the RAM (MRS)', { timeout: 60_000 }, () => {
+    // A RAM loop reads a special register into r0 with a 32-bit MRS; after 100 turns a halfword store rewrites only the second halfword, so the same
+    // instruction reads another register into r1. Both ways round: PRIMASK to IPSR and back.
+    for (const [first, second] of [[0x8010, 0x8105], [0x8005, 0x8110]]) {
+      const code: number[] = new Array(0x40).fill(t.nop());
+      const lit = (n: number) => 0x20 + n * 2;
+      let s = 0;
+      const put = (v: number) => (code[s++] = v);
+      const load = (rt: number, n: number) => put(t.ldrLit(rt, (at(lit(n)) - ((at(s) + 4) & ~3)) >> 2));
+      load(0, 0);
+      load(3, 1);
+      load(4, 2);
+      put(t.movs(1, 0x55));
+      put(t.movs(2, 0));
+      put(t.bx(0));
+      [RAM + 0x101, second, RAM + 0x106].forEach((v, n) => put32(code, lit(n), v));
+      // At 0x100: add, compare, MRS (two halfwords), a branch that skips the store until the 100th turn, the store, back to the start.
+      const routine = [t.addi8(2, 1), t.cmpi(2, 100), 0xf3ef, first, 0xd100, t.memImm(0x8000, 3, 4, 0), 0xe7f8];
+      const setup = (chip: Inner) => routine.forEach((h, i) => ((chip.chip.sram[0x100 + i * 2] = h & 0xff), (chip.chip.sram[0x101 + i * 2] = h >> 8)));
+      const results = threeWays(words(code), [0.2], setup);
+      // The rewritten instruction ran: it wrote r1 (0 in both ways, as IPSR and PRIMASK are 0 here) over the 0x55 it started with.
+      expect(results[0].registers[1]).toBe(0);
+    }
+  });
+});
