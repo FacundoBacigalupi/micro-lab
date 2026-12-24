@@ -38,6 +38,10 @@ export const oledRows = (rows?: number): 32 | 48 | 64 => (rows === 32 || rows ==
  */
 export class Oled implements I2cDevice {
   readonly address = 0x3c;
+  /** SA0 picks the address: 0x3C when low, 0x3D when high (the Adafruit example for the 128x64 uses 0x3D). */
+  answers(address: number): boolean {
+    return address === 0x3c || address === 0x3d;
+  }
   /** Rows of the screen: 64, or 32 and 48 for the smaller modules, which keep less memory. The 48 one is also 64 columns wide. */
   readonly rows: number;
   /** Columns the screen shows. */

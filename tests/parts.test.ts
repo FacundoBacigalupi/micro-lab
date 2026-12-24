@@ -4,6 +4,8 @@ import { UNO } from '../src/engine/arduino';
 import { Dht11 } from '../src/engine/dht11';
 import { EXAMPLES } from '../src/engine/examples';
 import { Keypad } from '../src/engine/keypad';
+import { I2cBus } from '../src/engine/i2c';
+import { Oled } from '../src/engine/oled';
 import { Oled1327 } from '../src/engine/oled1327';
 import { PICO, PICO_TEST_BLINK, loadPico } from '../src/engine/pico';
 import { Simulator } from '../src/engine/simulator';
@@ -606,5 +608,24 @@ describe('74HC595 with SRCLK and RCLK tied together', () => {
     sim.setSource('clk', false);
     expect(q(0)).toBe(1);
     expect(q(1)).toBe(0);
+  });
+});
+
+describe('SSD1306 address', () => {
+  it('answers at 0x3C and 0x3D (SA0), and takes a write at 0x3D', () => {
+    const screen = new Oled();
+    const bus = new I2cBus();
+    bus.set([screen]);
+    expect([0x3c, 0x3d, 0x3e].map((a) => bus.connect(a, true))).toEqual([true, true, false]);
+    bus.stop();
+    expect(bus.connect(0x3d, true)).toBe(true);
+    bus.write(0x00);
+    bus.write(0xaf);
+    bus.stop();
+    bus.connect(0x3d, true);
+    bus.write(0x40);
+    bus.write(0xff);
+    bus.stop();
+    expect(screen.bitmap().some((b) => b !== 0)).toBe(true);
   });
 });
