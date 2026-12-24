@@ -4,7 +4,7 @@ import { compile, findCli } from '../server/compile';
 import { Attiny85 } from '../src/engine/attiny';
 import { parseHex } from '../src/engine/programs';
 
-type Cpu = { writeData(address: number, value: number): void; readData(address: number): number };
+type Cpu = { cycles: number; writeData(address: number, value: number): void; readData(address: number): number };
 const [TCNT1, OCR1C, OCR1A, TCCR1, PLLCSR, DDRB, TIFR] = [0x4f, 0x4d, 0x4e, 0x50, 0x47, 0x37, 0x58];
 const [LSM, PCKE, PLLE, PLOCK] = [0x80, 4, 2, 1];
 const CYCLE = 1 / 8000; // ms
@@ -31,11 +31,12 @@ function risingEdges(chip: Attiny85, pin: number, cycles: number): number {
 describe('ATtiny85 PLL and the asynchronous clock of timer 1 (sections 6.1.5, 12.1, 12.2.1 and 12.3.9)', () => {
   it('PLOCK rises 100 µs after PLLE and is read only; PLLE off clears it', () => {
     const { chip, cpu } = make();
-    cpu.writeData(PLLCSR, PLLE);
+    cpu.writeData(PLLCSR, PLLE | PLOCK); // PLOCK is read only: writing it does not lock the PLL
     expect(cpu.readData(PLLCSR)).toBe(PLLE);
-    chip.run(chip.time + 700 * CYCLE);
-    expect(cpu.readData(PLLCSR) & PLOCK).toBe(0);
-    chip.run(chip.time + 150 * CYCLE);
+    // Step one cycle at a time: the lock comes exactly 800 CPU cycles (100 µs at 8 MHz) after PLLE was set.
+    const start = cpu.cycles;
+    while (!(cpu.readData(PLLCSR) & PLOCK) && cpu.cycles - start < 2000) chip.run(chip.time + CYCLE / 2);
+    expect(cpu.cycles - start).toBe(800);
     expect(cpu.readData(PLLCSR)).toBe(PLLE | PLOCK);
     cpu.writeData(PLLCSR, PLLE | PLOCK); // PLOCK cannot be written, and writing PLLE again keeps the lock
     expect(cpu.readData(PLLCSR)).toBe(PLLE | PLOCK);
