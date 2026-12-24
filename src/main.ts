@@ -1,5 +1,5 @@
 import { Analyzer, duty } from './engine/analyzer';
-import { modelOf } from './engine/models';
+import { checkProgram, modelOf } from './engine/models';
 import { DETENTS } from './engine/encoder';
 import { oledRows } from './engine/oled';
 import { EXAMPLES } from './engine/examples';
@@ -2371,7 +2371,10 @@ $<HTMLInputElement>('#hex-file').addEventListener('change', async (event) => {
   if (!file || !part) return;
   try {
     // A flash image (.bin) for the Pico, or an Intel .hex for the AVR chips.
-    setProgram(part, 'custom', file.name.toLowerCase().endsWith('.bin') ? wordsOf(new Uint8Array(await file.arrayBuffer())) : parseHex(await file.text()));
+    const code = file.name.toLowerCase().endsWith('.bin') ? wordsOf(new Uint8Array(await file.arrayBuffer())) : parseHex(await file.text());
+    // A program larger than the flash of the chip is refused, not cut.
+    checkProgram(part.type, code);
+    setProgram(part, 'custom', code);
   } catch (error) {
     notify(t('hexFailed', { error: (error as Error).message }), 'error');
   }

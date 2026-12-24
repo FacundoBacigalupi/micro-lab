@@ -1135,6 +1135,8 @@ export const ATTINY85: McuModel = {
   place: (pin, analog) => (analog ? { right: false, row: 1 + pin } : pin >= 3 ? { right: false, row: pin - 3 } : { right: true, row: pin }),
   // Analog channel 1 is PB2, 2 is PB4 and 3 is PB3.
   pinName: (pin, analog) => (analog ? `A${pin}` : `PB${pin}`),
+  // 8 KB of flash: a larger HEX file is refused when it is loaded.
+  flashBytes: 8192,
   fqbn: 'attiny:avr:ATtinyX5:cpu=attiny85,clock=internal8',
   image: 'hex',
   programs: ATTINY_PROGRAMS,

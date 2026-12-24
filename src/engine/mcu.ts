@@ -78,6 +78,8 @@ export interface McuModel {
   i2c?: { sda: PinSpec; scl: PinSpec }[];
   /** The SPI controllers of the chip and the pins each one uses, if the emulator has them. */
   spi?: { mosi: PinSpec; miso: PinSpec; sck: PinSpec }[];
+  /** The size of the program memory in bytes, when a program that is larger must be refused instead of cut. */
+  flashBytes?: number;
   /** Board identifier that `arduino-cli` compiles for. */
   fqbn: string;
   /** What the compiler gives back: an Intel `.hex` (AVR) or a flash image `.bin` (RP2040). */
@@ -108,4 +110,11 @@ const STANDARD_BAUDS = [300, 1200, 2400, 4800, 9600, 14400, 19200, 28800, 38400,
 export function standardBaud(rate: number): number {
   const near = STANDARD_BAUDS.find((b) => Math.abs(b - rate) <= b * 0.03);
   return near ?? Math.round(rate);
+}
+
+/** Throws a readable error if a program (flash words) is larger than the memory of the chip, instead of letting the chip run a cut copy of it. */
+export function checkFits(model: McuModel | undefined, words: number[]): void {
+  if (model?.flashBytes && words.length * 2 > model.flashBytes) {
+    throw new Error(`The program does not fit in an ${model.title}: it has ${words.length * 2} bytes and the chip has ${model.flashBytes}`);
+  }
 }
