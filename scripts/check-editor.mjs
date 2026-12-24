@@ -1275,6 +1275,48 @@ await section('Windows, dialogs, menus and tabs', async () => {
   log(await ev(`!!document.querySelector('#palette [data-type="and"]') && !document.querySelector('[role=alert]')`), 'and the reset starts it again');
 });
 
+await section('Another page changes a chip this board uses', async () => {
+  // The other page is played by the storage: its write and the event the browser sends to this page.
+  const sw = (id, y) => ({ id, type: 'switch', x: 0, y, label: id, on: true });
+  const led = (id, y, x = 200) => ({ id, type: 'led', x, y, label: id });
+  const w = (id, a, ap, b, bp) => ({ id, from: { part: a, pin: ap }, to: { part: b, pin: bp } });
+  const chip = { id: 'k3', name: 'K3', circuit: { parts: [sw('a', 0), sw('b', 60), led('oa', 0), led('ob', 60)], wires: [w('1', 'a', 0, 'oa', 0), w('2', 'b', 0, 'ob', 0)] } };
+  const board = { parts: [sw('s1', 0), sw('s2', 60), { id: 'u', type: 'chip:k3', x: 200, y: 0 }, led('l1', 0, 500), led('l2', 60, 500)], wires: [w('i0', 's1', 0, 'u', 0), w('i1', 's2', 0, 'u', 1), w('o0', 'u', 0, 'l1', 0), w('o1', 'u', 1, 'l2', 0)] };
+  await send('Page.navigate', { url: 'about:blank' });
+  await wait(400);
+  await send('Storage.clearDataForOrigin', { origin: new globalThis.URL(PAGE).origin, storageTypes: 'all' });
+  // From a file of the site that is no app, so that leaving it saves nothing over what is set here.
+  await send('Page.navigate', { url: new globalThis.URL('icon.png', PAGE).href });
+  await wait(400);
+  await ev(`localStorage.setItem('micro-lab.library', ${JSON.stringify(JSON.stringify([chip]))}); localStorage.setItem('micro-lab.tabs', ${JSON.stringify(JSON.stringify({ docs: [{ chipId: null, name: 'b', dirty: true, tabId: 't0', circuit: board }], active: 0 }))}); 1`);
+  await send('Page.navigate', { url: PAGE });
+  await ready();
+  const wires = () => ev(`document.querySelectorAll('#scene [data-wire]').length`);
+  const storedWires = () => ev(`JSON.parse(localStorage.getItem('micro-lab.tabs')).docs[0].circuit.wires.length`);
+  const lit = () => ev(`[...document.querySelectorAll('#scene .part')].filter(g=>g.querySelector('.led-on')).length`);
+  log((await wires()) === 4 && (await lit()) === 2, 'the board with the chip starts with 4 wires and 2 lights on (' + (await wires()) + ', ' + (await lit()) + ')');
+  // A name being typed in the panel while the other page saves.
+  await ev(`document.querySelector('#palette [data-type="chip:k3"]').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,clientX:200,clientY:200})); 1`);
+  await wait(200);
+  await ev(`[...document.querySelectorAll('.menu-item span')].find(s=>/Rename|Renombrar/.test(s.textContent))?.parentElement.click(); 1`);
+  await wait(200);
+  await ev(`(()=>{const i=document.querySelector('input.inline');i.value='Half typed';return 1})()`);
+  // The other page removes the first pin of the chip (a gap stays in its place).
+  const gapped = { ...chip, circuit: { parts: [sw('b', 60), led('ob', 60)], wires: [w('2', 'b', 0, 'ob', 0)] }, ports: { inputs: ['', 'b'], outputs: ['', 'ob'] } };
+  await ev(`localStorage.setItem('micro-lab.library', ${JSON.stringify(JSON.stringify([gapped]))}); dispatchEvent(new StorageEvent('storage',{key:'micro-lab.library'})); 1`);
+  await wait(500);
+  log((await ev(`document.querySelector('input.inline')?.value`)) === 'Half typed', 'a name being typed in the panel is not replaced when the other page saves');
+  log((await wires()) === 2 && (await lit()) === 1, 'the wires on the pin the other page removed are gone and its light is off (' + (await wires()) + ' wires, ' + (await lit()) + ' on)');
+  await key('Escape', 'Escape');
+  // Undo goes back to a board from before the pin was removed: its wires do not come back.
+  await place('and');
+  await ev(`document.activeElement && document.activeElement.blur()`);
+  await key('z', 'KeyZ', 2);
+  log((await wires()) === 2, 'undo does not bring back wires to the pin that is gone (' + (await wires()) + ')');
+  await key('y', 'KeyY', 2);
+  log((await wires()) === 2, 'nor does redo (' + (await wires()) + ')');
+});
+
 // A filter that matches no section ran nothing: that is not a pass.
 if (process.env.CHECK_ONLY && !ran) log(false, 'CHECK_ONLY=' + process.env.CHECK_ONLY + ' matched no section, so nothing was checked');
 const shot = await send('Page.captureScreenshot', { format: 'png' });
