@@ -425,7 +425,11 @@ export class Simulator {
     const ref = part.program === 'custom' && !part.code?.length ? part.codeRef : undefined;
     const program = part.program === 'custom' ? (part.code ?? []) : (model.programs[part.program ?? model.defaultProgram] ?? model.programs[model.defaultProgram]);
     const key = `${path} ${ref ?? program.join()}`;
-    const arduino = previous?.boards.find((b) => b.key === key)?.arduino ?? model.create(program, this.time, ref);
+    const kept = previous?.boards.find((b) => b.key === key)?.arduino;
+    const arduino = kept ?? model.create(program, this.time, ref);
+    // A board flashed with another program keeps its EEPROM, as the chip does; another model starts empty.
+    const before = previous?.boards.find((b) => b.path === path && b.model === model)?.arduino.eeprom;
+    if (!kept && before && arduino.eeprom?.length === before.length) arduino.eeprom.set(before);
     const board: Board = {
       key,
       path,

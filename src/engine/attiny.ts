@@ -127,6 +127,7 @@ export class Attiny85 implements Mcu {
   private cpu: CPU;
   private port: AVRIOPort;
   private adc: AVRADC;
+  readonly eeprom: Uint8Array;
   onChange: (time: number) => void = () => {};
   /** The chip has no serial port: this is what a sketch sends with a serial port made in software (see `watchSerial`), the latest part of it. */
   get serial(): string {
@@ -165,7 +166,9 @@ export class Attiny85 implements Mcu {
       },
     });
     // 512 bytes of EEPROM, at a clock of 8 MHz: 1.8 ms for each of the erase and the write.
-    new AVREEPROM(this.cpu, new EEPROMMemoryBackend(512), eeprom);
+    const memory = new EEPROMMemoryBackend(512);
+    this.eeprom = memory.memory;
+    new AVREEPROM(this.cpu, memory, eeprom);
     this.startTimer1();
     this.startUsi();
     this.startPinInterrupts();

@@ -20,6 +20,8 @@ export interface Mcu {
   readonly serial: string;
   /** The baud rate the program set for its serial port, or 0 while it has not set one (or it is not known). */
   readonly baud?: number;
+  /** The bytes of the chip's own EEPROM, when it has one: a board that is flashed with another program keeps them, as the chip does. */
+  readonly eeprom?: Uint8Array;
   /** Called when an output pin changes, with the time it happened. */
   onChange: (time: number) => void;
   /** Only the lines of a bus moved (I²C or SPI): the circuit may look at just those pins, which is much cheaper than `onChange`. */
