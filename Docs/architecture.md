@@ -51,6 +51,18 @@ A chip is a saved circuit referenced as `chip:<id>`, not a copy. Its pins come f
 
 A* over a 10 px grid. Parts are obstacles, turns and crossings cost extra, wires from the same output share their path and wires from different outputs avoid overlapping. Each wire is searched first in a window of 8 cells around its two ends and the window widens only if there is no way through (a walled-in pin, which has no way at all, used to flood the whole board: it was most of the time of `ex-cpu-jump`, 2.1 s down to about 0.45 s). The cell next to a pin is always free, even inside the margin of a neighbouring part. Results are cached until the geometry changes. Pins must therefore sit on multiples of 10.
 
+## What the editor keeps between frames
+
+The board is drawn again up to 20 times a second, so what does not change between two draws is kept (measured on 2026-12-24 with a forced `render()` in headless Edge, median, noisy machine: `ex-cpu-ram` 51 to 17 ms, `ex-cpu-jump` 21 to 9 ms, `ex-rom-8` 10 to 5 ms; opening `ex-cpu-ram` 950 to 770 ms; the routes of all 70 examples are byte for byte the same):
+
+- `netJunctions` (`router.ts`): the junction dots of each net, until the routes (the `routed.paths` map) are replaced. While a part is dragged the routes come in a new map each time, so nothing stale is shown.
+- `pinsFor` (`draw.ts`): the pins of each part type, and of each saved chip while it is the same object (saving a chip stores a new one, so the pins follow). `size()` and `pinPosition()` ask for them once per pin.
+- `resolve` (`store.ts`): the examples by id, and the extension chips until a pack is installed or removed.
+- The channels of the analyzer and the LEDs that are sampled (`watched()` in `main.ts`): looked up once per simulation and per `render()`, not on every edge; the waves redraw at most every 33 ms.
+- The code panel (`paintCode`): colours, line numbers and marks are painted when the board, the text, the language or the view changed.
+
+The router (`router.ts`) marks which entries of its search table belong to the current search instead of clearing them for each wire, and numbers the nets so that the search compares integers. It was not made cheaper by changing the search itself: the order in which equal-cost cells are taken decides the routes, and they must stay the same. What is left in a draw of `ex-cpu-ram` is about half in assigning `scene.innerHTML` (the browser parsing the board), which cannot be skipped without changing what is drawn.
+
 ## Storage
 
 `localStorage`: `micro-lab.library` (own chips), `micro-lab.draft` (the board), `micro-lab.language` and `micro-lab.theme`. Exported files are `{ "format": "logic-lab", "version": 1, "chips": [...] }`.

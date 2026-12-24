@@ -24,6 +24,8 @@ Everyone hosts it on their own machine, so it has to be easy to install and open
 
 
 
+- [ ] Editor speed, measured on 2026-12-24 (see «What the editor keeps between frames» in [architecture](Docs/architecture.md)): not done, the wire route key of `wirePaths` is still a `JSON.stringify` of every box and request on each render (about 1 % of a draw of `ex-cpu-ram`, so left alone), `findPart` and `pinPoint` still search the part list per wire end, and `scene.innerHTML` is rebuilt even when nothing changed. Not verified: the Spanish interface (nothing in these changes has text), a board with a very large number of parts, and timings on a normal computer (the numbers above come from a loaded machine and vary by 20-30 % between runs). The commit that sped up the router says 76 examples were compared; it was 70.
+
 ## Known limitations to fix
 
 Left over from the last round of work: each one can be fixed without a design decision.

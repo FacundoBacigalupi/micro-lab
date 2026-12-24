@@ -47,7 +47,7 @@ describe('two pages of the app on one storage', () => {
     expect(JSON.parse(data.get('micro-lab.folders')!)).toEqual(['Two']);
   });
   describe('the open boards', () => {
-    const doc = (name: string) => ({ chipId: null, name, circuit: { parts: [{ id: 'p', type: 'and', x: 0, y: 0 }], wires: [] }, dirty: true });
+    const doc = (name: string) => ({ chipId: null, name, circuit: { parts: [{ id: 'p', type: 'and' as const, x: 0, y: 0 }], wires: [] }, dirty: true });
     const names = () => (JSON.parse(data.get('micro-lab.tabs')!).docs as { name: string }[]).map((d) => d.name).sort();
 
     it('keeps the boards of both pages when each saves', async () => {
