@@ -52,7 +52,7 @@ describe('ATtiny85 timer 1 dead time generator (chapter 14)', () => {
     // Right after the PWM goes high: OC1A is still low for 4 cycles. After the fall at 50: /OC1A waits 6 cycles.
     const second = levels.slice(100);
     const risesAt = second.findIndex(([a]) => a === 1);
-    const invRisesAt = second.findIndex(([a, b], i) => i > 50 && b === 1);
+    const invRisesAt = second.findIndex(([, b], i) => i > 50 && b === 1);
     expect(risesAt).toBeGreaterThanOrEqual(2);
     expect(risesAt).toBeLessThanOrEqual(5);
     expect(invRisesAt - 50).toBeGreaterThanOrEqual(4);
