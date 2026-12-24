@@ -1,9 +1,10 @@
 // Drives the real editor in headless Edge (it needs `npm run dev` on port 5180, or set CHECK_URL to a built copy served somewhere else): places parts, points a note at a pin,
 // frames a selection, resizes the frame and removes the arrow; then drags parts, wires them, undoes and redoes, toggles a
 // switch and deletes. Prints PASS or FAIL for each step.
-// Usage: node scripts/check-editor.mjs [screenshot.png]   (set EDGE to the browser's path if it is somewhere else)
-import { spawn } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
+// Usage: node scripts/check-editor.mjs [screenshot.png]   (without a path the screenshot goes to the temporary folder)
+//     (set EDGE to the browser's path if it is somewhere else)
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { compilerStatus } from './cores.mjs';
@@ -14,6 +15,16 @@ const edge = process.env.EDGE ?? 'C:/Program Files (x86)/Microsoft/Edge/Applicat
 const port = 9300 + Math.floor(Math.random() * 600);
 const profile = mkdtempSync(join(tmpdir(), 'check-editor-'));
 const p = spawn(edge, ['--headless=new', '--remote-debugging-port=' + port, '--window-size=1400,900', '--disable-gpu', '--user-data-dir=' + profile, 'about:blank'], { stdio: 'ignore' });
+// Whatever way the run ends (also process.exit, an exception or Ctrl+C): stop Edge with its child processes and delete the profile.
+const cleanUp = () => {
+  if (process.platform === 'win32') spawnSync('taskkill', ['/PID', String(p.pid), '/T', '/F'], { stdio: 'ignore' });
+  else p.kill();
+  try {
+    rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  } catch {}
+};
+process.on('exit', cleanUp);
+for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => process.exit(130));
 await new Promise((r) => setTimeout(r, 2500));
 const list = await (await fetch('http://127.0.0.1:' + port + '/json')).json();
 const ws = new WebSocket(list.find((t) => t.type === 'page').webSocketDebuggerUrl);
@@ -939,7 +950,9 @@ await section('Panel keys place a part, and every tab keeps its own selection', 
 });
 
 const shot = await send('Page.captureScreenshot', { format: 'png' });
-(await import('node:fs')).writeFileSync(process.argv[2] ?? 'check-editor.png', Buffer.from(shot.result.data, 'base64'));
-p.kill();
+// Not in the repository folder unless a path is given.
+const picture = process.argv[2] ?? join(tmpdir(), 'check-editor.png');
+writeFileSync(picture, Buffer.from(shot.result.data, 'base64'));
+console.log('Screenshot: ' + picture);
 if (skipped.length) console.log('\n' + skipped.length + ' step(s) SKIPPED, so a green run does not cover them: ' + skipped.join('; '));
 process.exit(failed ? 1 : 0);
