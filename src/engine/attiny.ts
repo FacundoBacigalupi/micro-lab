@@ -1,4 +1,4 @@
-import { AVRADC, AVRIOPort, AVRTimer, ADCMuxInputType, ADCReference, avrInstruction, CPU, PinState, timer0Config, type ADCConfig, type AVRPortConfig, type AVRTimerConfig } from 'avr8js';
+import { AVRADC, AVREEPROM, AVRIOPort, EEPROMMemoryBackend, eepromConfig, AVRTimer, ADCMuxInputType, ADCReference, avrInstruction, CPU, PinState, timer0Config, type ADCConfig, type AVRPortConfig, type AVRTimerConfig } from 'avr8js';
 import { I2cBus, type I2cDevice } from './i2c';
 import { SpiBus, type SpiDevice } from './spi';
 import type { Mcu, McuModel } from './mcu';
@@ -58,6 +58,9 @@ const adc: ADCConfig = {
   // REFS1:0 = 00 is Vcc; 01 is the AREF pin; 10 is the internal 1.1 V.
   adcReferences: [ADCReference.AVCC, ADCReference.AREF, ADCReference.Internal1V1, ADCReference.Internal1V1],
 };
+
+/** The EEPROM (datasheet DS40002196, section 5.3): EECR, EEDR, EEARL and EEARH are I/O 0x1C to 0x1F; the ready interrupt is vector 6. */
+const eeprom = { ...eepromConfig, eepromReadyInterrupt: 0x06, EECR: 0x3c, EEDR: 0x3d, EEARL: 0x3e, EEARH: 0x3f, eraseCycles: 14400, writeCycles: 14400 };
 
 /**
  * Timer 1 of the ATtiny85, as far as PWM on PB4 (OC1B) and PB1 (OC1A) goes. Registers, in the data space: TCCR1 0x50
@@ -132,6 +135,8 @@ export class Attiny85 implements Mcu {
       if (interrupt.address === timer0.compAInterrupt && interrupt.flagRegister === timer0.TIFR) this.compareMatch();
     };
     this.adc = new AVRADC(this.cpu, adc);
+    // 512 bytes of EEPROM, at a clock of 8 MHz: 1.8 ms for each of the erase and the write.
+    new AVREEPROM(this.cpu, new EEPROMMemoryBackend(512), eeprom);
     this.startTimer1();
     this.startUsi();
     this.port.addListener(() => {

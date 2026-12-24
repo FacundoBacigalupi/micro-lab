@@ -1,6 +1,7 @@
 import {
   adcConfig,
   AVRADC,
+  AVREEPROM,
   AVRIOPort,
   AVRSPI,
   AVRTimer,
@@ -8,6 +9,7 @@ import {
   AVRUSART,
   avrInstruction,
   CPU,
+  EEPROMMemoryBackend,
   PinState,
   portBConfig,
   portCConfig,
@@ -108,6 +110,8 @@ export class Arduino implements Mcu {
     this.portD = new AVRIOPort(this.cpu, portDConfig);
     this.portC = new AVRIOPort(this.cpu, portCConfig);
     this.adc = new AVRADC(this.cpu, adcConfig);
+    // 1 kB of EEPROM: without the peripheral EEPE never clears and EEPROM.write() waits forever.
+    new AVREEPROM(this.cpu, new EEPROMMemoryBackend(1024));
     // Arduino's delay() and serial functions need these to make progress.
     for (const config of [timer0Config, timer1Config, timer2Config]) new AVRTimer(this.cpu, config);
     const twi = new AVRTWI(this.cpu, twiConfig, CYCLES_PER_MS * 1000);
