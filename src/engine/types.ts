@@ -31,6 +31,8 @@ export interface Part {
   rows?: number;
   /** The controller of an OLED screen: the SSD1306 by default, or the SH1106 (132 columns of memory, page mode only), the SSD1309 or the SSD1305. */
   controller?: 'sh1106' | 'ssd1309' | 'ssd1305';
+  /** I²C address of an OLED screen: 0x3C (the default) or 0x3D, as the SA0 pin of the chip picks it. */
+  address?: number;
   /** Size of a frame. */
   w?: number;
   h?: number;

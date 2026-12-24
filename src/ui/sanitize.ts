@@ -14,7 +14,7 @@ const CONTROLLERS = ['sh1106', 'ssd1309', 'ssd1305'];
 export function cleanPart(raw: unknown): Part | null {
   if (!isObject(raw) || typeof raw.id !== 'string' || typeof raw.type !== 'string') return null;
   const part: Part = { id: raw.id, type: raw.type as Part['type'], x: finite(raw.x) ? raw.x : 0, y: finite(raw.y) ? raw.y : 0 };
-  for (const key of ['delay', 'value', 'freq', 'rows', 'w', 'h'] as const) if (finite(raw[key])) part[key] = raw[key];
+  for (const key of ['delay', 'value', 'freq', 'rows', 'address', 'w', 'h'] as const) if (finite(raw[key])) part[key] = raw[key];
   for (const key of ['label', 'program', 'source', 'target', 'codeRef'] as const) if (typeof raw[key] === 'string') part[key] = raw[key];
   if (typeof raw.on === 'boolean') part.on = raw.on;
   if (Array.isArray(raw.code) && raw.code.every(finite)) part.code = raw.code;
