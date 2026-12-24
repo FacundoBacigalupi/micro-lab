@@ -326,25 +326,24 @@ export class Simulator {
     const screens = [...this.devices.values()].filter((entry) => entry.device instanceof Oled || entry.device instanceof Oled1327 || entry.device instanceof Thermometer || entry.device instanceof RealTimeClock);
     const memories = [...this.devices.values()].filter((entry) => entry.device instanceof Eeprom25 || entry.device instanceof OledSpi);
     for (const entry of memories) entry.spi = undefined;
+    // How many inputs are wired to a line, not counting the pin `except`.
+    const readers = (line?: number, except?: string) => (line === undefined ? 0 : [...this.pins].filter(([key, value]) => this.rootOf(value) === line && /:i\d+$/.test(key) && key !== except).length);
     for (const board of this.boards) {
+      const signal = ({ pin, analog }: PinSpec): number | undefined => (analog ? board.analogOut[board.model.analog.indexOf(pin)] : board.outputs[board.model.outputs.indexOf(pin)]);
       board.model.i2c?.forEach((bus, index) => {
-        const signal = ({ pin, analog }: PinSpec): number | undefined => (analog ? board.analogOut[board.model.analog.indexOf(pin)] : board.outputs[board.model.outputs.indexOf(pin)]);
         const sda = signal(bus.sda);
         const scl = signal(bus.scl);
         const wired = screens.filter(({ inputs }) => this.rootOf(inputs[0]) === sda && this.rootOf(inputs[1]) === scl).map(({ device }) => device as Oled | Oled1327 | Thermometer | RealTimeClock);
         board.arduino.attachI2c?.(index, wired);
         // The lines only matter to the circuit if a probe, a gate or the like is wired to them besides the screens.
-        const readers = (line?: number) => (line === undefined ? 0 : [...this.pins].filter(([key, value]) => this.rootOf(value) === line && /:i\d+$/.test(key)).length);
         board.arduino.watchI2c?.(index, readers(sda) > wired.length || readers(scl) > wired.length);
       });
       board.model.spi?.forEach(({ sck, mosi, miso }, index) => {
-        const signal = ({ pin, analog }: PinSpec): number | undefined => (analog ? board.analogOut[board.model.analog.indexOf(pin)] : board.outputs[board.model.outputs.indexOf(pin)]);
         const here = memories.filter(({ inputs }) => this.rootOf(inputs[1]) === signal(sck) && this.rootOf(inputs[2]) === signal(mosi));
         for (const entry of here) entry.spi = { board, bus: index };
         const wired = here.map(({ device }) => device as Eeprom25 | OledSpi);
         board.arduino.attachSpi?.(index, wired);
         // Like I²C: the lines only matter to the circuit if a probe, a gate or the like is wired to them besides the devices.
-        const readers = (line?: number, except?: string) => (line === undefined ? 0 : [...this.pins].filter(([key, value]) => this.rootOf(value) === line && /:i\d+$/.test(key) && key !== except).length);
         const misoIn = `${board.path}:i${board.model.inputs.indexOf(miso.pin)}`;
         const memoriesOut = here.filter(({ output }) => output !== undefined);
         const misoLine = memoriesOut.length ? this.rootOf(memoriesOut[0].output) : this.rootOf(board.inputs[board.model.inputs.indexOf(miso.pin)]);
@@ -480,13 +479,7 @@ export class Simulator {
         if (heard(output)) listened = true;
       }
       // What a memory answers on SO follows the bits as the bus shifts them.
-      for (const { device, output, spi } of this.devices.values()) {
-        if (output === undefined || !spi || spi.board !== board || !(device instanceof Eeprom25)) continue;
-        const level = device.selected() ? (arduino.spiMiso?.(spi.bus) ?? 0) : 0;
-        if (this.values[output] === level) continue;
-        this.set(output, level);
-        if (heard(output)) listened = true;
-      }
+      for (const output of this.driveMemories(board)) if (heard(output)) listened = true;
       if (listened) this.propagate();
       this.onEvent?.();
     };
@@ -714,6 +707,19 @@ export class Simulator {
     this.queued.clear();
   }
 
+  /** Puts the level that each SPI memory answers on its SO pin (of the memories on one board, or of all); returns the signals that changed. */
+  private driveMemories(only?: Board): number[] {
+    const moved: number[] = [];
+    for (const { device, output, spi } of this.devices.values()) {
+      if (output === undefined || !spi || (only && spi.board !== only) || !(device instanceof Eeprom25)) continue;
+      const level = device.selected() ? (spi.board.arduino.spiMiso?.(spi.bus) ?? 0) : 0;
+      if (this.values[output] === level) continue;
+      this.set(output, level);
+      moved.push(output);
+    }
+    return moved;
+  }
+
   /** Settles the gates and the pins of the boards, which depend on each other. */
   private propagate(): void {
     for (let round = 0; round < 8; round++) {
@@ -757,14 +763,7 @@ export class Simulator {
         });
       }
       // What a memory on SPI answers goes out on its SO pin, bit by bit as the bus shifts it.
-      for (const { device, output, spi } of this.devices.values()) {
-        if (output === undefined || !spi || !(device instanceof Eeprom25)) continue;
-        const level = device.selected() ? (spi.board.arduino.spiMiso?.(spi.bus) ?? 0) : 0;
-        if (this.values[output] !== level) {
-          this.set(output, level);
-          changed = true;
-        }
-      }
+      if (this.driveMemories().length) changed = true;
       // The square wave of the clock goes out on its SQW pin.
       for (const { device, output } of this.devices.values()) {
         if (output === undefined || !(device instanceof RealTimeClock)) continue;
@@ -817,22 +816,23 @@ export class Simulator {
 
   private stepDevices(): void {
     for (const { inputs, device } of this.devices.values()) {
-      // A keypad only feels a column that a board really pulls low: one that is an input does not count as low.
       // The knobs of the sensor on one wire give the temperature and the humidity; with nothing wired it keeps its own.
       if (device instanceof Dht11) {
         device.temperatureLevel = inputs[1] ? (this.levels.get(inputs[1]) ?? this.values[inputs[1]] * 1023) : undefined;
         device.humidityLevel = inputs[2] ? (this.levels.get(inputs[2]) ?? this.values[inputs[2]] * 1023) : undefined;
       }
       if (device instanceof Keypad) {
+        // A keypad only feels a column that a board really pulls low: one that is an input does not count as low.
         device.step(inputs.map((signal) => (this.released(signal) ? 1 : this.values[signal])));
         continue;
       }
       // The sensor reads a voltage, not a level: a knob wired to its pin T gives it the whole range; with nothing wired it keeps its own (512).
       if (device instanceof Thermometer) {
         if (inputs[2]) device.level = this.levels.get(inputs[2]) ?? this.values[inputs[2]] * 1023;
+      } else if (device instanceof Ranger && inputs[1]) {
+        // The same for the distance of an ultrasonic sensor; with nothing wired the object stays where it was put (100 cm).
+        device.level = this.levels.get(inputs[1]) ?? this.values[inputs[1]] * 1023;
       }
-      // The same for the distance of an ultrasonic sensor; with nothing wired the object stays where it was put (100 cm).
-      else if (device instanceof Ranger && inputs[1]) device.level = this.levels.get(inputs[1]) ?? this.values[inputs[1]] * 1023;
       // The reset pin of an SPI screen is active low: with no wire on it the screen is not in reset.
       device.step(inputs.map((signal, index) => ((device instanceof OledSpi && index === 4 && !signal) || (device instanceof ShiftRegister && index === 4 && !signal) ? 1 : this.values[signal])), this.time);
     }
