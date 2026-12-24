@@ -7,7 +7,7 @@ export interface Entry {
 
 let box: HTMLElement | null = null;
 
-export function closeQuick(): void {
+function closeQuick(): void {
   box?.remove();
   box = null;
 }
@@ -91,7 +91,13 @@ export function openQuick(entries: Entry[], placeholder: string, none: string): 
   box.addEventListener('pointerdown', (event) => {
     if (event.target === box) closeQuick();
   });
-  input.addEventListener('blur', () => setTimeout(closeQuick, 100));
+  // Only this box: a new one opened within the 100 ms is not its to close.
+  const mine = box;
+  input.addEventListener('blur', () =>
+    setTimeout(() => {
+      if (box === mine) closeQuick();
+    }, 100),
+  );
   document.body.append(box);
   draw();
   input.focus();

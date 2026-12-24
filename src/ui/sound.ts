@@ -45,6 +45,12 @@ export function update(pitches: Map<string, number>): void {
     if (hertz > 0 && enabled) voice.oscillator.frequency.setTargetAtTime(hertz, now, 0.005);
     voice.gain.gain.setTargetAtTime(hertz > 0 && enabled ? 0.04 : 0, now, 0.01);
   }
-  // A buzzer that is gone (another circuit) must not go on sounding.
-  for (const [path, voice] of voices) if (!pitches.has(path)) voice.gain.gain.setTargetAtTime(0, now, 0.01);
+  // A buzzer that is gone (another circuit) must not go on sounding, and its oscillator is let go once it is quiet.
+  for (const [path, voice] of voices) {
+    if (pitches.has(path)) continue;
+    voice.gain.gain.setTargetAtTime(0, now, 0.01);
+    voice.oscillator.stop(now + 0.1);
+    voice.oscillator.onended = () => voice.gain.disconnect();
+    voices.delete(path);
+  }
 }

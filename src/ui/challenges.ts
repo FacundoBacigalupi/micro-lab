@@ -14,6 +14,8 @@ const say = (text: { es: string; en: string }) => text[language];
 
 let bar: HTMLElement | null = null;
 let dialog: HTMLElement | null = null;
+/** Closes the window that is open, taking its key listener with it. */
+let closeDialog: (() => void) | null = null;
 
 /** Closes the bar of the challenge being worked on. */
 export function leaveChallenge(): void {
@@ -74,7 +76,7 @@ function begin(challenge: Challenge, circuit: () => Circuit, load: (challenge: C
 
 /** The window with the list of challenges. */
 export function openChallenges(circuit: () => Circuit, load: (challenge: Challenge) => void): void {
-  dialog?.remove();
+  closeDialog?.();
   dialog = document.createElement('div');
   dialog.className = 'quick';
   dialog.innerHTML = `<div class="quick-box ext"><header><strong></strong><button class="icon close"></button></header><div class="ext-list"></div></div>`;
@@ -85,7 +87,9 @@ export function openChallenges(circuit: () => Circuit, load: (challenge: Challen
     window.removeEventListener('keydown', onKey, true);
     box.remove();
     dialog = null;
+    closeDialog = null;
   };
+  closeDialog = close;
   const onKey = (event: KeyboardEvent) => {
     if (event.key === 'Escape') {
       event.stopPropagation();

@@ -109,10 +109,12 @@ export function exampleOffered(id: string): boolean {
 }
 
 let dialog: HTMLElement | null = null;
+/** Closes the window that is open, taking its key listener with it. */
+let closeDialog: (() => void) | null = null;
 
 /** The window to see, search and turn extensions on and off; `changed` runs after each switch. */
 export function openExtensions(changed: () => void): void {
-  dialog?.remove();
+  closeDialog?.();
   dialog = document.createElement('div');
   dialog.className = 'quick';
   dialog.innerHTML = `<div class="quick-box ext"><header><strong></strong><button class="icon close"></button></header><input autocomplete="off" spellcheck="false" /><div class="ext-list"></div><footer><button class="add-file"></button><input type="file" accept=".json,application/json" hidden /></footer></div>`;
@@ -142,7 +144,9 @@ export function openExtensions(changed: () => void): void {
     window.removeEventListener('keydown', onKey, true);
     box.remove();
     dialog = null;
+    closeDialog = null;
   };
+  closeDialog = close;
   const onKey = (event: KeyboardEvent) => {
     if (event.key === 'Escape') {
       event.stopPropagation();
