@@ -15,7 +15,7 @@ import { Dht11 } from './dht11';
 import { Oled1327 } from './oled1327';
 import { Oled, OledSpi, oledRows } from './oled';
 import { Servo } from './servo';
-import { chipId, chipPorts, GATES, isGate, pinsOf } from './parts';
+import { chipId, chipSlots, GATES, isGate, pinsOf } from './parts';
 import type { ChipResolver, Circuit, Part } from './types';
 
 /** How long a kind of gate takes next to an AND: an inverter is one stage, a NAND or a NOR is a little faster than an AND (which is a NAND and an inverter), an XOR is several stages. */
@@ -375,14 +375,15 @@ export class Simulator {
       if (id !== undefined) {
         const chip = resolve(id);
         if (!chip || stack.has(id)) continue;
-        const ports = chipPorts(chip);
-        // Outer input pin drives the inner switch; inner LED drives the outer output pin.
-        ports.inputs.forEach((inner, i) => this.alias.set(`${path}/${inner.id}:o0`, `${path}:i${i}`));
-        ports.outputs.forEach((inner, i) => {
+        const slots = chipSlots(chip);
+        // Outer input pin drives the inner switch; inner LED drives the outer output pin. A deleted pin (a null) has nothing inside.
+        slots.inputs.forEach((inner, i) => inner && this.alias.set(`${path}/${inner.id}:o0`, `${path}:i${i}`));
+        slots.outputs.forEach((inner, i) => {
+          if (!inner) return;
           this.alias.set(`${path}:o${i}`, `${path}/${inner.id}:i0`);
           pending.push({ key: `${path}:o${i}`, path });
         });
-        for (const inner of ports.inputs) pending.push({ key: `${path}/${inner.id}:o0`, path });
+        for (const inner of slots.inputs) if (inner) pending.push({ key: `${path}/${inner.id}:o0`, path });
         this.build(chip.circuit, resolve, `${path}/`, pending, new Set(stack).add(id));
       } else if (part.type in DEVICES) {
         this.pendingDevices.push({ path, type: part.type as keyof typeof DEVICES, pins: pins.inputs.length, outs: pins.outputs.length, rows: part.rows, controller: part.controller });

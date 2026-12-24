@@ -5,7 +5,7 @@ import { oledRows } from './engine/oled';
 import { EXAMPLES } from './engine/examples';
 import { annotate } from './ui/annotate';
 import { obstacles } from './ui/layout';
-import { chipId, chipPorts, chipUses, isGate, pinsOf } from './engine/parts';
+import { chipId, chipUses, pinOrderAfterSave, isGate, pinsOf } from './engine/parts';
 import { wordsOf } from './engine/pico';
 import { parseHex } from './engine/programs';
 import { Simulator, getWireDelay, setWireDelay } from './engine/simulator';
@@ -115,9 +115,11 @@ const findPart = (id: string) => shownCircuit().parts.find((p) => p.id === id);
 /** Drops wires whose pins no longer exist (a chip changed its pins). */
 function prune(circuit: Circuit): void {
   const pins = new Map(circuit.parts.map((p) => [p.id, pinsOf(p, store.resolve)]));
-  circuit.wires = circuit.wires.filter(
-    (w) => w.from.pin < (pins.get(w.from.part)?.outputs.length ?? 0) && w.to.pin < (pins.get(w.to.part)?.inputs.length ?? 0),
-  );
+  const exists = (part: string, side: 'inputs' | 'outputs', pin: number) => {
+    const found = pins.get(part);
+    return !!found && pin < found[side].length && !found.gaps?.[side].includes(pin);
+  };
+  circuit.wires = circuit.wires.filter((w) => exists(w.from.part, 'outputs', w.from.pin) && exists(w.to.part, 'inputs', w.to.pin));
 }
 
 function rebuild(): void {
@@ -614,15 +616,7 @@ const docName = () => nameOf(doc);
  * so wires that use the chip in other circuits (connected by index) stay in place.
  */
 function keepPinOrder(id: string, circuit: Circuit): ChipDef['ports'] {
-  const old = store.resolve(id);
-  const now = chipPorts({ id, name: '', circuit });
-  const order = (before: Part[], after: Part[]) => {
-    const kept = before.filter((p) => after.some((q) => q.id === p.id)).map((p) => p.id);
-    return [...kept, ...after.filter((p) => !kept.includes(p.id)).map((p) => p.id)];
-  };
-  if (!old) return undefined;
-  const was = chipPorts(old);
-  return { inputs: order(was.inputs, now.inputs), outputs: order(was.outputs, now.outputs) };
+  return pinOrderAfterSave(store.resolve(id), circuit);
 }
 
 function save(asNew: boolean): void {

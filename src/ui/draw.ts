@@ -401,6 +401,8 @@ export function drawPart(part: Part, level: (side: 'i' | 'o', index: number) => 
   for (const side of ['i', 'o'] as const) {
     const names = side === 'i' ? pins.inputs : pins.outputs;
     names.forEach((_, i) => {
+      // A pin deleted from a saved chip leaves its place empty: nothing to see, nothing to wire to.
+      if (pins.gaps?.[side === 'i' ? 'inputs' : 'outputs'].includes(i)) return;
       const p = pinPosition(part, side, i);
       svg += `<circle class="pin ${level(side, i) ? 'high' : ''}" cx="${p.x}" cy="${p.y}" r="5" data-side="${side}" data-pin="${i}"/>`;
     });

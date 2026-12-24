@@ -1,9 +1,11 @@
 import { modelOf } from './models';
-import type { ChipDef, ChipResolver, GateType, Part } from './types';
+import type { ChipDef, ChipResolver, Circuit, GateType, Part } from './types';
 
 export interface Pins {
   inputs: string[];
   outputs: string[];
+  /** Pins of a saved chip that were deleted: their place stays so that the pins after them keep their number, and nothing can be wired to them. */
+  gaps?: { inputs: number[]; outputs: number[] };
 }
 
 export const GATES: Record<GateType, (inputs: number[]) => number> = {
@@ -24,22 +26,49 @@ export function chipId(type: Part['type']): string | undefined {
   return type.startsWith('chip:') ? type.slice(5) : undefined;
 }
 
+/** What `ports` holds in the place of a pin that was deleted from a saved chip. */
+export const GAP = '';
+
 /**
- * The parts inside a chip that act as its pins, in pin order:
- * switches and buttons are inputs, LEDs are outputs, sorted top to bottom
- * unless the chip fixes its own order.
+ * The pins of a chip by number. Switches and buttons are inputs, LEDs are outputs. The order is the one the chip
+ * fixes in `ports` (a pin that was deleted keeps its place as `null`), then the parts the order does not name, top
+ * to bottom. A chip without `ports` is ordered by position alone.
  */
-export function chipPorts(chip: ChipDef): { inputs: Part[]; outputs: Part[] } {
+export function chipSlots(chip: ChipDef): { inputs: (Part | null)[]; outputs: (Part | null)[] } {
   const byPosition = (a: Part, b: Part) => a.y - b.y || a.x - b.x;
   const { parts } = chip.circuit;
-  const ordered = (list: Part[], order?: string[]) => {
+  const slots = (list: Part[], order?: string[]): (Part | null)[] => {
     list.sort(byPosition);
-    return order ? list.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id)) : list;
+    if (!order) return list;
+    // Names in the order that no part has (parts removed before gaps were kept) take no place.
+    const named = order.flatMap((id) => (id === GAP ? [null] : list.filter((p) => p.id === id).slice(0, 1)));
+    return [...named, ...list.filter((p) => !order.includes(p.id))];
   };
   return {
-    inputs: ordered(parts.filter((p) => p.type === 'switch' || p.type === 'button'), chip.ports?.inputs),
-    outputs: ordered(parts.filter((p) => p.type === 'led'), chip.ports?.outputs),
+    inputs: slots(parts.filter((p) => p.type === 'switch' || p.type === 'button'), chip.ports?.inputs),
+    outputs: slots(parts.filter((p) => p.type === 'led'), chip.ports?.outputs),
   };
+}
+
+/** The parts inside a chip that act as its pins, in pin order, without the places left empty. */
+export function chipPorts(chip: ChipDef): { inputs: Part[]; outputs: Part[] } {
+  const { inputs, outputs } = chipSlots(chip);
+  return { inputs: inputs.filter((p): p is Part => p !== null), outputs: outputs.filter((p): p is Part => p !== null) };
+}
+
+/**
+ * The pin order to store when a chip is saved again. A pin that was deleted keeps its place as an empty one, so the
+ * pins after it keep their number and the wires on them (in the circuits that use the chip) stay in place; new pins go last.
+ */
+export function pinOrderAfterSave(old: ChipDef | undefined, circuit: Circuit): ChipDef['ports'] {
+  if (!old) return undefined;
+  const now = chipPorts({ id: old.id, name: '', circuit });
+  const order = (before: (Part | null)[], after: Part[]) => {
+    const kept = before.map((p) => (p && after.some((q) => q.id === p.id) ? p.id : GAP));
+    return [...kept, ...after.filter((p) => !kept.includes(p.id)).map((p) => p.id)];
+  };
+  const was = chipSlots(old);
+  return { inputs: order(was.inputs, now.inputs), outputs: order(was.outputs, now.outputs) };
 }
 
 export function pinsOf(part: Part, resolve: ChipResolver): Pins {
@@ -52,11 +81,17 @@ export function pinsOf(part: Part, resolve: ChipResolver): Pins {
   if (id !== undefined) {
     const chip = resolve(id);
     if (!chip) return { inputs: [], outputs: [] };
-    const ports = chipPorts(chip);
-    return {
-      inputs: ports.inputs.map((p, i) => p.label || `in${i}`),
-      outputs: ports.outputs.map((p, i) => p.label || `out${i}`),
-    };
+    const slots = chipSlots(chip);
+    const gaps = { inputs: [] as number[], outputs: [] as number[] };
+    const names = (list: (Part | null)[], side: 'inputs' | 'outputs', prefix: string) =>
+      list.map((p, i) => {
+        if (p) return p.label || `${prefix}${i}`;
+        gaps[side].push(i);
+        return '';
+      });
+    const inputs = names(slots.inputs, 'inputs', 'in');
+    const outputs = names(slots.outputs, 'outputs', 'out');
+    return gaps.inputs.length || gaps.outputs.length ? { inputs, outputs, gaps } : { inputs, outputs };
   }
   switch (part.type) {
     case 'high':

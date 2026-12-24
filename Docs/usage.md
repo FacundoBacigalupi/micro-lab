@@ -171,14 +171,14 @@ The «Minimal computer» example (under *A computer*, with the gates extension) 
 
 «Save» adds the board to «My circuits». Its switches and buttons become the inputs and its lights the outputs, ordered from top to bottom and named after them.
 
-- «open» loads a chip on the board to see or edit it. Saving it again changes every circuit that uses it. Pins that already existed keep their position in the chip, and new ones are added last, so the wires of the circuits that use it stay connected.
+- «open» loads a chip on the board to see or edit it. Saving it again changes every circuit that uses it. Pins that already existed keep their position in the chip, and new ones are added last, so the wires of the circuits that use it stay connected. A pin you delete from a saved chip leaves an empty place (nothing is drawn there and nothing can be wired to it; the wires that were on it are removed), so the pins after it do not move.
 - Saving an example makes your own copy.
 - A chip cannot be placed inside itself, and cannot be deleted while another one uses it.
 - Double click a chip on the board to see its insides live (read only, including the code and serial monitor of an Arduino in it). The names at the top go back.
 
 ## Saving
 
-The board is kept automatically and your library is stored in the browser, so clearing the site's data erases both. «Export» downloads the library as a JSON file (not the unsaved board) and «Import» adds it, replacing chips with the same id.
+The board is kept automatically and your library is stored in the browser, so clearing the site's data erases both. «Export» downloads the library as a JSON file (not the unsaved board) and «Import» adds it, replacing chips with the same id. Files you import (libraries and extensions) are checked: values of the wrong kind are dropped. Two tabs of the app in the same browser share the library: what one saves is merged with what the other saved, and the other tab shows it at once; the boards that are open are kept per browser, so the last tab to change them wins. If the browser has no room left, a message says that the last change was not saved. If the page cannot start because of a damaged stored value, it offers to reset the open boards (the library is kept).
 
 
 **What is verified and what is an approximation.** No part of this was compared with a real chip or module; what changed is that the points below were checked against the documents, which were read in full text (December 2026). Where the documents say nothing, the code says so in its comments.
