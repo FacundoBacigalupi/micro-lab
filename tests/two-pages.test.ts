@@ -46,6 +46,20 @@ describe('two pages of the app on one storage', () => {
     a.changeFolder('One');
     expect(JSON.parse(data.get('micro-lab.folders')!)).toEqual(['Two']);
   });
+  it('keeps the extensions each page installed, and a removal', async () => {
+    data.delete('micro-lab.user-extensions');
+    const a = await page();
+    const b = await page();
+    const pack = (id: string) => JSON.stringify({ format: 'micro-lab-extension', id, name: id, groups: [{ title: 't', chips: [chip(`c-${id}`)] }] });
+    const ids = () => (JSON.parse(data.get('micro-lab.user-extensions')!) as { id: string }[]).map((e) => e.id).sort();
+    a.installExtension(pack('one'));
+    b.installExtension(pack('two'));
+    expect(ids()).toEqual(['one', 'two']);
+    a.removeExtension('one');
+    b.installExtension(pack('three'));
+    expect(ids()).toEqual(['three', 'two']);
+  });
+
   describe('the open boards', () => {
     const doc = (name: string) => ({ chipId: null, name, circuit: { parts: [{ id: 'p', type: 'and' as const, x: 0, y: 0 }], wires: [] }, dirty: true });
     const names = () => (JSON.parse(data.get('micro-lab.tabs')!).docs as { name: string }[]).map((d) => d.name).sort();

@@ -1225,7 +1225,7 @@ async function compileCode(): Promise<void> {
   if (doc !== board || !doc.circuit.parts.includes(part)) return;
   if (!result.hex && !result.bin) {
     // A sketch that was refused (an #include that leaves the sketch) is told in the language of the page.
-    output.textContent = result.reason ? t(result.reason === 'include' ? 'includeRefused' : 'incbinRefused', { name: result.name ?? '' }) : (result.error ?? t('noCompiler'));
+    output.textContent = result.reason ? t(({ include: 'includeRefused', incbin: 'incbinRefused', other: 'otherRefused', long: 'sketchTooLong' } as const)[result.reason], { name: result.name ?? '' }) : (result.error ?? t('noCompiler'));
     markIssues(part.id, issuesOf(output.textContent));
     return;
   }

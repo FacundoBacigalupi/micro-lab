@@ -88,9 +88,20 @@ const extensionIndex = () => {
   return extensionCache;
 };
 export const extensionChips = (): ChipDef[] => extensionIndex().list;
+/** As the library: what the storage held when this page last read or wrote it, so that a save keeps what another page installed. */
+let extensionsBase = new Map<string, string>(userExtensions.map((e) => [e.id, JSON.stringify(e)]));
 const saveExtensions = () => {
   extensionCache = undefined;
-  return safeSet(USER_EXTENSIONS_KEY, JSON.stringify(userExtensions));
+  const raw = readStored(USER_EXTENSIONS_KEY);
+  const readable = raw === undefined || Array.isArray(raw);
+  const storedList = readable ? readExtensions() : [];
+  if (readable) userExtensions.splice(0, userExtensions.length, ...mergeById(storedList, userExtensions, extensionsBase));
+  if (safeSet(USER_EXTENSIONS_KEY, JSON.stringify(userExtensions))) {
+    extensionsBase = baseOf(userExtensions);
+    return true;
+  }
+  if (readable) extensionsBase = baseOf(storedList);
+  return false;
 };
 
 /** The built-in examples by id: the list never changes after the page loads. */
@@ -137,6 +148,28 @@ export function toggleFavourite(type: string): void {
 let libraryBase = new Map<string, string>(library.map((c) => [c.id, JSON.stringify(c)]));
 
 /**
+ * What is stored merged with what this page has, by `id`: what this page changed since `base` wins; what it deleted
+ * stays deleted; what is new in the storage is kept, and what only this page has is kept unless the other page deleted it.
+ */
+function mergeById<T extends { id: string }>(stored: T[], here: T[], base: Map<string, string>): T[] {
+  const mine = new Map(here.map((c) => [c.id, c]));
+  const merged: T[] = [];
+  const seen = new Set<string>();
+  for (const item of stored) {
+    seen.add(item.id);
+    const mineItem = mine.get(item.id);
+    // Deleted here since the base: gone. Changed here: this page's copy. Otherwise the stored one is the newest.
+    if (!mineItem) {
+      if (base.get(item.id) === undefined) merged.push(item);
+    } else merged.push(JSON.stringify(mineItem) !== base.get(item.id) ? mineItem : item);
+  }
+  // What this page has that the storage lacks: new here, or deleted by the other page while untouched here.
+  for (const item of here) if (!seen.has(item.id) && JSON.stringify(item) !== base.get(item.id)) merged.push(item);
+  return merged;
+}
+const baseOf = <T extends { id: string }>(list: T[]) => new Map(list.map((c) => [c.id, JSON.stringify(c)]));
+
+/**
  * The storage as it is now, merged with this page's changes since `libraryBase`: what this page changed wins. `stored`
  * is what the storage held (null when it cannot be read, which tells nothing: this page's library is kept as it is).
  */
@@ -144,21 +177,7 @@ function mergeLibrary(): { merged: ChipDef[]; stored: Map<string, string> | null
   const raw = readStored(LIBRARY_KEY);
   if (raw === UNREADABLE || (raw !== undefined && !Array.isArray(raw))) return { merged: [...library], stored: null };
   const storedChips = Array.isArray(raw) ? raw.flatMap((c) => cleanChip(c) ?? []) : [];
-  const mine = new Map(library.map((c) => [c.id, c]));
-  const merged: ChipDef[] = [];
-  const seen = new Set<string>();
-  for (const chip of storedChips) {
-    seen.add(chip.id);
-    const mineChip = mine.get(chip.id);
-    const base = libraryBase.get(chip.id);
-    // Deleted here since the base: gone. Changed here: this page's copy. Otherwise the stored one is the newest.
-    if (!mineChip) {
-      if (base === undefined) merged.push(chip);
-    } else merged.push(JSON.stringify(mineChip) !== base ? mineChip : chip);
-  }
-  // Chips this page has that the storage lacks: new here, or deleted by the other page while untouched here.
-  for (const chip of library) if (!seen.has(chip.id) && JSON.stringify(chip) !== libraryBase.get(chip.id)) merged.push(chip);
-  return { merged, stored: new Map(storedChips.map((c) => [c.id, JSON.stringify(c)])) };
+  return { merged: mergeById(storedChips, library, libraryBase), stored: baseOf(storedChips) };
 }
 
 let onQuota: (() => void) | undefined;
