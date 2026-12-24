@@ -371,6 +371,9 @@ export class PicoIo {
         sio.divDivisor = value;
         sio.updateHardwareDivider(offset === 0x6c);
         return;
+      case 0x50:
+        // FIFO_ST: the boot code of the arduino-pico core writes it to clear the sticky flags of the inter-core FIFO, which the library does not have (it would print a warning).
+        return;
     }
     sio.writeUint32(offset, value);
   }

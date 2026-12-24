@@ -235,3 +235,17 @@ describe('the FIFO status register of the SIO', () => {
     warn.mockRestore();
   });
 });
+
+describe('the SIO FIFO status register', () => {
+  it('takes the clearing write of the boot code without the library warning about an invalid address', () => {
+    const chip = new RP2040();
+    const io = new PicoIo(chip, (a, v) => chip.writeUint32(a, v), false);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    io.write(0xd0000050, 0xff);
+    expect(warn).not.toHaveBeenCalled();
+    // Any other address that does not exist still gets the library's own warning.
+    io.write(0xd0000054, 1);
+    expect(warn).toHaveBeenCalledTimes(1);
+    warn.mockRestore();
+  });
+});
