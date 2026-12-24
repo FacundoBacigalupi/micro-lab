@@ -1,9 +1,23 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { EventEmitter } from 'node:events';
 import { homedir, tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
+
+// The compiler writes its temporary folders under tmpdir(): use a folder of this test, so that a folder that cannot be
+// removed (a test makes `rm` fail) is not left behind in the real one.
+const realTemp = mkdtempSync(join(tmpdir(), 'micro-lab-test-'));
+for (const name of ['TMPDIR', 'TMP', 'TEMP']) process.env[name] = realTemp;
+afterAll(() => rmSync(realTemp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+
+/** A home folder for the tests of hidePaths, instead of the real one. */
+let fakeHome: string | undefined;
+vi.mock('node:os', async (original) => {
+  const real = await original<typeof import('node:os')>();
+  return { ...real, homedir: () => fakeHome ?? real.homedir() };
+});
 
 // A fake arduino-cli: counts the installs and lets a test hold them open. Nothing real is installed or compiled.
 const calls: string[][] = [];
@@ -13,6 +27,8 @@ type Done = (error: Error | null, out: { stdout: string; stderr: string }) => vo
 /** The time limit the last compile was given. */
 let compileTimeout: number | undefined;
 let onCompile: ((args: string[], done: Done) => void) | undefined;
+/** What the `config` step of an install does (default: succeeds); a test makes it fail. */
+let onConfig: ((args: string[], done: Done) => void) | undefined;
 vi.mock('node:child_process', () => ({
   execFile: (_file: string, args: string[], options: { timeout?: number; signal?: AbortSignal }, done: Done) => {
     calls.push(args);
@@ -21,6 +37,7 @@ vi.mock('node:child_process', () => ({
     if (args[0] === 'compile') compileTimeout = options.timeout;
     if (args[0] === 'core' && args[1] === 'install') release = () => done(null, { stdout: '', stderr: '' });
     else if (args[0] === 'compile') (onCompile ?? writeOutput)(args, done);
+    else if (args[0] === 'config' && onConfig) onConfig(args, done);
     else done(null, { stdout: '', stderr: '' });
   },
 }));
@@ -47,7 +64,7 @@ vi.mock('node:fs/promises', async (original) => {
   };
 });
 
-const { BODY_TIMEOUT, MAX_COMPILES, MAX_WAITING, compile, handleCompile, handleCore, hidePaths, installCore, unsafeSource } = await import('../server/compile');
+const { BODY_TIMEOUT, MAX_COMPILES, MAX_SOURCE, MAX_WAITING, compile, handleCompile, handleCore, hidePaths, installCore, unsafeSource } = await import('../server/compile');
 
 type Answer = { status: number; body: { error?: string; ok?: boolean }; headers: Record<string, string> };
 /** A request that sends `body` (an object, or the chunks) and a response that records the answer; `response.emit('close')` is the client leaving. */
@@ -90,40 +107,24 @@ afterEach(() => {
   calls.length = 0;
   release = undefined;
   onCompile = undefined;
+  onConfig = undefined;
+  fakeHome = undefined;
   rmFails = 0;
 });
 
 describe('sketches that name files outside the sketch', () => {
-  const bad = [
-    '#include "//host/share/x.h"',
-    '#include "\\\\host\\share\\x.h"',
-    '#include "C:/Windows/x.h"',
-    '#include "/etc/x.h"',
-    '#include "../x.h"',
-    '#include "a/../../x.h"',
-    '#include "..\\x.h"',
-    '  #  include <//host/x.h>',
-    '#include "a\\\n/x.h" \n#include "//h/x.h"',
-    'asm(".incbin \\"//host/share/x.bin\\"");',
-    'asm(".incbin \\"C:/x.bin\\"");',
-    'asm(".incbin \\"\\\\\\\\host\\\\x.bin\\"");',
-    'asm(".incbin \\"../x.bin\\"");',
-    'asm(".incbin \\"a/../../x.bin\\"");',
-  ];
-  it.each(bad)('are refused: %s', (source) => {
-    expect(unsafeSource(source)).toMatch(/not allowed/);
-  });
-
-  it('lets libraries and plain names through', () => {
-    for (const source of ['#include <Servo.h>', '#include "name.h"', '#include <avr/pgmspace.h>', '// "C:/x" is a comment\nvoid setup() {}', 'const char* s = "//host/x.h";']) {
-      expect(unsafeSource(source), source).toBeUndefined();
-    }
+  // The forms that are refused, and the sketches that must pass, are in tests/source-filter.test.ts.
+  it('are refused with the message', () => {
+    expect(unsafeSource('#include "//host/share/x.h"')).toMatch(/not allowed/);
+    expect(unsafeSource('#include "../x.h"')).toMatch(/not allowed/);
+    expect(unsafeSource('#include <Servo.h>\n// "C:/x" is a comment\nvoid setup() {}')).toBeUndefined();
   });
 
   it('compile() answers with the message and runs nothing', async () => {
     const result = await compile('#include "//host/share/x.h"\nvoid setup() {}\nvoid loop() {}');
     expect(result).toEqual({ error: expect.stringContaining('//host/share/x.h'), reason: 'include', name: '//host/share/x.h' });
-    expect(await compile('asm(".incbin \\"../x.bin\\"");\nvoid setup() {}\nvoid loop() {}')).toEqual({ error: expect.stringContaining('.incbin'), reason: 'incbin', name: '../x.bin' });
+    expect(await compile('asm(".incbin \\"../x.bin\\"");\nvoid setup() {}\nvoid loop() {}')).toEqual({ error: expect.stringContaining('incbin'), reason: 'incbin', name: '../x.bin' });
+    expect(await compile('#define H "C:/x/canary.h"\n#include H\nvoid setup() {}\nvoid loop() {}')).toMatchObject({ reason: 'include', name: 'H' });
     expect(calls).toEqual([]);
   });
 });
@@ -134,6 +135,15 @@ describe('request body', () => {
     const cut = bytes.indexOf(0xc3) + 1; // between the two bytes of the é
     const { body } = await call(handleCompile, [bytes.subarray(0, cut), bytes.subarray(cut)]);
     expect(body.error).toContain('"é/../x.h"');
+  });
+
+  it('measures the sketch, not the JSON: escapes may make the body up to four times longer', async () => {
+    const long = '\n'.repeat(MAX_SOURCE); // each newline is two bytes in the JSON
+    expect((await call(handleCompile, { source: long })).status).toBe(200);
+    const over = await call(handleCompile, { source: '\n'.repeat(MAX_SOURCE + 1) });
+    expect(over).toMatchObject({ status: 413, body: { error: 'The sketch is too long', reason: 'long' } });
+    // Over four times the limit it is refused before it is parsed, and says the same.
+    expect(await call(handleCompile, { source: '\n'.repeat(MAX_SOURCE * 2 + 10) })).toMatchObject({ status: 413, body: { reason: 'long' } });
   });
 
   it('counts the limit in bytes, not letters', async () => {
@@ -188,6 +198,42 @@ describe('installing a core', () => {
   });
 });
 
+describe('installing cores of different boards', () => {
+  it('one after the other: they share the arduino-cli configuration', async () => {
+    const pico = installCore('pico');
+    const tiny = installCore('attiny85');
+    await vi.waitFor(() => expect(release).toBeDefined());
+    // The first board is at its `core install`, held open; the second has not started its `config add`.
+    expect(calls.filter((a) => a[0] === 'config')).toHaveLength(1);
+    expect(calls.filter((a) => a[1] === 'update-index')).toHaveLength(1);
+    release!();
+    release = undefined;
+    expect(await pico).toEqual({ ok: true });
+    await vi.waitFor(() => expect(release).toBeDefined());
+    expect(calls.filter((a) => a[0] === 'config')).toHaveLength(2);
+    release!();
+    expect(await tiny).toEqual({ ok: true });
+    expect(calls.filter((a) => a[0] === 'core' && a[1] === 'install').map((a) => a[2])).toEqual(['rp2040:rp2040', 'attiny:avr']);
+  });
+
+  it('a failed install does not stop the next one', async () => {
+    onConfig = (_args, done) => done(Object.assign(new Error('failed'), { stderr: 'no network' }), { stdout: '', stderr: '' });
+    expect(await installCore('pico')).toEqual({ error: 'no network' });
+    onConfig = undefined;
+    const tiny = installCore('attiny85');
+    await vi.waitFor(() => expect(release).toBeDefined());
+    release!();
+    expect(await tiny).toEqual({ ok: true });
+  });
+
+  it('the error hides the paths of the machine, and never shows the command line', async () => {
+    onConfig = (_args, done) => done(Object.assign(new Error(`Command failed: arduino-cli config add ${homedir()}`), { stderr: `cannot write ${homedir()}/Arduino15/arduino-cli.yaml` }), { stdout: '', stderr: '' });
+    expect(await installCore('pico')).toEqual({ error: 'cannot write ~/Arduino15/arduino-cli.yaml' });
+    onConfig = (_args, done) => done(Object.assign(new Error(`Command failed: arduino-cli config add ${homedir()}`), {}), { stdout: '', stderr: '' });
+    expect(await installCore('pico')).toEqual({ error: 'The installation failed.' });
+  });
+});
+
 describe('what compile() answers', () => {
   const sketch = 'void setup() {}\nvoid loop() {}';
   const failWith = (error: object) => (_args: string[], done: Done) => done(Object.assign(new Error('failed'), error), { stdout: '', stderr: '' });
@@ -196,6 +242,7 @@ describe('what compile() answers', () => {
     rmFails = 100; // every retry of rm fails
     expect(await compile(sketch)).toEqual({ hex: ':00000001FF\n' });
     expect(rmFails).toBeLessThan(100); // it did try to remove the folder
+    expect(readdirSync(realTemp).some((name) => name.startsWith('micro-lab-'))).toBe(true); // and left it, in the folder of this test
   });
 
   it('is the error of the compiler, not the one of the removal, when both fail', async () => {
@@ -325,14 +372,32 @@ describe('bodies that do not arrive', () => {
     }
   });
 
-  it('a body that is too long is refused from its Content-Length without reading it, or while reading, and the request is not destroyed', async () => {
-    const early = fake([Buffer.alloc(10)], { headers: { 'content-length': '5000000' } });
+  it('a body that is too long is refused after it was read and thrown away, so that the 413 reaches the client, and the request is not destroyed', async () => {
+    const early = fake(Readable.from([Buffer.alloc(100_000), Buffer.alloc(100_000)], { autoDestroy: false }), { headers: { 'content-length': '5000000' } });
     void handleCompile(early.request, early.response as unknown as ServerResponse);
     expect(await early.answered).toMatchObject({ status: 413, headers: { Connection: 'close' } });
-    const late = fake(Readable.from([Buffer.alloc(60_000), Buffer.alloc(60_000), Buffer.alloc(60_000)], { autoDestroy: false }));
+    expect(early.request.readableEnded).toBe(true); // answered only when the client had finished sending
+    expect(early.request.destroyed).toBe(false);
+    const late = fake(Readable.from([Buffer.alloc(150_000), Buffer.alloc(150_000), Buffer.alloc(150_000)], { autoDestroy: false }));
     void handleCompile(late.request, late.response as unknown as ServerResponse);
     expect(await late.answered).toMatchObject({ status: 413, headers: { Connection: 'close' } });
+    expect(late.request.readableEnded).toBe(true);
     expect(late.request.destroyed).toBe(false); // a destroyed request resets the connection before the client reads the 413
+  });
+
+  it('a body that is too long and never ends is answered with 413 after the time limit, not 408', async () => {
+    vi.useFakeTimers();
+    try {
+      const body = new Readable({ read() {} });
+      body.push(Buffer.alloc(MAX_SOURCE * 5));
+      const request = Object.assign(body, { method: 'POST', headers: { 'content-type': 'application/json', host: 'localhost:5180' }, socket: { remoteAddress: '::1' } }) as unknown as IncomingMessage;
+      const { response, answered } = fakeResponse();
+      void handleCompile(request, response as unknown as ServerResponse);
+      await vi.advanceTimersByTimeAsync(BODY_TIMEOUT + 1);
+      expect(await answered).toMatchObject({ status: 413, body: { reason: 'long' } });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
@@ -356,6 +421,29 @@ describe('what is sent back', () => {
     const folder = `${tmpdir()}/micro-lab-abc123`;
     const text = hidePaths(`${folder}/sketch/sketch.ino:3:5: error\n${folder.replaceAll('/', '\\')}\\out\\x\n${homedir().replaceAll('/', '\\')}\\Arduino15\\y.cpp`, folder);
     expect(text).toBe('sketch.ino:3:5: error\n<tmp>\\out\\x\n~\\Arduino15\\y.cpp');
+  });
+  it('hidePaths: a path ends where its folder name ends, and a root is never a home', () => {
+    const home = homedir();
+    expect(hidePaths(`${home}2/x and ${home}.old/y`)).toBe(`${home}2/x and ${home}.old/y`);
+    expect(hidePaths(`${home}/x`)).toBe('~/x');
+    expect(hidePaths(`in ${home}.`)).toBe('in ~.');
+    expect(hidePaths(`(${home})`)).toBe('(~)');
+    fakeHome = '/nowhere/home';
+    expect(hidePaths(`${tmpdir()}files/a and /var${tmpdir()}/b`)).toBe(`${tmpdir()}files/a and /var${tmpdir()}/b`);
+    fakeHome = '/';
+    expect(hidePaths('/usr/lib/x and /a/b')).toBe('/usr/lib/x and /a/b');
+    fakeHome = 'C:\\';
+    expect(hidePaths('C:\\Windows\\x')).toBe('C:\\Windows\\x');
+  });
+  it('hidePaths: the forms of a Windows path (drive with either slash, /c/ and //host/C$/)', () => {
+    fakeHome = 'C:\\Users\\bacig';
+    const win = process.platform === 'win32';
+    expect(hidePaths('C:/Users/bacig/x.cpp:1 and C:\\Users\\bacig\\y')).toBe(win ? '~/x.cpp:1 and ~\\y' : 'C:/Users/bacig/x.cpp:1 and C:\\Users\\bacig\\y');
+    // These forms only exist on Windows (Git Bash and UNC paths to the own drive).
+    if (win) {
+      expect(hidePaths('/c/Users/bacig/x and //localhost/C$/Users/bacig/y and \\\\pc\\c$\\users\\bacig\\z')).toBe('~/x and ~/y and ~\\z');
+      expect(hidePaths('C:\\Users\\bacig2\\x /c/Users/bacig2/x')).toBe('C:\\Users\\bacig2\\x /c/Users/bacig2/x');
+    }
   });
   it('an error that is not the compiler\'s does not carry the command line', async () => {
     onCompile = (_args, done) => done(Object.assign(new Error(`Command failed: arduino-cli compile ${tmpdir()}/micro-lab-q/sketch`), {}), { stdout: '', stderr: '' });

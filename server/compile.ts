@@ -6,9 +6,14 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { BOARDS, CORES, coreSteps, findCli } from '../scripts/cores.mjs';
+import { refusal, type Refusal } from './source-filter.ts';
 
 const run = promisify(execFile);
-const MAX_SOURCE = 100_000;
+/** The longest sketch, in bytes. The body of the request may be longer (JSON escapes make it up to 6 times longer), so this is checked after parsing. */
+export const MAX_SOURCE = 100_000;
+const MAX_BODY = MAX_SOURCE * 4;
+/** How much of a body that is too long is read and thrown away so that the answer reaches the client. */
+const DRAIN_LIMIT = 64 * 1024 * 1024;
 
 export { findCli };
 
@@ -23,7 +28,7 @@ export interface CoreOffer {
   where?: string;
 }
 
-export type CompileResult = { hex: string } | { bin: string } | { error: string; install?: CoreOffer; reason?: Refusal['reason']; name?: string };
+export type CompileResult = { hex: string } | { bin: string } | { error: string; install?: CoreOffer; reason?: Refusal['reason'] | 'long'; name?: string };
 
 /** The data folder of arduino-cli (`directories.data`), where a core is installed. */
 async function dataFolder(): Promise<string | undefined> {
@@ -40,6 +45,8 @@ const modelOf = (type: string) => (Object.hasOwn(BOARDS, type) ? BOARDS[type as 
 
 /** Installs in progress, by board: a second request (another tab) waits for the same install instead of starting one. */
 const installing = new Map<string, Promise<{ ok: true } | { error: string }>>();
+/** Installs of different boards run one after the other: they all change the same arduino-cli configuration (`config add`, `update-index`). */
+let installs: Promise<unknown> = Promise.resolve();
 
 /** What installing the core of a board would do, or nothing for a board that needs no extra core. */
 export async function offerOf(board: string): Promise<CoreOffer | undefined> {
@@ -53,7 +60,8 @@ export function installCore(board: string): Promise<{ ok: true } | { error: stri
   if (!entry) return Promise.resolve({ error: 'Unknown board' });
   let pending = installing.get(board);
   if (!pending) {
-    pending = install(entry).finally(() => installing.delete(board));
+    pending = installs.then(() => install(entry)).finally(() => installing.delete(board));
+    installs = pending;
     installing.set(board, pending);
   }
   return pending;
@@ -64,41 +72,21 @@ async function install(entry: NonNullable<ReturnType<typeof coreOf>>): Promise<{
     for (const args of coreSteps(entry)) await run(findCli(), args, { timeout: 900_000 });
     return { ok: true };
   } catch (error) {
-    const { stderr, message } = error as { stderr?: string; message: string };
-    return { error: stderr || message };
+    const { stderr } = error as { stderr?: string };
+    return { error: hidePaths(stderr || 'The installation failed.') }; // never `message`: it carries the command line
   }
 }
 
-/** A name a sketch may point gcc or the assembler at: no drive, no root, no `//` or `\\` network path, no `..`, no stream (`:`). */
-const safeName = (name: string) => !/^[\\/]|:|(^|[\\/])\.\.([\\/]|$)/.test(name);
-
 /**
- * Compiling runs other people's code through gcc, which reads any file the #include or .incbin of a sketch names
- * (a network path on Windows makes the machine open it). Only <library.h> and "name.h" are allowed.
- * Returns the message for the person, or undefined when the source is fine.
+ * Compiling runs other people's code through gcc, which reads files that a sketch names (see `server/source-filter.ts`:
+ * a best-effort filter, not a guarantee). Returns the message for the person, or undefined when the source is fine.
  */
 export function unsafeSource(source: string): string | undefined {
   return refusal(source)?.error;
 }
 
-/** Why a sketch is refused: the English message, a code and the file name, so that the page can say it in its own language. */
-export interface Refusal {
-  error: string;
-  reason: 'include' | 'incbin';
-  name: string;
-}
-
-export function refusal(source: string): Refusal | undefined {
-  const text = source.replace(/\\\r?\n/g, '');
-  for (const [, name] of text.matchAll(/^[ \t]*#[ \t]*(?:include|include_next|import)[ \t]*["<]([^">\n]*)/gm)) {
-    if (!safeName(name)) return { reason: 'include', name, error: `The sketch includes "${name}": absolute paths, network paths and '..' are not allowed; use <Library.h> or "name.h".` };
-  }
-  for (const [, raw] of text.matchAll(/\.incbin\s*\\?["']?([^"'\s;]*)/g)) {
-    const name = raw.replace(/\\$/, ''); // the backslash of an escaped closing quote
-    if (!/^[\w.-]+$/.test(name) || !safeName(name)) return { reason: 'incbin', name, error: `The sketch uses .incbin with "${name}": files outside the sketch are not allowed.` };
-  }
-  return undefined;
-}
+export { refusal };
+export type { Refusal };
 
 /** How many compiles run at once, and how many may wait for a place (each can take up to 120 s and a lot of memory). */
 export const MAX_COMPILES = 3;
@@ -190,17 +178,33 @@ async function compileNow(source: string, type = 'arduino', signal?: AbortSignal
  * its cores and libraries, and where the temporary files of gcc are) out of the text, which goes to a page and may be pasted somewhere.
  */
 export function hidePaths(text: string, folder?: string): string {
-  // The path as a pattern: either kind of slash between its parts, and any case on Windows.
-  const loose = (path: string) => (/^[\\/]/.test(path) ? '[\\\\/]+' : '') + path.split(/[\\/]+/).filter(Boolean).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('[\\\\/]+');
-  const swap = (pattern: string, by: string) => {
-    text = text.replace(new RegExp(pattern, process.platform === 'win32' ? 'gi' : 'g'), by);
+  const escape = (part: string) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const slash = '[\\\\/]+';
+  /** The path as patterns: either kind of slash between its parts; a drive path also as `/c/...` and `//host/C$/...`. */
+  const forms = (path: string): string[] => {
+    const drive = /^([A-Za-z]):(?:[\\/]|$)/.exec(path);
+    const parts = path.split(/[\\/]+/).filter(Boolean);
+    if (drive && parts.length < 2) return []; // a drive root alone, like `/`
+    if (drive) {
+      const rest = parts.slice(1).map(escape).join(slash);
+      const tail = rest ? slash + rest : '';
+      return [`[\\\\/]{2}[^\\\\/\\s]+${slash}${drive[1]}\\$${tail}`, `${slash}${drive[1]}${tail}`, `${drive[1]}:${tail}`];
+    }
+    // A root (`/`) alone would turn every slash into the replacement.
+    return parts.length ? [slash + parts.map(escape).join(slash)] : [];
+  };
+  // Not inside a longer name: `/tmp` is not `/tmpfiles` or `/var/tmp`, and `bacig` is not `bacig2`.
+  const swap = (path: string, by: string, end = '(?![\\w$~-]|\\.\\w)') => {
+    const patterns = forms(path);
+    if (!patterns.length) return;
+    text = text.replace(new RegExp(`(?<![\\w$~.-])(?:${patterns.join('|')})${end}`, process.platform === 'win32' ? 'gi' : 'g'), by);
   };
   if (folder) {
-    swap(`${loose(join(folder, 'sketch'))}[\\\\/]`, '');
-    swap(loose(folder), '<tmp>');
+    swap(join(folder, 'sketch'), '', '[\\\\/]');
+    swap(folder, '<tmp>');
   }
-  swap(loose(tmpdir()), '<tmp>');
-  swap(loose(homedir()), '~');
+  swap(tmpdir(), '<tmp>');
+  swap(homedir(), '~');
   return text;
 }
 
@@ -224,26 +228,27 @@ export const BODY_TIMEOUT = 15_000;
  * client left. Chunks are joined as bytes: a letter may be split between two.
  */
 async function readBody(request: IncomingMessage, limit: number, timeout = BODY_TIMEOUT): Promise<string | undefined | 'late' | 'gone'> {
-  const declared = Number(request.headers['content-length']);
-  if (declared > limit) return undefined;
+  // A body that is too long is read and thrown away (up to DRAIN_LIMIT and `timeout`) before the answer: a server that
+  // answers and closes while the client is still sending resets the connection, and the client never sees the 413.
   return new Promise((resolve) => {
     const chunks: Buffer[] = [];
     let size = 0;
-    let over = false;
+    let over = Number(request.headers['content-length']) > limit;
     const finish = (result: string | undefined | 'late' | 'gone') => {
       clearTimeout(timer);
       resolve(result);
     };
-    const timer = setTimeout(() => finish('late'), timeout);
+    const timer = setTimeout(() => finish(over ? undefined : 'late'), timeout);
     request.on('data', (chunk: Buffer | string) => {
-      if (over) return;
-      const piece = typeof chunk === 'string' ? Buffer.from(chunk) : chunk;
-      size += piece.length;
+      size += typeof chunk === 'string' ? Buffer.byteLength(chunk) : chunk.length;
+      if (over) {
+        if (size > DRAIN_LIMIT) finish(undefined);
+        return;
+      }
       if (size > limit) {
         over = true;
         chunks.length = 0;
-        finish(undefined);
-      } else chunks.push(piece);
+      } else chunks.push(typeof chunk === 'string' ? Buffer.from(chunk) : chunk);
     });
     request.on('end', () => finish(over ? undefined : Buffer.concat(chunks).toString('utf8')));
     // 'error' (the connection was reset) and 'close' before 'end' (aborted) both mean nobody is there to answer.
@@ -262,10 +267,10 @@ function replier(response: ServerResponse) {
 }
 
 /** The answer to a body that was refused before it was parsed (too long, too slow), or undefined when it was read. */
-function unread(body: string | undefined | 'late' | 'gone', reply: ReturnType<typeof replier>, tooLong: string): body is undefined | 'late' | 'gone' {
+function unread(body: string | undefined | 'late' | 'gone', reply: ReturnType<typeof replier>, tooLong: string, reason?: 'long'): body is undefined | 'late' | 'gone' {
   if (body === 'gone') return true;
   if (body === 'late') reply(408, { error: 'The request took too long to arrive' }, true);
-  else if (body === undefined) reply(413, { error: tooLong }, true);
+  else if (body === undefined) reply(413, { error: tooLong, ...(reason ? { reason } : {}) }, true);
   return body === undefined || body === 'late';
 }
 
@@ -295,9 +300,9 @@ export async function handleCompile(request: IncomingMessage, response: ServerRe
   if (request.method !== 'POST' || !request.headers['content-type']?.startsWith('application/json') || !isLocal(request)) {
     return reply(403, { error: 'Forbidden' });
   }
-  // The sketch is in a JSON string: escapes make it a little longer than the source itself.
-  const body = await readBody(request, MAX_SOURCE);
-  if (unread(body, reply, 'The sketch is too long')) return;
+  // The sketch is in a JSON string: escapes make the body longer than the source, so the sketch itself is measured after parsing.
+  const body = await readBody(request, MAX_BODY);
+  if (unread(body, reply, 'The sketch is too long', 'long')) return;
   let source: unknown;
   let board: unknown;
   try {
@@ -306,6 +311,7 @@ export async function handleCompile(request: IncomingMessage, response: ServerRe
     source = undefined;
   }
   if (typeof source !== 'string') return reply(400, { error: 'Missing source' });
+  if (Buffer.byteLength(source) > MAX_SOURCE) return reply(413, { error: 'The sketch is too long', reason: 'long' });
   // A client that leaves (closes the page, aborts the request) gives its place back: it stops waiting, or the compiler is stopped.
   const gone = new AbortController();
   response.on?.('close', () => {

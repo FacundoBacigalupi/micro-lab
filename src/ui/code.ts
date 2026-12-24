@@ -9,7 +9,7 @@ export interface CoreOffer {
   where?: string;
 }
 
-export type Compiled = { hex?: string; bin?: string; error?: string; install?: CoreOffer; reason?: 'include' | 'incbin'; name?: string };
+export type Compiled = { hex?: string; bin?: string; error?: string; install?: CoreOffer; reason?: 'include' | 'incbin' | 'other' | 'long'; name?: string };
 
 /** Installs a core after the person agreed; resolves to an error text, or nothing when it worked. */
 export async function installCore(board: string): Promise<string | undefined> {
@@ -28,7 +28,9 @@ export async function compileSketch(source: string, board = 'arduino'): Promise<
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ source, board }),
     });
-    return (await response.json()) as Compiled;
+    const answer = (await response.json()) as Compiled;
+    // The server answers 413 when the sketch is too long (the page tells it in its own language).
+    return response.status === 413 ? { ...answer, reason: 'long' } : answer;
   } catch {
     return {};
   }
