@@ -102,3 +102,16 @@ describe('pins of a part, kept for drawing', () => {
     expect(pinsFor(part)).toEqual({ inputs: [], outputs: [] });
   });
 });
+
+describe('routing again', () => {
+  it('gives the same routes every time, whatever was routed before (nothing is left over from one search to the next)', async () => {
+    vi.resetModules();
+    const { routeCircuit } = await import('../src/ui/layout');
+    const { EXAMPLES } = await import('../src/engine/examples');
+    const get = (id: string) => EXAMPLES.find((c) => c.id === id)!.circuit;
+    const first = [...routeCircuit(get('ex-rom-8'))];
+    routeCircuit(get('ex-counter-4'));
+    expect([...routeCircuit(get('ex-rom-8'))]).toEqual(first);
+    expect(first.length).toBeGreaterThan(10);
+  });
+});

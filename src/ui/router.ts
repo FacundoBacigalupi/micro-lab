@@ -25,12 +25,9 @@ export interface Request {
 
 export const STEP = 10;
 const MARGIN = 6; // free cells around the outermost parts
-const DIRS = [
-  [1, 0],
-  [0, 1],
-  [-1, 0],
-  [0, -1],
-];
+/** The four directions, in the order the search numbers them: right, down, left, up. */
+const DX = [1, 0, -1, 0];
+const DY = [0, 1, 0, -1];
 
 const TURN = 4;
 const CROSS = 3;
@@ -79,20 +76,27 @@ export function route(boxes: Box[], requests: Request[]): Point[][] {
     blocked[cellOf(r.to) + (r.toSide ?? -1)] = 0;
   }
 
-  // The cell right after an output and right before an input belong to that net.
-  const stubs = new Map<number, string>();
+  // Nets are numbered: comparing numbers in the search is much cheaper than comparing names.
+  const netNumbers = new Map<string, number>();
+  const numberOf = (net: string) => netNumbers.get(net) ?? (netNumbers.set(net, netNumbers.size), netNumbers.size - 1);
+
+  // The cell right after an output and right before an input belong to that net (-1: no net).
+  const stubs = new Int32Array(cells).fill(-1);
   for (const r of requests) {
-    stubs.set(cellOf(r.from) + (r.fromSide ?? 1), r.net);
-    stubs.set(cellOf(r.to) + (r.toSide ?? -1), r.net);
+    stubs[cellOf(r.from) + (r.fromSide ?? 1)] = numberOf(r.net);
+    stubs[cellOf(r.to) + (r.toSide ?? -1)] = numberOf(r.net);
   }
 
   // Per cell and orientation (0 horizontal, 1 vertical), the nets already there.
-  const used: (Set<string> | undefined)[] = new Array(cells * 2);
+  const used: (Set<number> | undefined)[] = new Array(cells * 2);
   const result: Point[][] = new Array(requests.length);
   const length = (r: Request) => Math.abs(r.to.x - r.from.x) + Math.abs(r.to.y - r.from.y);
   const order = requests.map((_, i) => i).sort((a, b) => length(requests[a]) - length(requests[b]));
 
+  // `best[state]` only counts when `seen[state]` is the number of the current search: no need to clear the array for each of them.
   const best = new Float64Array(cells * 4);
+  const seen = new Uint32Array(cells * 4);
+  let search = 0;
   const parent = new Int32Array(cells * 4);
   // A binary heap in typed arrays (priority, cost so far, state): searching makes millions of entries, and objects would cost far more.
   let heapSize = 0;
@@ -153,10 +157,11 @@ export function route(boxes: Box[], requests: Request[]): Point[][] {
   };
 
   for (const index of order) {
-    const { from, to, net, fromSide = 1, toSide = -1 } = requests[index];
+    const { from, to, fromSide = 1, toSide = -1 } = requests[index];
+    const net = numberOf(requests[index].net);
     const start = cellOf(from) + fromSide;
     const goal = cellOf(to) + toSide;
-    // Index in DIRS of the direction the wire leaves in.
+    // Index in DX and DY of the direction the wire leaves in.
     const heading = fromSide > 0 ? 0 : 2;
     const gx = goal % cols;
     const gy = Math.floor(goal / cols);
@@ -171,8 +176,9 @@ export function route(boxes: Box[], requests: Request[]): Point[][] {
       const x1 = Math.min(cols - 1, Math.max(sx, gx) + room);
       const y0 = Math.max(0, Math.min(sy, gy) - room);
       const y1 = Math.min(rows - 1, Math.max(sy, gy) + room);
-      best.fill(Infinity);
+      search++;
       heapSize = 0;
+      seen[start * 4 + heading] = search;
       best[start * 4 + heading] = 0;
       parent[start * 4 + heading] = -1;
       push(estimate(start), 0, start * 4 + heading);
@@ -188,10 +194,12 @@ export function route(boxes: Box[], requests: Request[]): Point[][] {
           end = state;
           break;
         }
+        const cy = (cell / cols) | 0;
+        const cx = cell - cy * cols;
         for (let next = 0; next < 4; next++) {
-          if (next === (dir + 2) % 4) continue;
-          const x = (cell % cols) + DIRS[next][0];
-          const y = Math.floor(cell / cols) + DIRS[next][1];
+          if (next === (dir ^ 2)) continue;
+          const x = cx + DX[next];
+          const y = cy + DY[next];
           if (x < x0 || y < y0 || x > x1 || y > y1) continue;
           const to = y * cols + x;
           if (blocked[to]) continue;
@@ -204,11 +212,12 @@ export function route(boxes: Box[], requests: Request[]): Point[][] {
           if (next !== dir) step += TURN;
           if (along && !shared) step += OVERLAP;
           if (across && !across.has(net)) step += CROSS;
-          const owner = stubs.get(to);
-          if (owner !== undefined && owner !== net) step += FOREIGN_PIN;
+          const owner = stubs[to];
+          if (owner >= 0 && owner !== net) step += FOREIGN_PIN;
           const total = cost + step;
           const key = to * 4 + next;
-          if (total < best[key]) {
+          if (seen[key] !== search || total < best[key]) {
+            seen[key] = search;
             best[key] = total;
             parent[key] = state;
             push(total + estimate(to), total, key);
