@@ -706,13 +706,18 @@ export class Simulator {
       for (const board of this.boards) {
         // Analog pins act as digital pins too: once a program makes one an output, the wire follows it.
         board.analogOut.forEach((output, index) => {
-          const level = board.arduino.analogOutput(board.model.analog[index]) ?? (board.analog[index] && this.values[board.analog[index]] > 0.5 ? 1 : 0);
+          const level = board.arduino.analogOutput(board.model.analog[index]) ?? ((board.analog[index] ? this.values[board.analog[index]] > 0.5 : board.arduino.pulledUp?.(board.model.analog[index])) ? 1 : 0);
           if (this.values[output] !== level) {
             this.set(output, level);
             changed = true;
           }
         });
-        board.analog.forEach((signal, index) => board.arduino.setAnalog(board.model.analog[index], this.levels.get(signal) ?? this.values[signal] * 1023));
+        board.analog.forEach((signal, index) => {
+          const pin = board.model.analog[index];
+          // With nothing wired, a pin with its pull-up on is held high.
+          const open = !signal && board.arduino.pulledUp?.(pin);
+          board.arduino.setAnalog(pin, open ? 1023 : (this.levels.get(signal) ?? this.values[signal] * 1023));
+        });
       }
       // What a memory on SPI answers goes out on its SO pin, bit by bit as the bus shifts it.
       for (const { device, output, spi } of this.devices.values()) {

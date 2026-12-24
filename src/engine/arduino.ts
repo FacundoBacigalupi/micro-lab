@@ -263,6 +263,11 @@ export class Arduino implements Mcu {
     this.portC.setPin(pin, level >= 512);
   }
 
+  /** Whether the program turned on the pull-up of A0 to A5 (an input with its port bit set). */
+  pulledUp(pin: number): boolean {
+    return this.portC.pinState(pin) === PinState.InputPullUp;
+  }
+
   /** The level a program drives on A0 to A5 once it makes them outputs; `null` while they are inputs. */
   analogOutput(pin: number): number | null {
     // While the I²C controller is on, A4 (SDA) and A5 (SCL) follow the bus.

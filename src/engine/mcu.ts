@@ -34,6 +34,8 @@ export interface Mcu {
   drive(pin: number, external: number | null): number;
   /** Whether the program leaves a digital pin alone (it is an input, with or without a pull-up) and so pulls nothing low or high: a part that is wired to it must not take its level for something the board drives. */
   floating?(pin: number): boolean;
+  /** Whether the program has the pull-up of an analog pin on; with nothing wired to it, the pin then reads high. */
+  pulledUp?(pin: number): boolean;
   /** The level the program drives on an analog pin once it is an output; `null` while it is an input. */
   analogOutput(pin: number): number | null;
   /** Puts these devices on I²C bus number `bus` of the chip (see `McuModel.i2c`), in place of the ones before. */
