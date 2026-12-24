@@ -840,6 +840,9 @@ function extraOf(part: Part, s: Simulator = sim, path: string = pathOf(part.id),
   return {};
 }
 
+/** What `scene` holds, as the text it was made from. */
+let sceneMarkup = '';
+
 function render(): void {
   drawingFresh = sim.edges !== drawnEdges;
   drawnEdges = sim.edges;
@@ -925,7 +928,7 @@ function render(): void {
     .filter((d): d is string => d !== null)
     .map((d) => `<path class="callout-arrow" d="${d}"/>`)
     .join('');
-  scene.innerHTML =
+  const markup =
     circuit.parts.filter(behind).map(part).join('') +
     [...circuit.wires].sort((a, b) => level(a) - level(b)).map(wire).join('') +
     [...buses.values()].map(bus).join('') +
@@ -934,6 +937,11 @@ function render(): void {
     circuit.parts.filter((p) => !behind(p)).map(part).join('') +
     arrows +
     overlay;
+  // The same drawing as the last time (nothing flipped, moved or was selected): the browser need not parse it again.
+  if (markup !== sceneMarkup || !scene.firstChild) {
+    scene.innerHTML = markup;
+    sceneMarkup = markup;
+  }
   drawPulses();
 
   const crumbs = [(docName() || t('untitled')) + (doc.dirty ? ' •' : ''), ...inside.map((level) => store.chipName(level.chip) ?? '?')];
