@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ATTINY85 } from '../src/engine/attiny';
 import { UNO } from '../src/engine/arduino';
 import { Dht11 } from '../src/engine/dht11';
+import { Eeprom25 } from '../src/engine/eeprom';
 import { EXAMPLES } from '../src/engine/examples';
 import { Keypad } from '../src/engine/keypad';
 import { I2cBus } from '../src/engine/i2c';
@@ -627,5 +628,32 @@ describe('SSD1306 address', () => {
     bus.write(0xff);
     bus.stop();
     expect(screen.bitmap().some((b) => b !== 0)).toBe(true);
+  });
+});
+
+describe('25LC256 block protection', () => {
+  const run = (e: Eeprom25, ...bytes: number[]) => {
+    e.step([1]);
+    e.step([0]);
+    const out = bytes.map((b) => e.transfer(b));
+    e.step([1]);
+    return out;
+  };
+  const write = (e: Eeprom25, at: number, value: number) => {
+    run(e, 0x06);
+    run(e, 0x02, at >> 8, at & 255, value);
+  };
+  it.each([
+    [0, [true, true, true, true]],
+    [1, [true, true, false, false]],
+    [2, [true, false, false, false]],
+    [3, [false, false, false, false]],
+  ])('BP=%i ignores the writes inside the protected area', (bp, writable) => {
+    const e = new Eeprom25();
+    run(e, 0x06);
+    run(e, 0x01, bp << 2);
+    expect(run(e, 0x05, 0)[1] & 0x0c).toBe(bp << 2);
+    [0x0000, 0x4000, 0x6000, 0x7fff].forEach((at) => write(e, at, 0x55));
+    expect([0x0000, 0x4000, 0x6000, 0x7fff].map((at) => e.memory[at] === 0x55)).toEqual(writable);
   });
 });

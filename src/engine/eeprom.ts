@@ -5,7 +5,7 @@ const PAGE = 64;
 
 /**
  * A 25LC256 SPI EEPROM (32 kB): READ 0x03, WRITE 0x02 (inside a 64-byte page, which wraps), WREN 0x06,
- * WRDI 0x04, RDSR 0x05 and WRSR 0x01. Writes are instant, so the busy bit of the status is never set.
+ * WRDI 0x04, RDSR 0x05 and WRSR 0x01. Writes are instant, so the busy bit of the status is never set. BP1:BP0 of the status protect the upper quarter, half or all of the array; WPEN has no effect because the WP pin is not drawn (WP high).
  * Pins CS, SCK and SI: only CS is read as a signal, the bytes arrive through the bus of the chip, and what the
  * chip answers (SO) goes straight back to it, so that pin is not drawn.
  */
@@ -53,6 +53,12 @@ export class Eeprom25 implements SpiDevice {
     this.opcode = -1;
   }
 
+  /** Block protection (datasheet 25LC256, Table 2-3): BP1:BP0 = 01 protects 6000h-7FFFh, 10 protects 4000h-7FFFh, 11 the whole array. */
+  private blocked(address: number): boolean {
+    const bp = (this.protect >> 2) & 3;
+    return bp === 3 || (bp === 2 && address >= 0x4000) || (bp === 1 && address >= 0x6000);
+  }
+
   transfer(byte: number): number {
     if (this.opcode < 0) {
       // The instruction, unless a write is needed and not enabled.
@@ -76,7 +82,7 @@ export class Eeprom25 implements SpiDevice {
         return this.memory[this.address++ % SIZE];
       case 0x02:
         if (n < 2) this.address = ((this.address << 8) | byte) & 0x7fff;
-        else if (this.writeEnabled) {
+        else if (this.writeEnabled && !this.blocked(this.address)) {
           this.memory[this.address] = byte;
           this.version++;
           // Inside a page the address wraps around to the start of that page.
