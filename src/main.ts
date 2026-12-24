@@ -1036,6 +1036,9 @@ function renderInspector(): void {
   inspector.hidden = !nameable && !gates.length && !screen;
   $('#rows-label').hidden = !screen;
   if (screen) $<HTMLSelectElement>('#rows').value = screen.controller ?? String(oledRows(screen.rows));
+  // Only the I²C screen has an address: the SPI one is picked by its CS pin.
+  $('#address-label').hidden = screen?.type !== 'oled';
+  if (screen?.type === 'oled') $<HTMLSelectElement>('#address').value = screen.address === 0x3d ? '61' : '60';
   $('#delay-label').hidden = !gates.length;
   $('#name-label').hidden = !nameable;
   $('#freq-label').hidden = !(only?.type === 'clock' && !readOnly());
@@ -2117,6 +2120,14 @@ $<HTMLSelectElement>('#rows').addEventListener('change', (event) => {
   const size = (event.target as HTMLSelectElement).value;
   part.rows = size === '32' ? 32 : size === '48' ? 48 : undefined;
   part.controller = size === 'sh1106' || size === 'ssd1309' || size === 'ssd1305' ? size : undefined;
+  changed();
+});
+
+$<HTMLSelectElement>('#address').addEventListener('change', (event) => {
+  const part = selected.size === 1 ? findPart([...selected][0]) : undefined;
+  if (part?.type !== 'oled' || readOnly()) return;
+  remember();
+  part.address = (event.target as HTMLSelectElement).value === '61' ? 0x3d : undefined;
   changed();
 });
 

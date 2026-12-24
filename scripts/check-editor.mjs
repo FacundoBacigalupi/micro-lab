@@ -891,6 +891,32 @@ await section('Rotary encoder', async () => {
   log((await readout()) === '0', 'the cap does not turn the knob');
 });
 
+await section('OLED I2C address', async () => {
+  await fresh();
+  if (!(await openExample('ex-oled'))) return;
+  const saved = () => ev(`(()=>{const t=JSON.parse(localStorage.getItem('micro-lab.tabs'));return t.docs.flatMap(d=>d.circuit.parts).find(p=>p.id==='d')?.address})()`);
+  const visible = () => ev(`(()=>{const l=document.querySelector('#address-label');return !!l&&!l.hidden&&l.getBoundingClientRect().width>0})()`);
+  log(!(await visible()), 'with nothing selected the inspector has no address control');
+  const [x, y] = await centre('#scene [data-part="d"]');
+  await click(x, y); await wait(300);
+  log(await visible(), 'selecting an I2C OLED shows the address control');
+  log((await ev(`document.querySelector('#address').value`)) === '60', 'it starts at 0x3C');
+  const pick = async (value) => { await ev(`(()=>{const s=document.querySelector('#address');s.value=${JSON.stringify(value)};s.dispatchEvent(new Event('change',{bubbles:true}))})(); 1`); await wait(500); };
+  await pick('61');
+  log((await saved()) === 61, 'picking 0x3D is saved on the part (' + (await saved()) + ')');
+  await key('z', 'KeyZ', 2);
+  await click(x, y); await wait(300);
+  log((await saved()) === undefined && (await ev(`document.querySelector('#address').value`)) === '60', 'undo brings 0x3C back, also in the control (' + (await saved()) + ')');
+  await key('y', 'KeyY', 2);
+  log((await saved()) === 61, 'and redo 0x3D');
+  // The SPI screen has no address: it is picked with its CS pin.
+  await place('oledspi');
+  const spi = await ev(`[...document.querySelectorAll('#scene .part[data-part]')].map(g=>g.dataset.part).filter(id=>!['u','d','sda','scl'].includes(id)).pop()`);
+  const [sx, sy] = await centre(`#scene [data-part="${spi}"]`);
+  await click(sx, sy); await wait(300);
+  log(!(await visible()), 'an SPI OLED has no address control');
+});
+
 await section('Matrix keypad', async () => {
   await fresh();
   if (!(await openExample('ex-keypad'))) return;

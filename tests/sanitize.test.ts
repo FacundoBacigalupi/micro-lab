@@ -25,6 +25,11 @@ describe('data from files is made safe before it is drawn', () => {
     expect(cleanPart('x')).toBeNull();
   });
 
+  it('keeps the address of an OLED screen and drops one that is not a number', () => {
+    expect(cleanPart({ id: 'o', type: 'oled', x: 0, y: 0, address: 61 })).toEqual({ id: 'o', type: 'oled', x: 0, y: 0, address: 61 });
+    expect(cleanPart({ id: 'o', type: 'oled', x: 0, y: 0, address: '61' })).toEqual({ id: 'o', type: 'oled', x: 0, y: 0 });
+  });
+
   it('drops the wires and chips that cannot be read, and keeps old ones as they were', () => {
     const chip = cleanChip({ id: 'a', name: 'A', folder: 'F', ports: { inputs: ['x'], outputs: [] }, circuit: { parts: [{ id: 's', type: 'switch', x: 1, y: 2 }, null], wires: [{ id: 'w', from: { part: 's', pin: 0 }, to: { part: 's', pin: '1' } }] } });
     expect(chip).toEqual({ id: 'a', name: 'A', folder: 'F', ports: { inputs: ['x'], outputs: [] }, circuit: { parts: [{ id: 's', type: 'switch', x: 1, y: 2 }], wires: [] } });
