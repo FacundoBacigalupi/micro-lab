@@ -308,10 +308,7 @@ function run(program: number[], way: Way, slices: number[], actions: Record<numb
   let sum = 0;
   for (let i = 0; i < sram.length; i++) sum = (sum * 31 + sram[i]) >>> 0;
   const counter = sram[0x300] | (sram[0x301] << 8);
-  // The core leaves the low bit of the program counter set inside an interrupt handler, which means nothing; the fast path clears it.
-  const registers = [...core.registers];
-  registers[15] &= ~1;
-  return { registers, flags: [core.N, core.Z, core.C, core.V], nanos: inner.clock.nanos, ram: sum, times, counter, blocks: inner.fastPath.blocks.filter(Boolean).length, slow, serial: chip.serial };
+  return { registers: [...core.registers], flags: [core.N, core.Z, core.C, core.V], nanos: inner.clock.nanos, ram: sum, times, counter, blocks: inner.fastPath.blocks.filter(Boolean).length, slow, serial: chip.serial };
 }
 
 /** What must be equal between the ways: everything but how many blocks were made and how many instructions took the long way. */
@@ -981,5 +978,35 @@ describe('Pico fast path: cases the audit found', () => {
       // The rewritten instruction ran: it wrote r1 (0 in both ways, as IPSR and PRIMASK are 0 here) over the 0x55 it started with.
       expect(results[0].registers[1]).toBe(0);
     }
+  });
+  it('keeps the low bit of the program counter clear inside an interrupt handler, as the hardware does', { timeout: 60_000 }, () => {
+    // The vector has the Thumb bit set, which the library leaves in the program counter. A handler that reads it (MOV Rd, PC and ADD Rd, PC) must
+    // see the same with the full decoder as with the fast path, after instructions the fast path ran.
+    const code: number[] = new Array(0x100).fill(t.nop());
+    const lit = (n: number) => 0xc0 + n * 2;
+    let s = 0;
+    const put = (v: number) => (code[s++] = v);
+    const load = (rt: number, n: number) => put(t.ldrLit(rt, (at(lit(n)) - ((at(s) + 4) & ~3)) >> 2));
+    load(0, 0); load(1, 1); put(t.memImm(0x6000, 1, 0, 0)); // VTOR
+    load(2, 2); put(t.movs(1, 1)); put(t.memImm(0x6000, 1, 2, 0)); // ISER: enable interrupt 0
+    load(2, 3); put(t.memImm(0x6000, 1, 2, 0)); // ISPR: make it pending
+    const idle = s;
+    put(t.b(at(s), at(idle)));
+    s = 0x40;
+    const handler = s;
+    put(t.movs(1, 0));
+    const top = s;
+    put(t.addi8(1, 1)); put(t.cmpi(1, 100)); put(t.bcc(1, at(s), at(top)));
+    put(0x4678); // mov r0, pc
+    put(t.hi(0, 0, 15)); // add r0, pc
+    put(t.b(at(s), at(s)));
+    // The vector table at halfword 0x80: the handler of interrupt 0 is the 16th entry.
+    for (let i = 0; i < 32; i++) put32(code, 0x80 + i * 2, i === 16 ? at(handler) | 1 : i === 0 ? RAM + 0x2000 : at(idle) | 1);
+    [0xe000ed08, FLASH + 0x100, 0xe000e100, 0xe000e200].forEach((v, n) => put32(code, lit(n), v));
+    const results = threeWays(words(code), [0.05]);
+    // The handler ran to its last instruction, and r0 has the program counter without the low bit (an even number).
+    expect(results[0].registers[1]).toBe(100);
+    expect(results[0].registers[0] & 1).toBe(0);
+    expect(results[0].registers[15] & 1).toBe(0);
   });
 });

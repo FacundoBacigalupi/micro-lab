@@ -52,6 +52,15 @@ export class Pico implements Mcu {
     program.forEach((word, i) => {
       if (i * 4 + 3 < flash.length) new DataView(flash.buffer, flash.byteOffset).setUint32(i * 4, word >>> 0, true);
     });
+    // The vector that an exception loads has the Thumb bit set, and the library leaves it in the program counter until the handler jumps. The hardware
+    // reads the program counter with its low bit clear (`mov r0, pc`, `add r0, pc`, `add pc, r1` inside a handler), so it is cleared when the exception
+    // is taken: the full decoder and the fast path then agree, and agree with the chip.
+    const core = this.chip.core as unknown as { exceptionEntry(number: number): void; registers: Uint32Array };
+    const enter = core.exceptionEntry.bind(core);
+    core.exceptionEntry = (number) => {
+      enter(number);
+      core.registers[15] &= ~1;
+    };
     // Starts at the second stage loader, as the boot ROM would leave it.
     this.chip.core.PC = FLASH_START;
     // The I²C lines have pull-ups outside the chip, so a line nobody pulls down reads high from the start (the bit-banged probe reads SCL).

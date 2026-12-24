@@ -510,8 +510,7 @@ export class PicoFast {
     const ramBytes = ram8.length;
     const flashBytes = flash16.length * 2;
     let flags = (core.N ? 8 : 0) | (core.Z ? 4 : 0) | (core.C ? 2 : 0) | (core.V ? 1 : 0);
-    // The core leaves the low bit of the program counter set inside an interrupt handler (it entered by the vector, which has it); it means nothing, and the code that follows runs the same without it.
-    let pc = r[15] & ~1;
+    let pc = r[15];
     // The instructions run while the time is before the limit: counted in cycles, so the loop does no multiplication.
     let budget = (Math.min(end, clock.nextAlarm ? clock.nextAlarm.nanos : Infinity) - clock.nanos) / cycleNanos;
     let cycles = 0;
