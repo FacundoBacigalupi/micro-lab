@@ -12,6 +12,9 @@ const FLASH_START = 0x10000000;
 /** The edge bits of a pin's interrupt status (IRQ_EDGE_LOW and IRQ_EDGE_HIGH of the library). */
 const EDGES = 0b1100;
 
+/** The opcode of `blx lr`. */
+const BLX_LR = 0x47f0;
+
 const ERASE_PORT = 0x1f0;
 const PROGRAM_PORT = 0x200;
 
@@ -114,6 +117,25 @@ export class Pico implements Mcu {
     core.exceptionReturn = (code) => {
       leave(code);
       core.registers[15] &= ~1;
+    };
+    // `blx lr` jumps to the old LR on the hardware, which reads the register before writing the return address. The library writes LR first, so the jump
+    // falls through to the next instruction. This one instruction is mended here, so that the full decoder and the fast path (which does what the
+    // chip does) agree. The old LR is kept as each instruction starts (and again when an exception is taken, which sets it to the exception return value).
+    const decoder = core as unknown as { executeInstruction(): number; LR: number; PC: number; blTaken: (core: unknown, blx: boolean) => void; readUint16(address: number): number };
+    let linkBefore = 0;
+    const execute = decoder.executeInstruction.bind(decoder);
+    decoder.executeInstruction = () => {
+      linkBefore = decoder.LR;
+      return execute();
+    };
+    const taken = core.exceptionEntry;
+    core.exceptionEntry = (number) => {
+      taken(number);
+      linkBefore = decoder.LR;
+    };
+    decoder.blTaken = (_, blx) => {
+      // The return address is the address of the instruction plus 2 (with the Thumb bit): the instruction before it is the BLX.
+      if (blx && decoder.readUint16((decoder.LR & ~1) - 2) === BLX_LR) decoder.PC = linkBefore & ~1;
     };
     // The inter-core FIFO is not modelled, and the library reports every write to it as one to an invalid address. The runtime clears the sticky error
     // bits of FIFO_ST (offset 0x50, write any value) when it starts, which does nothing here and which the chip accepts: ignore it quietly.

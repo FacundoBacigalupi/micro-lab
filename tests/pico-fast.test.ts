@@ -1097,6 +1097,18 @@ describe('Pico fast path: cases the audit found', () => {
     expect(results[1].slow).toBe(results[0].slow);
     expect(results[1].slow).toBeLessThan(10);
   });
+  it('does `blx lr` as the hardware does: the jump goes to the old LR, which the return address then replaces (the library falls through)', { timeout: 60_000 }, () => {
+    // r0 is the address of the target (with the Thumb bit); LR is made equal to it and `blx lr` called in a loop. A fall-through would count in r1.
+    const code = [t.ldrLit(0, 4), t.nop(), 0x4686, 0x47f0, t.addi8(1, 1), t.b(FLASH + 10, FLASH + 4), t.addi8(2, 1), t.b(FLASH + 14, FLASH + 4), 0, 0, (FLASH + 12) & 0xffff, FLASH >>> 16];
+    code[10] = ((FLASH + 12) | 1) & 0xffff;
+    code[11] = FLASH >>> 16;
+    const results = threeWays(words(code), [0.1, 0.3]);
+    expect(results[0].registers[1]).toBe(0);
+    expect(results[0].registers[2]).toBeGreaterThan(1000);
+    // LR holds the return address: the instruction after the blx, with the Thumb bit.
+    expect(results[0].registers[14]).toBe((FLASH + 8) | 1);
+    expect(results[2].blocks).toBeGreaterThan(0);
+  });
   it('reads a literal from the flash past the end of the image when the block runs, not when it is compiled', { timeout: 60_000 }, () => {
     // A loop loads a word from far past the end of the image (the tables do not cover it, so a write there is not noticed), and after 100 turns
     // stores a 5 over it. The block made from the loop must read the word each time, as the full decoder does.
