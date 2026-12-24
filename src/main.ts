@@ -44,6 +44,8 @@ interface Tab {
   sim?: Simulator;
   view?: { x: number; y: number; zoom: number };
   history: string[];
+  /** What undo took off, for redo; each board has its own. */
+  future?: string[];
   analyzer: Analyzer;
   coding: string | null;
   /** The code has a tab of its own beside this board, and `codeFull` says it is the one shown. */
@@ -455,7 +457,7 @@ function saveDraft(): void {
 /** Puts the current board away, keeping its memory, view and undo history. */
 function stash(): void {
   // The tab object stays the same, so that references to it (a tab about to be shown) keep working.
-  Object.assign(tabs[active], { doc, sim, view, history, analyzer, coding, codeTab, codeFull });
+  Object.assign(tabs[active], { doc, sim, view, history, future, analyzer, coding, codeTab, codeFull });
   doc.ui = { coding, codeTab, codeFull, selected: [...selected] };
 }
 
@@ -465,7 +467,7 @@ function show(index: number): void {
   ({ doc, history, analyzer, coding, codeTab, codeFull } = tab);
   prune(doc.circuit);
   inside = [];
-  future = [];
+  future = tab.future ?? [];
   cursors = [];
   // What was selected in this tab when it was left, for the parts that are still there.
   selected = new Set((doc.ui?.selected ?? []).filter((id) => doc.circuit.parts.some((p) => p.id === id)));
@@ -529,6 +531,13 @@ async function closeOthers(index: number, which: 'others' | 'right'): Promise<vo
     await closeTab(i);
   }
 }
+  // Another tab was closed: the one being edited stays as it is (open chip, redo, view), only its position may change.
+  if (shown !== tab && tabs.includes(shown)) {
+    active = tabs.indexOf(shown);
+    saveDraft();
+    render();
+    return;
+  }
 
 /** Takes the code out of its tab; it goes back beside the board. */
 function closeCodeTab(index: number): void {
