@@ -643,10 +643,15 @@ export class Attiny85 implements Mcu {
     const watch = (address: number, after?: (value: number) => void) => {
       cpu.writeHooks[address] = (value) => {
         const before = this.count();
+        const driven = this.driven();
         cpu.data[address] = value;
         after?.(value);
+        // A stopped timer keeps the count it had when it stopped.
         if (prescale()) this.align(before, prescale());
+        else cpu.data[T1.TCNT1] = before;
         this.plan();
+        // Turning a PWM off (or stopping the clock) hands the pin back to the port: the circuit has to see it.
+        if (this.driven().some((level, channel) => level !== driven[channel])) this.onChange(this.time);
         return true;
       };
     };
@@ -660,13 +665,12 @@ export class Attiny85 implements Mcu {
     cpu.readHooks[T1.TCNT1] = () => this.count();
     // TIFR and TIMSK are shared with timer 0, whose hooks stay: after them, the bits of timer 1 are taken care of here.
     const flags = Object.values(T1_INTERRUPTS);
-    const ownFlags = flags.reduce((mask, interrupt) => mask | interrupt.flagMask, 0);
     const timer0Flags = cpu.writeHooks[0x58];
     cpu.writeHooks[0x58] = (value, oldValue, address, mask) => {
       const before = cpu.data[0x58];
       timer0Flags?.(value, oldValue, address, mask);
-      // Writing a one clears a flag; the other flags of timer 1 stay as they were.
-      cpu.data[0x58] = (cpu.data[0x58] & ~ownFlags) | (before & ownFlags & ~value);
+      // The hook of timer 0 stores the value written: put back every flag that was not cleared, those of timer 0 too.
+      cpu.data[0x58] = before & ~value;
       for (const interrupt of flags) {
         if (!(value & interrupt.flagMask)) continue;
         cpu.clearInterrupt(interrupt);
@@ -749,6 +753,11 @@ export class Attiny85 implements Mcu {
     const { data } = this.cpu;
     const { control, pin } = CHANNELS[channel];
     return (data[control] & 0x40) !== 0 && (data[control] & 0x30) !== 0 && (data[portB.DDR] & (1 << pin)) !== 0 && (data[T1.TCCR1] & 15) !== 0;
+  }
+
+  /** What each channel drives on its pin now: its level while its PWM is on, -1 while the port has the pin. */
+  private driven(): number[] {
+    return CHANNELS.map((_, channel) => (this.pwmOn(channel) ? this.pwm[channel] : -1));
   }
 
   /** Works out the level of each channel now and schedules the next time one changes or a flag is raised. */
