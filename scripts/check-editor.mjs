@@ -4,7 +4,7 @@
 // Usage: node scripts/check-editor.mjs [screenshot.png]   (without a path the screenshot goes to the temporary folder)
 //     (set EDGE to the browser's path if it is somewhere else)
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { compilerStatus } from './cores.mjs';
@@ -915,6 +915,44 @@ await section('OLED I2C address', async () => {
   const [sx, sy] = await centre(`#scene [data-part="${spi}"]`);
   await click(sx, sy); await wait(300);
   log(!(await visible()), 'an SPI OLED has no address control');
+});
+
+await section('OLED at 0x3D shows a sketch', async () => {
+  // The screen answers only at its own address: the example sketch talks to 0x3C, a copy of it compiled for 0x3D talks to 0x3D.
+  const status = compilerStatus();
+  if (!status.cli || status.missing.includes('arduino')) return skip('the OLED at 0x3D with a sketch for 0x3D', 'the real arduino-cli with the arduino:avr core is needed to compile it');
+  await fresh();
+  if (!(await openExample('ex-oled'))) return;
+  const lit = () => ev(`document.querySelectorAll('#scene [data-part="d"] .oled-on').length`);
+  const settle = async (want) => { for (let i = 0; i < 40; i++) { if (((await lit()) > 0) === want) return; await sleep(500); } };
+  const pick = async (value) => { await ev(`(()=>{const s=document.querySelector('#address');s.value=${JSON.stringify(value)};s.dispatchEvent(new Event('change',{bubbles:true}))})(); 1`); await wait(500); };
+  await settle(true);
+  log((await lit()) > 0, 'the example draws on the screen at 0x3C (' + (await lit()) + ' lit paths)');
+  const [x, y] = await centre('#scene [data-part="d"]');
+  await click(x, y); await wait(300);
+  await pick('61');
+  await sleep(4000);
+  log((await lit()) === 0, 'the same sketch, with the screen moved to 0x3D, finds nobody and the screen stays blank (' + (await lit()) + ')');
+  // The sketch for 0x3D, compiled with the real compiler through the code panel.
+  const source = readFileSync(new URL('../sketches/oled.ino', import.meta.url), 'utf8').replace('ADDRESS = 0x3C', 'ADDRESS = 0x3D');
+  const [bx, by] = await centre('#scene [data-part="u"]');
+  await click(bx, by, 'right'); await wait(250);
+  const edit = await textPos('Edit code');
+  log(!!edit, 'the menu of the Arduino offers "Edit code"');
+  if (!edit) return;
+  await click(edit[0], edit[1]); await wait(500);
+  await ev(`(()=>{const e=document.querySelector('#source');e.focus();e.value=${JSON.stringify(source)};e.dispatchEvent(new Event('input',{bubbles:true}))})(); 1`);
+  await wait(300);
+  await key('Enter', 'Enter', 2);
+  let done = '';
+  for (let i = 0; i < 180 && !/Loaded|Cargado|rror/.test(done); i++) { await sleep(1000); done = await ev(`document.querySelector('#compile-output').textContent`); }
+  log(/Loaded|Cargado/.test(done), 'the sketch for 0x3D is compiled and loaded: ' + done.slice(0, 80));
+  await settle(true);
+  log((await lit()) > 0, 'the screen at 0x3D shows its pixels (' + (await lit()) + ' lit paths)');
+  await click(x, y); await wait(300);
+  await pick('60');
+  await sleep(4000);
+  log((await lit()) === 0, 'and moved back to 0x3C it is blank again: the sketch talks to 0x3D (' + (await lit()) + ')');
 });
 
 await section('Two pages of the app', async () => {
