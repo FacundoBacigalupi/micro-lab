@@ -20,13 +20,20 @@ export function closeMenu(): void {
 function build(items: MenuItem[]): HTMLElement {
   const menu = document.createElement('div');
   menu.className = 'menu';
+  menu.setAttribute('role', 'menu');
   for (const item of items) {
     if (item === 'separator') {
-      menu.append(Object.assign(document.createElement('hr')));
+      const line = document.createElement('hr');
+      line.setAttribute('role', 'separator');
+      menu.append(line);
       continue;
     }
     const row = document.createElement('div');
     row.className = 'menu-item' + (item.disabled ? ' disabled' : '');
+    row.setAttribute('role', item.checked === undefined ? 'menuitem' : 'menuitemcheckbox');
+    if (item.checked !== undefined) row.setAttribute('aria-checked', String(item.checked));
+    if (item.disabled) row.setAttribute('aria-disabled', 'true');
+    if (item.items) row.setAttribute('aria-haspopup', 'menu');
     const label = document.createElement('span');
     label.textContent = (item.checked ? '✓ ' : '') + item.label;
     row.append(label);

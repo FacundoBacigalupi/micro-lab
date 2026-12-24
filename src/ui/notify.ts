@@ -18,12 +18,26 @@ export function notify(text: string, kind: 'info' | 'error' = 'info'): void {
   setTimeout(close, kind === 'error' ? 7000 : 4000);
 }
 
-/** A question with two answers; Enter accepts and Escape (or clicking outside) cancels. */
+/** Keeps Tab inside a dialog: from the last control it goes back to the first, and Shift+Tab the other way. */
+function trapTab(event: KeyboardEvent, overlay: HTMLElement): void {
+  if (event.key !== 'Tab') return;
+  const controls = [...overlay.querySelectorAll<HTMLElement>('input, button')];
+  const at = controls.indexOf(document.activeElement as HTMLElement);
+  const next = controls[(at + (event.shiftKey ? -1 : 1) + controls.length) % controls.length];
+  event.preventDefault();
+  event.stopPropagation();
+  next?.focus();
+}
+
+/**
+ * A question with two answers; Enter does what the focused button does and Escape (or clicking outside) cancels.
+ * A dangerous question starts on the cancel button, so that a key pressed without reading it does not do the damage.
+ */
 export function ask(text: string, accept: string, cancel: string, danger = false): Promise<boolean> {
   return new Promise((resolve) => {
     const overlay = document.createElement('div');
     overlay.className = 'quick';
-    overlay.innerHTML = `<div class="quick-box ask" role="alertdialog"><p></p><div class="buttons"><button class="cancel"></button><button class="accept ${danger ? 'danger' : 'primary'}"></button></div></div>`;
+    overlay.innerHTML = `<div class="quick-box ask" role="alertdialog" aria-modal="true"><p></p><div class="buttons"><button class="cancel"></button><button class="accept ${danger ? 'danger' : 'primary'}"></button></div></div>`;
     overlay.querySelector('p')!.textContent = text;
     const yes = overlay.querySelector<HTMLButtonElement>('.accept')!;
     const no = overlay.querySelector<HTMLButtonElement>('.cancel')!;
@@ -35,17 +49,18 @@ export function ask(text: string, accept: string, cancel: string, danger = false
       resolve(answer);
     };
     const onKey = (event: KeyboardEvent) => {
+      trapTab(event, overlay);
       if (event.key !== 'Enter' && event.key !== 'Escape') return;
       event.stopPropagation();
       event.preventDefault();
-      done(event.key === 'Enter');
+      done(event.key === 'Enter' && document.activeElement !== no);
     };
     yes.addEventListener('click', () => done(true));
     no.addEventListener('click', () => done(false));
     overlay.addEventListener('pointerdown', (event) => event.target === overlay && done(false));
     window.addEventListener('keydown', onKey, true);
     document.body.append(overlay);
-    yes.focus();
+    (danger ? no : yes).focus();
   });
 }
 
@@ -54,7 +69,7 @@ export function promptText(text: string, initial: string, accept: string, cancel
   return new Promise((resolve) => {
     const overlay = document.createElement('div');
     overlay.className = 'quick';
-    overlay.innerHTML = `<div class="quick-box ask" role="dialog"><p></p><input autocomplete="off" spellcheck="false" /><div class="buttons"><button class="cancel"></button><button class="accept primary"></button></div></div>`;
+    overlay.innerHTML = `<div class="quick-box ask" role="dialog" aria-modal="true"><p></p><input autocomplete="off" spellcheck="false" /><div class="buttons"><button class="cancel"></button><button class="accept primary"></button></div></div>`;
     overlay.querySelector('p')!.textContent = text;
     const input = overlay.querySelector('input')!;
     input.value = initial;
@@ -68,10 +83,11 @@ export function promptText(text: string, initial: string, accept: string, cancel
       resolve(answer);
     };
     const onKey = (event: KeyboardEvent) => {
+      trapTab(event, overlay);
       if (event.key !== 'Enter' && event.key !== 'Escape') return;
       event.stopPropagation();
       event.preventDefault();
-      done(event.key === 'Enter' ? input.value.trim() : null);
+      done(event.key === 'Enter' && document.activeElement !== no ? input.value.trim() : null);
     };
     yes.addEventListener('click', () => done(input.value.trim()));
     no.addEventListener('click', () => done(null));
