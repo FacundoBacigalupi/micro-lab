@@ -4,7 +4,6 @@
 
 ## Project
 
-- [ ] Checked by hand only, with no step in `check:editor`: undo and redo while a chip is open, the keys in the side panel and on buttons, the full-storage message and the start fallback (in English; the Spanish texts were not seen on screen).
 
 
 ## Extensions

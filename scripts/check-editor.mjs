@@ -1071,17 +1071,33 @@ await section('Windows, dialogs, menus and tabs', async () => {
   log((await tabCount()) === last, 'the other tab was closed (' + (await tabCount()) + ' left)');
   log(inside > 1 && (await levels()) === inside, 'and the open chip stays open (' + inside + ' -> ' + (await levels()) + ' levels)');
 
-  // A click on the grip of a frame is not a change: it adds no undo step.
+  // A click on the grip of a frame, even with a pixel of jitter, is not a change: it adds no undo step.
   await fresh();
   await place('frame');
   const grip = await centre('[data-grip]');
-  await mouse('mouseMoved', grip[0], grip[1]); await mouse('mousePressed', grip[0], grip[1], 'left', 1); await mouse('mouseReleased', grip[0], grip[1], 'left', 0); await wait(300);
+  await mouse('mouseMoved', grip[0], grip[1]); await mouse('mousePressed', grip[0], grip[1], 'left', 1); await mouse('mouseMoved', grip[0] + 1, grip[1], 'left', 1); await mouse('mouseReleased', grip[0] + 1, grip[1], 'left', 0); await wait(300);
   await ev(`document.activeElement && document.activeElement.blur()`);
   await key('z', 'KeyZ', 2);
   log((await ev(`document.querySelectorAll('.frame-box').length`)) === 0, 'one Ctrl+Z takes the frame away after a click on its grip');
 
+  // A switch flipped in the second pane belongs to a tab that is not being edited: it is saved all the same.
+  await fresh();
+  await place('switch');
+  await menuDom('file', 'New circuit'); await wait(300);
+  await place('and');
+  await menuDom('view', 'Split the editor in two'); await wait(600);
+  const flip = await centre('#scene2 .part[data-part]', true);
+  log(!!flip, 'the second pane shows the other tab');
+  if (flip) {
+    await click(flip[0], flip[1]); await wait(400);
+    const saved = await ev(`JSON.parse(localStorage.getItem('micro-lab.tabs')).docs.flatMap(d=>d.circuit.parts).filter(p=>p.type==='switch'&&p.on===true).length`);
+    log(saved === 1, 'and the switch flipped there is in what the browser kept (' + saved + ')');
+  }
+  await menuDom('view', 'Split the editor in two');
+
   // A pack in the storage that no file could have made (a chip the pack does not list, markup in every name) still starts the app and runs nothing.
-  const pack = { format: 'micro-lab-extension', version: 1, id: 'x"><img src=x onerror=window.__xss=1>', name: '<img src=x onerror=window.__xss=2>', description: '<b>', groups: [{ id: 'g', title: '<img src=x onerror=window.__xss=3>', chips: [{ id: 'c1', name: '<img src=x onerror=window.__xss=4>', circuit: { parts: [{ id: 'p', type: 'led', x: 0, y: 0, label: '<img src=x onerror=window.__xss=5>' }], wires: [] } }] }] };
+  const evil = '"/><img src=x onerror="window.__xss=1"><svg onload="window.__xss=9">';
+  const pack = { format: 'micro-lab-extension', version: 1, id: evil, name: evil, description: evil, groups: [{ id: evil, title: evil, chips: [{ id: 'c1', name: evil, circuit: { parts: [{ id: 'p', type: 'led', x: 0, y: 0, label: evil }], wires: [] } }] }] };
   await ev(`localStorage.setItem('micro-lab.user-extensions', ${JSON.stringify(JSON.stringify([pack]))}); 1`);
   await send('Page.navigate', { url: PAGE });
   await ready();
@@ -1089,6 +1105,30 @@ await section('Windows, dialogs, menus and tabs', async () => {
   log(!(await ev(`!!document.querySelector('[role=alert]')`)) && (await ev(`!!document.querySelector('#palette summary')`)), 'a stored pack with markup in its names and a chip it does not list still starts the app');
   log(!(await ev(`window.__xss`)) && !(await ev(`!!document.querySelector('img[src=x]')`)), 'and none of that markup runs or is drawn');
   await key('Escape', 'Escape');
+
+  // A full browser storage is said, once, and the board still shows what was done.
+  await ev(`localStorage.removeItem('micro-lab.user-extensions'); 1`);
+  await send('Page.navigate', { url: PAGE });
+  await ready();
+  await ev(`(()=>{let n=0;for(const size of [1<<20,1<<16,1<<12,256,16,1]){try{for(;;n++)localStorage.setItem('junk'+n,'x'.repeat(size))}catch{}}return n})()`);
+  const partsBefore = await onBoard();
+  await place('and');
+  log(await ev(`!!document.querySelector('.toast.error')`), 'a full storage shows the notice (' + (await ev(`document.querySelector('.toast.error')?.textContent`)) + ')');
+  log((await onBoard()) === partsBefore + 1, 'and the part is still drawn');
+  await ev(`(()=>{for(const k of Object.keys(localStorage))if(k.startsWith('junk'))localStorage.removeItem(k)})(); 1`);
+
+  // When the app cannot start the page says so and offers to reset the board; the button brings it back.
+  await send('Fetch.enable', { patterns: [{ urlPattern: '*main*', resourceType: 'Script' }] });
+  const block = (d) => { if (d.method === 'Fetch.requestPaused') send('Fetch.failRequest', { requestId: d.params.requestId, errorReason: 'Failed' }); };
+  listeners.push(block);
+  await send('Page.navigate', { url: PAGE });
+  for (let i = 0; i < 40 && !(await ev(`!!document.querySelector('[role=alert] button')`).catch(() => false)); i++) await sleep(250);
+  log(await ev(`!!document.querySelector('[role=alert] button')`), 'when the app cannot start, the page says so and offers a reset');
+  listeners.splice(listeners.indexOf(block), 1);
+  await send('Fetch.disable');
+  await ev(`document.querySelector('[role=alert] button')?.click(); 1`).catch(() => {});
+  await ready();
+  log(await ev(`!!document.querySelector('#palette [data-type="and"]') && !document.querySelector('[role=alert]')`), 'and the reset starts it again');
 });
 
 const shot = await send('Page.captureScreenshot', { format: 'png' });
