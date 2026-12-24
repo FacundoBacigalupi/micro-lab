@@ -92,7 +92,11 @@ export class Arduino implements Mcu {
   onChange: (time: number) => void = () => {};
   onLines?: (time: number) => void;
   /** What the program has written to the serial port, the latest part of it. */
-  serial = '';
+  get serial(): string {
+    return this.output.length > 4000 ? this.output.slice(-4000) : this.output;
+  }
+  /** The text is cut back only now and then: cutting it at every character costs more than the rest of a chatty sketch. */
+  private output = '';
   /** The baud rate the sketch set with `Serial.begin`, or 0 before it did. */
   get baud(): number {
     return this.cpu.data[usart0Config.UBRRL] | this.cpu.data[usart0Config.UBRRH] ? standardBaud(this.usart.baudRate) : 0;
@@ -171,7 +175,8 @@ export class Arduino implements Mcu {
     };
     this.usart = new AVRUSART(this.cpu, usart0Config, CYCLES_PER_MS * 1000);
     this.usart.onByteTransmit = (byte) => {
-      this.serial = (this.serial + String.fromCharCode(byte)).slice(-4000);
+      this.output += String.fromCharCode(byte);
+      if (this.output.length > 8000) this.output = this.output.slice(-4000);
       this.shiftOut(byte);
     };
     for (const port of [this.portB, this.portD, this.portC]) port.addListener(() => this.onChange(this.time));

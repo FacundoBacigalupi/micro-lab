@@ -115,8 +115,17 @@ export class Attiny85 implements Mcu {
   private port: AVRIOPort;
   private adc: AVRADC;
   onChange: (time: number) => void = () => {};
-  /** The chip has no serial port: this is what a sketch sends with a serial port made in software (see `watchSerial`). */
-  serial = '';
+  /** The chip has no serial port: this is what a sketch sends with a serial port made in software (see `watchSerial`), the latest part of it. */
+  get serial(): string {
+    return this.output.length > 4000 ? this.output.slice(-4000) : this.output;
+  }
+  /** The text is cut back only now and then: cutting it at every character costs more than the rest of a chatty sketch. */
+  private output = '';
+
+  private print(text: string): void {
+    this.output += text;
+    if (this.output.length > 8000) this.output = this.output.slice(-4000);
+  }
 
   constructor(
     program: number[],
@@ -593,12 +602,12 @@ export class Attiny85 implements Mcu {
       return;
     }
     const text = String.fromCharCode(byte);
-    if (this.serialLocked === rate) this.serial = (this.serial + text).slice(-4000);
+    if (this.serialLocked === rate) this.print(text);
     else {
       this.serialPending[rate] += text;
       if (++this.serialRun[rate] >= SERIAL_LOCK) {
         this.serialLocked = rate;
-        this.serial = (this.serial + this.serialPending[rate]).slice(-4000);
+        this.print(this.serialPending[rate]);
       }
     }
   }
