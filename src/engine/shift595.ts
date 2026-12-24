@@ -17,13 +17,16 @@ export class ShiftRegister {
 
   /** The inputs are SER, SRCLK, RCLK, OE and SRCLR; the last one is high when nothing is wired to it (the circuit says so). */
   step([ser, srclk, rclk, oe, srclr]: number[]): void {
+    const before = this.shift;
     if (!srclr) {
       this.shift = 0;
     } else if (srclk && !this.clock) {
       this.shift = ((this.shift << 1) | ser) & 0xff;
     }
-    // The register that holds the outputs copies the shift register on the rising edge of RCLK.
-    if (rclk && !this.strobe) this.latch = this.shift;
+    // The register that holds the outputs copies the shift register on the rising edge of RCLK. The datasheet says the shift
+    // register is always one clock pulse ahead of the storage register: when both edges come together (clocks tied), the
+    // storage register takes the value from before this shift.
+    if (rclk && !this.strobe) this.latch = srclk && !this.clock ? before : this.shift;
     this.clock = srclk;
     this.strobe = rclk;
     this.disabled = oe;

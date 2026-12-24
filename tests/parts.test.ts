@@ -589,3 +589,22 @@ describe('DHT11 temperature and humidity sensor', () => {
     expect(sim.serial('u')).not.toContain('Read failed');
   });
 });
+
+describe('74HC595 with SRCLK and RCLK tied together', () => {
+  it('shows the storage register one pulse behind the shift register', () => {
+    const circuit: Circuit = {
+      parts: [part('ser', 'switch'), part('clk', 'switch'), part('s', 'shift595')],
+      wires: [wire('ser', 's', 0), wire('clk', 's', 1), wire('clk', 's', 2)],
+    };
+    const sim = new Simulator(circuit, () => undefined);
+    const q = (i: number) => sim.pin('s', 'o', i);
+    sim.setSource('ser', true);
+    sim.setSource('clk', true);
+    sim.setSource('clk', false);
+    expect(q(0)).toBe(0);
+    sim.setSource('clk', true);
+    sim.setSource('clk', false);
+    expect(q(0)).toBe(1);
+    expect(q(1)).toBe(0);
+  });
+});
