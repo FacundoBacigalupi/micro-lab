@@ -737,6 +737,9 @@ export class Simulator {
         if (!this.driveDevices()) return;
       }
     }
+    // A loop that never settles must still let the devices take in what is due, or `advance` would stay at this instant.
+    this.stepDevices();
+    this.driveDevices();
     this.unstable = true;
   }
 
