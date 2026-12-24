@@ -1,7 +1,7 @@
-import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { compile, findCli } from '../server/compile';
+import { compile } from '../server/compile';
+import { assertHex, hasCompiler } from './compiler';
 import { ATTINY_PROGRAMS, Attiny85 } from '../src/engine/attiny';
 import { Eeprom25 } from '../src/engine/eeprom';
 import { EXAMPLES } from '../src/engine/examples';
@@ -60,22 +60,14 @@ describe('ATtiny85 USI as a slave', () => {
   }, 120000);
 });
 
-function hasCompiler(): boolean {
-  try {
-    execFileSync(findCli(), ['version'], { stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /** Compiles a sketch for the ATtiny85; undefined when the core is not installed (not a failure of the emulator). */
-async function build(source: string): Promise<number[] | undefined> {
+async function build(source: string): Promise<number[]> {
   const result = await compile(source, 'attiny85');
-  return 'hex' in result ? parseHex(result.hex) : undefined;
+  assertHex(result);
+  return parseHex(result.hex);
 }
 
-describe.skipIf(!hasCompiler())('ATtiny85 USI flags and clock sources', () => {
+describe.skipIf(!hasCompiler('attiny85'))('ATtiny85 USI flags and clock sources', () => {
   it('raises USIPF at a stop and holds SCL low after a start until the program clears USISIF', async () => {
     const program = await build(`
       void setup() {
@@ -91,7 +83,6 @@ describe.skipIf(!hasCompiler())('ATtiny85 USI flags and clock sources', () => {
           USISR = (1 << USISIF);     // writing a one clears the flag and lets SCL go
         }
       }`);
-    if (!program) return;
     const chip = new Attiny85(program, 0);
     const step = (sda: number, scl: number, ms = 1) => {
       chip.drive(0, sda);
@@ -130,7 +121,6 @@ describe.skipIf(!hasCompiler())('ATtiny85 USI flags and clock sources', () => {
           PINB = (1 << 4);
         }
       }`);
-    if (!program) return;
     const chip = new Attiny85(program, 0);
     let flips = 0;
     let before = chip.drive(4, null);
@@ -146,7 +136,7 @@ describe.skipIf(!hasCompiler())('ATtiny85 USI flags and clock sources', () => {
   }, 120000);
 });
 
-describe.skipIf(!hasCompiler())('ATtiny85 SPI mode through the USI', () => {
+describe.skipIf(!hasCompiler('attiny85'))('ATtiny85 SPI mode through the USI', () => {
   const tiny = readFileSync('sketches/tiny-spi.ino', 'utf8');
   const STROBE = 'const byte STROBE = (1 << USIWM0) | (1 << USICS1) | (1 << USICLK) | (1 << USITC);';
 
@@ -159,7 +149,6 @@ describe.skipIf(!hasCompiler())('ATtiny85 SPI mode through the USI', () => {
     let source = tiny.replace(STROBE, STROBE.replace('(1 << USITC)', fallingEdge ? '(1 << USITC) | (1 << USICS0)' : '(1 << USITC)'));
     if (idleHigh) source = source.replace('pinMode(2, OUTPUT);  // USCK', 'pinMode(2, OUTPUT);\n  digitalWrite(2, HIGH);  // USCK idles high');
     const program = await build(source);
-    if (!program) return undefined;
     const sim = new Simulator({
       parts: [
         { id: 'u', type: 'attiny85', x: 0, y: 0, program: 'custom', code: program },
@@ -286,7 +275,7 @@ describe('ATtiny85 examples with two chips', () => {
   }, 120000);
 });
 
-describe.skipIf(!hasCompiler())('ATtiny85 timer 1 top of the count', () => {
+describe.skipIf(!hasCompiler('attiny85'))('ATtiny85 timer 1 top of the count', () => {
   const sketch = (config: string) => `
     // The Arduino core starts with PWM1B on: switch it off first.
     void setup() { pinMode(4, OUTPUT); OCR1C = 99; GTCCR = 0; ${config} }
@@ -294,7 +283,6 @@ describe.skipIf(!hasCompiler())('ATtiny85 timer 1 top of the count', () => {
 
   async function reachesHigh(config: string): Promise<number | undefined> {
     const program = await build(sketch(config));
-    if (!program) return undefined;
     const chip = new Attiny85(program, 0);
     chip.run(20);
     return chip.drive(4, null);
@@ -339,22 +327,22 @@ describe('ATtiny85 serial port in software', () => {
   }, 60000);
 
   it('reads a sketch that sends at 115200 baud', async () => {
-    if (!hasCompiler()) return;
+    if (!hasCompiler('attiny85')) return;
     const program = await build(`
       void setup() { pinMode(3, OUTPUT); PORTB |= 8; }
       void loop() {
-        const char* text = "fast text\n";
+        const char* text = "fast text\\n";
         for (const char* c = text; *c; c++) {
           byte v = *c;
           noInterrupts();
-          PORTB &= ~8; delayMicroseconds(6);
-          for (byte i = 0; i < 8; i++) { if (v & 1) PORTB |= 8; else PORTB &= ~8; v >>= 1; delayMicroseconds(6); }
-          PORTB |= 8; delayMicroseconds(12);
+          // A bit lasts 8.7 us at 8 MHz (115200 baud): 58 cycles of delay and the few of the loop.
+          PORTB &= ~8; __builtin_avr_delay_cycles(65);
+          for (byte i = 0; i < 8; i++) { PORTB = (PORTB & ~8) | ((v & 1) << 3); v >>= 1; __builtin_avr_delay_cycles(58); }
+          PORTB |= 8; __builtin_avr_delay_cycles(116);
           interrupts();
         }
         delay(50);
       }`);
-    if (!program) return;
     const chip = new Attiny85(program, 0);
     chip.run(400);
     expect(chip.serial).toContain('fast text\nfast text\n');
@@ -381,7 +369,7 @@ describe('ATtiny85 timer 1 prescaler', () => {
   });
 });
 
-describe.skipIf(!hasCompiler())('ATtiny85 USI as a half-duplex UART, in the style of application note AVR307', () => {
+describe.skipIf(!hasCompiler('attiny85'))('ATtiny85 USI as a half-duplex UART, in the style of application note AVR307', () => {
   // The USI shifts a byte out of DO (PB1) with the compare matches of timer 0 as its clock (USICS1:0 = 01, as in AVR307, and Table 15-2 of
   // the datasheet): each match shifts the register and counts once, so a match is one bit and 8 of them (the counter starts at 8) are a byte.
   // USCK does not move: the clock is internal. The frame (start, 8 data bits, stop) is sent as two such bytes: the overflow interrupt
@@ -438,7 +426,6 @@ describe.skipIf(!hasCompiler())('ATtiny85 USI as a half-duplex UART, in the styl
   for (const [baud, ticks] of [[9600, 103], [4800, 207]] as const) {
     it(`sends a frame on DO at ${baud} baud and the page reads it back`, async () => {
       const program = await build(sketch(baud, ticks));
-      if (!program) return;
       const sim = new Simulator({
         parts: [
           { id: 'u', type: 'attiny85', x: 0, y: 0, program: 'custom', code: program },

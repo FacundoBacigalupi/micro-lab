@@ -1,17 +1,8 @@
-import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
-import { compile, findCli } from '../server/compile';
+import { compile } from '../server/compile';
+import { assertHex, hasCompiler } from './compiler';
 import { Arduino } from '../src/engine/arduino';
 import { parseHex } from '../src/engine/programs';
-
-function hasCompiler(): boolean {
-  try {
-    execFileSync(findCli(), ['version'], { stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 describe.skipIf(!hasCompiler())('Arduino Uno pin interrupts', () => {
   it('runs attachInterrupt (INT0 on D2) and pin-change interrupts (PCINT on D8)', async () => {
@@ -29,7 +20,7 @@ describe.skipIf(!hasCompiler())('Arduino Uno pin interrupts', () => {
         static int last = -1;
         if (edges + changes * 100 != last) { last = edges + changes * 100; Serial.print(edges); Serial.print(" "); Serial.println(changes); }
       }`);
-    if (!('hex' in result)) return;
+    assertHex(result);
     const uno = new Arduino(parseHex(result.hex), 0);
     // The sketch gets to attach its interrupts, with both pins low, before the first edge.
     uno.drive(2, 0);

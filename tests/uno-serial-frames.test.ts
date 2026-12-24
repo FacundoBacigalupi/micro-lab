@@ -1,22 +1,13 @@
-import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
-import { compile, findCli } from '../server/compile';
+import { compile } from '../server/compile';
+import { assertHex, hasCompiler } from './compiler';
 import { Arduino } from '../src/engine/arduino';
 import { parseHex } from '../src/engine/programs';
-
-function hasCompiler(): boolean {
-  try {
-    execFileSync(findCli(), ['version'], { stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 /** Runs a sketch and returns the changes of the level on D1 (time in ms) and the board. */
 async function waveform(setup: string, ms: number) {
   const result = await compile(`void setup() { ${setup} }\nvoid loop() {}`);
-  if (!('hex' in result)) return undefined;
+  assertHex(result);
   const uno = new Arduino(parseHex(result.hex), 0);
   const edges = [{ time: 0, level: 1 }];
   uno.onChange = (time) => {
@@ -61,7 +52,6 @@ describe.skipIf(!hasCompiler())('Arduino Uno serial frames on D1', () => {
   it('puts the parity bit after the data bits (8E1 and 8O1)', async () => {
     for (const [mode, parity] of [['SERIAL_8E1', 'even'], ['SERIAL_8O1', 'odd']] as const) {
       const run = await waveform(`Serial.begin(9600, ${mode}); Serial.write(0x41); Serial.write(0x03); Serial.write(0x7f);`, 8);
-      if (!run) return;
       frameEnd = 0;
       expect(frames(run.edges, 1 / 9.6, 8, parity)).toEqual([0x41, 0x03, 0x7f]);
     }
@@ -69,14 +59,12 @@ describe.skipIf(!hasCompiler())('Arduino Uno serial frames on D1', () => {
 
   it('puts 7 data bits and an even parity bit (7E1), and leaves the data alone without parity', async () => {
     const run = await waveform('Serial.begin(9600, SERIAL_7E1); Serial.write(0x41); Serial.write(0x66);', 6);
-    if (!run) return;
     frameEnd = 0;
     expect(frames(run.edges, 1 / 9.6, 7, 'even')).toEqual([0x41, 0x66]);
   }, 120000);
 
   it('sends the ninth data bit, TXB8, after the eight', async () => {
     const run = await waveform('Serial.begin(9600); UCSR0B |= (1 << UCSZ02); UCSR0C |= (1 << UCSZ01) | (1 << UCSZ00); UCSR0B |= (1 << TXB80); UDR0 = 0x41;', 4);
-    if (!run) return;
     frameEnd = 0;
     expect(frames(run.edges, 1 / 9.6, 9, 'none')).toEqual([0x141]);
   }, 120000);

@@ -81,3 +81,16 @@ describe('ATtiny85 software serial baud rate', () => {
     expect(levels.length).toBeGreaterThan(8);
   });
 });
+
+describe('ATtiny85 software serial trial of other baud rates', () => {
+  it('ends when the locked rate reads good bytes again, so another rate cannot take over without a new pause', () => {
+    const { chip, send, wait } = line();
+    send('Hello world\n', 9600);
+    wait(20); // a pause opens the trial
+    send('abcdefg\n', 9600); // five good bytes at the locked rate end it
+    expect(chip.baud).toBe(9600);
+    send('ghijklmnopq\n', 115200); // no pause before it: nothing reads at the other rates now
+    expect(chip.baud).toBe(9600);
+    expect(chip.serial).not.toContain('ghijkl');
+  });
+});

@@ -91,3 +91,36 @@ describe('ATtiny85 analog reference', () => {
     expect(read(0x80 | 0x10)).toBe(1000); // 2.56 V
   });
 });
+
+describe('ATtiny85 timer 1 compare value waiting to be latched (section 12.2.2)', () => {
+  const [OCR1C, TIMSK] = [0x4d, 0x59];
+  const start = () => {
+    const made = make();
+    made.cpu.writeData(OCR1C, 99);
+    made.cpu.writeData(OCR1A, 10);
+    made.cpu.writeData(TCCR1, 0x40 | 0x20 | 1); // PWM1A, no prescaler: one count per CPU cycle
+    return made;
+  };
+  const CYCLE = 1 / 8000;
+
+  it('a polled OCF1A comes at the compare value in use, not at the one just written', () => {
+    const { chip, cpu } = start();
+    cpu.writeData(TIFR, 0x40);
+    chip.run(chip.time + 5 * CYCLE);
+    cpu.writeData(OCR1A, 60); // waits for the top of the count: the match of the old value, 10, still comes
+    chip.run(chip.time + 15 * CYCLE); // the count is near 20
+    expect(cpu.readData(TIFR) & 0x40).toBe(0x40);
+  });
+
+  it('the compare interrupt is asked for at the compare value in use too', () => {
+    const { chip, cpu } = start();
+    const pending = () => (cpu as unknown as { pendingInterrupts: unknown[] }).pendingInterrupts[3];
+    cpu.writeData(TIFR, 0x40);
+    cpu.writeData(TIMSK, 0x40);
+    chip.run(chip.time + 5 * CYCLE);
+    cpu.writeData(OCR1A, 60);
+    expect(pending()).toBeFalsy();
+    chip.run(chip.time + 15 * CYCLE); // no `sei`: the request stays pending
+    expect(pending()).toBeTruthy();
+  });
+});

@@ -163,14 +163,24 @@ describe('ATtiny85 timer 1 forced output compare (section 12.3.2)', () => {
   });
 
   it('FOC1x is not in use when the channel is in PWM mode', () => {
-    const { chip, cpu } = make();
-    cpu.writeData(DDRB, 0x02);
-    cpu.writeData(OCR1C, 99);
-    cpu.writeData(OCR1A, 0);
-    cpu.writeData(TCCR1, 0x40 | 0x30 | 1); // inverted PWM: high at a zero compare value
-    const before = chip.drive(1, null);
-    cpu.writeData(GTCCR, FOC1A);
-    expect(chip.drive(1, null)).toBe(before);
+    // Non-inverted (COM1A = 10): high at the start of the period. A forced clear would take it down.
+    for (const [com, level] of [[0x20, 1], [0x30, 0]] as const) {
+      const { chip, cpu } = make();
+      cpu.writeData(DDRB, 0x02);
+      cpu.writeData(OCR1C, 99);
+      cpu.writeData(OCR1A, 50);
+      cpu.writeData(TCCR1, 0x40 | com | 1); // inverted (11): low at the start, and a forced set would raise it
+      cpu.writeData(PCMSK, 0x02);
+      chip.run(chip.time + 2 * CYCLE);
+      expect(chip.drive(1, null)).toBe(level);
+      cpu.writeData(GIFR, 0x20);
+      cpu.writeData(GTCCR, FOC1A);
+      expect(chip.drive(1, null)).toBe(level);
+      // A forced compare would move the pin, if only for an instant, and the pin-change interrupt would see it.
+      expect(cpu.readData(GIFR) & 0x20).toBe(0);
+      cpu.writeData(GTCCR, FOC1A);
+      expect(chip.drive(1, null)).toBe(level);
+    }
   });
 });
 
@@ -225,5 +235,27 @@ describe('ATtiny85 timer 1 latching of OCR1A and OCR1B in PWM mode (section 12.2
     cpu.writeData(TCCR1, 0x40 | 0x20 | 1);
     chip.run(chip.time + 50 * CYCLE);
     expect(chip.drive(1, null)).toBe(1);
+  });
+});
+
+describe('ATtiny85 timer 1 complementary outputs and the pin-change interrupt', () => {
+  it('PB0 (/OC1A) and PB3 (/OC1B) raise it when they move, as PB1 and PB4 do', () => {
+    for (const [pin, ddr, setup] of [
+      [0, 0x03, () => 0x40 | 0x10 | 1],
+      [3, 0x18, () => 0x40 | 1],
+    ] as const) {
+      const { chip, cpu } = make();
+      cpu.writeData(DDRB, ddr);
+      cpu.writeData(OCR1C, 99);
+      cpu.writeData(OCR1A, 50);
+      cpu.writeData(OCR1B, 50);
+      cpu.writeData(PCMSK, 1 << pin);
+      if (pin === 3) cpu.writeData(GTCCR, 0x40 | 0x10); // PWM1B with COM1B = 01
+      cpu.writeData(TCCR1, setup());
+      cpu.writeData(GIFR, 0x20);
+      expect(cpu.readData(GIFR) & 0x20).toBe(0);
+      chip.run(chip.time + 250 * CYCLE);
+      expect(cpu.readData(GIFR) & 0x20, `PB${pin}`).toBe(0x20);
+    }
   });
 });

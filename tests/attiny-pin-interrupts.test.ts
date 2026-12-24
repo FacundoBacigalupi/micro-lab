@@ -1,6 +1,6 @@
-import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
-import { compile, findCli } from '../server/compile';
+import { compile } from '../server/compile';
+import { assertHex, hasCompiler } from './compiler';
 import { Attiny85 } from '../src/engine/attiny';
 import { parseHex } from '../src/engine/programs';
 
@@ -8,18 +8,10 @@ type Cpu = { data: Uint8Array; writeData(address: number, value: number): void; 
 const [MCUCR, GIMSK, GIFR, PCMSK, DDRB] = [0x55, 0x5b, 0x5a, 0x35, 0x37];
 const cpuOf = (chip: Attiny85) => (chip as unknown as { cpu: Cpu }).cpu;
 
-function hasCompiler(): boolean {
-  try {
-    execFileSync(findCli(), ['version'], { stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function build(source: string): Promise<number[] | undefined> {
+async function build(source: string): Promise<number[]> {
   const result = await compile(source, 'attiny85');
-  return 'hex' in result ? parseHex(result.hex) : undefined;
+  assertHex(result);
+  return parseHex(result.hex);
 }
 
 describe('ATtiny85 INT0 and pin-change interrupts, by hand', () => {
@@ -126,7 +118,7 @@ describe('ATtiny85 INT0 and pin-change interrupts, by hand', () => {
   });
 });
 
-describe.skipIf(!hasCompiler())('ATtiny85 interrupts, from compiled sketches', () => {
+describe.skipIf(!hasCompiler('attiny85'))('ATtiny85 interrupts, from compiled sketches', () => {
   it('ISR(INT0_vect) runs on each falling edge of PB2 and ISR(PCINT0_vect) on a change of an enabled pin', async () => {
     const program = await build(`
       volatile unsigned int falls = 0, changes = 0;
@@ -144,7 +136,6 @@ describe.skipIf(!hasCompiler())('ATtiny85 interrupts, from compiled sketches', (
         // PB0 and PB1 show the low bits of the counters
         PORTB = (PORTB & ~3) | (falls & 1) | ((changes & 1) << 1);
       }`);
-    if (!program) return;
     const chip = new Attiny85(program, 0);
     const level = (pin: number, value: number, ms = 1) => {
       chip.drive(pin, value);
@@ -179,7 +170,6 @@ describe.skipIf(!hasCompiler())('ATtiny85 interrupts, from compiled sketches', (
         attachInterrupt(0, onFall, FALLING);
       }
       void loop() { digitalWrite(0, hits & 1); }`);
-    if (!program) return;
     const chip = new Attiny85(program, 0);
     chip.drive(2, 1);
     chip.run(chip.time + 2);
@@ -188,4 +178,27 @@ describe.skipIf(!hasCompiler())('ATtiny85 interrupts, from compiled sketches', (
     chip.run(chip.time + 1);
     expect(chip.drive(0, null)).toBe(1);
   }, 120000);
+});
+
+describe('ATtiny85 INT0 request while the sense is changed, and the EEPROM ready interrupt', () => {
+  it('changing the sense in MCUCR makes or withdraws the low-level request at once', () => {
+    const chip = new Attiny85([], 0);
+    const cpu = cpuOf(chip) as unknown as Cpu & { pendingInterrupts: unknown[] };
+    chip.drive(2, 0);
+    cpu.writeData(MCUCR, 1);
+    cpu.writeData(GIMSK, 0x40);
+    expect(cpu.pendingInterrupts[1]).toBeFalsy(); // any change: no level request
+    cpu.writeData(MCUCR, 0);
+    expect(cpu.pendingInterrupts[1]).toBeTruthy(); // low level with the pin low
+    cpu.writeData(MCUCR, 2);
+    expect(cpu.pendingInterrupts[1]).toBeFalsy();
+  });
+
+  it('the EEPROM ready interrupt is vector 6 and is asked for while the EEPROM is idle and EERIE is set', () => {
+    const chip = new Attiny85([], 0);
+    const cpu = cpuOf(chip) as unknown as Cpu & { pendingInterrupts: unknown[] };
+    expect(cpu.pendingInterrupts[6]).toBeFalsy();
+    cpu.writeData(0x3c, 0x08); // EECR: EERIE
+    expect(cpu.pendingInterrupts[6]).toBeTruthy();
+  });
 });

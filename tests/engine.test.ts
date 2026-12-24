@@ -1,6 +1,6 @@
-import { execFileSync } from 'node:child_process';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { compile, findCli } from '../server/compile';
+import { compile } from '../server/compile';
+import { assertHex, hasCompiler } from './compiler';
 import { UNO } from '../src/engine/arduino';
 import { PICO_TEST_BLINK, loadPico, loadPicoSketch, wordsOf } from '../src/engine/pico';
 import { Analyzer, duty } from '../src/engine/analyzer';
@@ -415,15 +415,6 @@ describe('arduino', () => {
     expect(() => parseHex('hello')).toThrow();
   });
 });
-
-function hasCompiler(): boolean {
-  try {
-    execFileSync(findCli(), ['version'], { stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 describe.skipIf(!hasCompiler())('compiler', () => {
   it('compiles a sketch that blinks and writes to the serial port', async () => {
@@ -1243,11 +1234,11 @@ describe('challenges that remember', () => {
   });
 });
 
-describe.skipIf(!hasCompiler())('ATtiny85 PWM', () => {
+describe.skipIf(!hasCompiler('attiny85'))('ATtiny85 PWM', () => {
   it('analogWrite on PB0 and PB1 gives the duty cycle asked for', async () => {
     const result = await compile('void setup(){ pinMode(0,OUTPUT); pinMode(1,OUTPUT); analogWrite(0,64); analogWrite(1,192);} void loop(){}', 'attiny85');
     // Without the ATtiny core installed there is nothing to compile with: not a failure of the emulator.
-    if (!('hex' in result)) return;
+    assertHex(result);
     const sim = new Simulator({
       parts: [{ id: 'u', type: 'attiny85', x: 0, y: 0, program: 'custom', code: parseHex(result.hex) }, { id: 'a', type: 'led', x: 0, y: 0 }, { id: 'b', type: 'led', x: 0, y: 0 }],
       wires: [{ id: '1', from: { part: 'u', pin: 0 }, to: { part: 'a', pin: 0 } }, { id: '2', from: { part: 'u', pin: 1 }, to: { part: 'b', pin: 0 } }],
@@ -1266,10 +1257,10 @@ describe.skipIf(!hasCompiler())('ATtiny85 PWM', () => {
   }, 120000);
 });
 
-describe.skipIf(!hasCompiler())('ATtiny85 timer 1', () => {
+describe.skipIf(!hasCompiler('attiny85'))('ATtiny85 timer 1', () => {
   const run = async (code: string, ms = 50, pin = 4) => {
     const result = await compile(code, 'attiny85');
-    if (!('hex' in result)) return null;
+    assertHex(result);
     const sim = new Simulator({
       parts: [{ id: 'u', type: 'attiny85', x: 0, y: 0, program: 'custom', code: parseHex(result.hex) }, { id: 'a', type: 'led', x: 0, y: 0 }],
       wires: [{ id: '1', from: { part: 'u', pin }, to: { part: 'a', pin: 0 } }],
@@ -1347,11 +1338,11 @@ describe.skipIf(!hasCompiler())('ATtiny85 timer 1', () => {
   }, 120000);
 });
 
-describe.skipIf(!hasCompiler())('ATtiny85 I²C through the USI', () => {
+describe.skipIf(!hasCompiler('attiny85'))('ATtiny85 I²C through the USI', () => {
   it('talks to a screen and a temperature sensor with the strobed clock of TinyWireM', async () => {
     const { readFileSync } = await import('node:fs');
     const result = await compile(readFileSync('sketches/tiny-i2c.ino', 'utf8'), 'attiny85');
-    if (!('hex' in result)) return;
+    assertHex(result);
     const sim = new Simulator({
       parts: [
         { id: 'u', type: 'attiny85', x: 0, y: 0, program: 'custom', code: parseHex(result.hex) },
@@ -1402,7 +1393,7 @@ describe('ATtiny85 SPI through the USI', () => {
   }, 60000);
 });
 
-describe.skipIf(!hasCompiler())('ATtiny85 USI interrupts', () => {
+describe.skipIf(!hasCompiler('attiny85'))('ATtiny85 USI interrupts', () => {
   it('runs the overflow interrupt each time a byte has been shifted', async () => {
     const result = await compile(`
       volatile byte bytes = 0;
@@ -1418,7 +1409,7 @@ describe.skipIf(!hasCompiler())('ATtiny85 USI interrupts', () => {
         for (byte i = 0; i < 16; i++) USICR = (1 << USIWM0) | (1 << USIOIE) | (1 << USICS1) | (1 << USICLK) | (1 << USITC);
         delay(10);
       }`, 'attiny85');
-    if (!('hex' in result)) return;
+    assertHex(result);
     const sim = new Simulator({
       parts: [{ id: 'u', type: 'attiny85', x: 0, y: 0, program: 'custom', code: parseHex(result.hex) }, { id: 'a', type: 'led', x: 0, y: 0 }],
       wires: [{ id: '1', from: { part: 'u', pin: 4 }, to: { part: 'a', pin: 0 } }],
@@ -1451,10 +1442,10 @@ describe('ATtiny85 I²C example', () => {
   }, 120000);
 });
 
-describe.skipIf(!hasCompiler())('ATtiny85 analog input', () => {
+describe.skipIf(!hasCompiler('attiny85'))('ATtiny85 analog input', () => {
   it('analogRead(1) follows a potentiometer on A1', async () => {
     const result = await compile('void setup(){ pinMode(0,OUTPUT); } void loop(){ digitalWrite(0, analogRead(1) > 511); }', 'attiny85');
-    if (!('hex' in result)) return;
+    assertHex(result);
     const sim = new Simulator({
       parts: [{ id: 'u', type: 'attiny85', x: 0, y: 0, program: 'custom', code: parseHex(result.hex) }, { id: 'p', type: 'pot', x: 0, y: 0, value: 900 }, { id: 'a', type: 'led', x: 0, y: 0 }],
       wires: [{ id: '1', from: { part: 'p', pin: 0 }, to: { part: 'u', pin: 5 } }, { id: '2', from: { part: 'u', pin: 0 }, to: { part: 'a', pin: 0 } }],

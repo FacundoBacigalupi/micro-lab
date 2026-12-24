@@ -1,6 +1,6 @@
-import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
-import { compile, findCli } from '../server/compile';
+import { compile } from '../server/compile';
+import { assertHex, hasCompiler } from './compiler';
 import { Attiny85 } from '../src/engine/attiny';
 import { parseHex } from '../src/engine/programs';
 
@@ -151,16 +151,7 @@ describe('ATtiny85 PLL and the asynchronous clock of timer 1 (sections 6.1.5, 12
   });
 });
 
-function hasCompiler(): boolean {
-  try {
-    execFileSync(findCli(), ['version'], { stdio: 'ignore' });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-describe.skipIf(!hasCompiler())('ATtiny85 PLL, from a compiled sketch', () => {
+describe.skipIf(!hasCompiler('attiny85'))('ATtiny85 PLL, from a compiled sketch', () => {
   it('the start-up sequence of section 12.2.1 (PLLE, wait for PLOCK, PCKE) gives a 640 kHz PWM on PB1', async () => {
     const result = await compile(`
       void setup() {
@@ -173,7 +164,7 @@ describe.skipIf(!hasCompiler())('ATtiny85 PLL, from a compiled sketch', () => {
         TCCR1 = (1 << PWM1A) | (1 << COM1A1) | 1;
       }
       void loop() {}`, 'attiny85');
-    if (!('hex' in result)) return;
+    assertHex(result);
     const { chip } = make(parseHex(result.hex));
     chip.run(chip.time + 2); // the start-up and the wait for the lock: 2 ms
     expect(chip.drive(1, null)).toBeGreaterThanOrEqual(0);
