@@ -528,8 +528,16 @@ async function closeTab(at: number): Promise<void> {
   // Tabs may have moved while the question was open.
   const index = tabs.indexOf(tab);
   if (index < 0) return;
+  const shown = tabs[active];
   tabs.splice(index, 1);
   if (!tabs.length) tabs.push(newTab(blank()));
+  // Another tab was closed: the one being edited stays as it is (open chip, redo, view), only its position may change.
+  if (shown !== tab && tabs.includes(shown)) {
+    active = tabs.indexOf(shown);
+    saveDraft();
+    render();
+    return;
+  }
   show(index < active || active >= tabs.length ? Math.max(0, active - 1) : active);
 }
 
@@ -542,13 +550,6 @@ async function closeOthers(index: number, which: 'others' | 'right'): Promise<vo
     await closeTab(i);
   }
 }
-  // Another tab was closed: the one being edited stays as it is (open chip, redo, view), only its position may change.
-  if (shown !== tab && tabs.includes(shown)) {
-    active = tabs.indexOf(shown);
-    saveDraft();
-    render();
-    return;
-  }
 
 /** Takes the code out of its tab; it goes back beside the board. */
 function closeCodeTab(index: number): void {
@@ -784,6 +785,10 @@ function drawPulses(): void {
 
 /** Ten periods of Arduino's usual PWM. */
 const GLOW_WINDOW = 20.4;
+/** When the board is drawn once more to let the glow of a light settle (its brightness looks back over `GLOW_WINDOW`, so a light that stopped changing would stay as bright as it was at its last flip); 0 for never. */
+let glowSettle = 0;
+/** The circuit changed since the board was last drawn: what the drawing in progress shows is not settled yet. */
+let drawingFresh = false;
 
 /** What a part shows besides its pins, read from simulation `s`; the main board also has the glow of its lights. */
 function extraOf(part: Part, s: Simulator = sim, path: string = pathOf(part.id), main = true): Extra {
@@ -808,14 +813,11 @@ function extraOf(part: Part, s: Simulator = sim, path: string = pathOf(part.id),
     if (drawingFresh) glowSettle = performance.now() + GLOW_WINDOW / speed() + 40;
     return { brightness: duty(trace, s.time, GLOW_WINDOW) };
   }
-/** When the board is drawn once more to let the glow of a light settle (its brightness looks back over `GLOW_WINDOW`, so a light that stopped changing would stay as bright as it was at its last flip); 0 for never. */
-let glowSettle = 0;
-/** The circuit changed since the board was last drawn: what the drawing in progress shows is not settled yet. */
-let drawingFresh = false;
   return {};
 }
 
 function render(): void {
+  drawingFresh = sim.edges !== drawnEdges;
   drawnEdges = sim.edges;
   watching = undefined;
   const circuit = shownCircuit();
@@ -837,7 +839,6 @@ function render(): void {
     const middle = wires[wires.length >> 1];
     const points = paths.get(middle.id)!;
     // A trunk along each end joins the pins of every wire of the bus to the line of the middle one.
-  drawingFresh = sim.edges !== drawnEdges;
     const trunks = [trunkOf(wires.map((w) => pinPoint(w.from, 'o'))), trunkOf(wires.map((w) => pinPoint(w.to, 'i')))]
       .map((t) => (t ? ` M${t[0].x} ${t[0].y} L${t[1].x} ${t[1].y}` : ''))
       .join('');
@@ -2779,6 +2780,11 @@ function frame(now: number): void {
       if (sim.edges !== drawnEdges && now - lastDraw >= 50) {
         lastDraw = now;
         render();
+      } else if (glowSettle && now >= glowSettle) {
+        // The lights that stopped changing are drawn as they are now.
+        glowSettle = 0;
+        lastDraw = now;
+        render();
       } else if (now - lastWaves >= WAVES_EVERY) renderAnalyzer();
       drawPulses();
       renderSerial();
@@ -2788,11 +2794,6 @@ function frame(now: number): void {
       lastStatus = now;
       renderStatus();
     }
-      } else if (glowSettle && now >= glowSettle) {
-        // The lights that stopped changing are drawn as they are now.
-        glowSettle = 0;
-        lastDraw = now;
-        render();
   }
   // Buzzers sound at their pitch (and go quiet when paused); the part is drawn again when one starts or stops.
   const pitches = running ? sim.pitches() : new Map<string, number>();
@@ -2929,9 +2930,9 @@ function switchTheme(next: Theme): void {
 function switchLanguage(next: 'es' | 'en'): void {
   setLanguage(next);
   translate();
-  renderPalette();
   // The text of a selected note or frame is shown in the new language the next time the inspector is filled.
   delete $('#label').dataset.of;
+  renderPalette();
   render();
   showRunning();
 }
