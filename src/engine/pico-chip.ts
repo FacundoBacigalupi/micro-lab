@@ -124,7 +124,9 @@ export class Pico implements Mcu {
     for (const bus of PICO.i2c!) for (const { pin } of [bus.sda, bus.scl]) this.chip.gpio[pin].setInputValue(true);
     for (const pin of DIGITAL) {
       const wire = PICO.i2c!.findIndex((b) => b.sda.pin === pin || b.scl.pin === pin);
-      this.chip.gpio[pin].addListener(() => {
+      this.chip.gpio[pin].addListener((state) => {
+        // GPIO_IN reflects the pad: a pin the chip drives reads back the level it drives (and latches its own edges), whatever the circuit says.
+        if (state === GPIOPinState.High || state === GPIOPinState.Low) this.setLevel(this.chip.gpio[pin], state === GPIOPinState.High);
         if (wire >= 0) this.bitBang(wire);
         this.onChange(this.time);
       });
@@ -362,10 +364,14 @@ export class Pico implements Mcu {
     if (banged >= 0 && this.banged[banged].ack) external = 0;
     // With nothing wired, a pull-up holds the pin high.
     // (The lines of an I²C bus have pull-ups outside the chip.)
+    // A pin the chip drives reads back its own level (the pad reflects what is on it; where the circuit fights the chip, the chip wins).
+    if (state === GPIOPinState.High || state === GPIOPinState.Low) {
+      this.setLevel(gpio, state === GPIOPinState.High);
+      return state === GPIOPinState.High ? 1 : 0;
+    }
     const input = external ?? (state === GPIOPinState.InputPullUp || wire >= 0 ? 1 : 0);
     this.setLevel(gpio, input === 1);
-    if (state === GPIOPinState.High) return 1;
-    return state === GPIOPinState.Low ? 0 : input;
+    return input;
   }
 }
 
