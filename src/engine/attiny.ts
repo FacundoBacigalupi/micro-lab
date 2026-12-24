@@ -173,11 +173,11 @@ export class Attiny85 implements Mcu {
     this.startUsi();
     this.startPinInterrupts();
     this.port.addListener(() => {
-      this.refreshLines();
+      const told = this.refreshLines();
       this.watchSerial();
       // The pin may have just become an output: the PWM of timer 1 starts driving it then.
       if (!this.pwmEvent && CHANNELS.some((channel) => this.cpu.data[channel.control] & 0x40)) this.plan();
-      this.onChange(this.time);
+      if (!told) this.onChange(this.time);
     });
   }
 
@@ -332,22 +332,31 @@ export class Attiny85 implements Mcu {
     }, 1);
   }
 
-  /** Looks at the lines again after anything that can move them, and lets the bus decoder and the clock of the USI follow the changes. */
-  private refreshLines(notify = true): void {
+  /**
+   * Looks at the lines again after anything that can move them, and lets the bus decoder and the clock of the USI follow the changes.
+   * Returns whether it told the circuit (each round that moved a line does, with the state of that moment, and the last round leaves the
+   * chip as it is): the port listener then does not tell it a second time. When no line moved, what this side pulls may still have
+   * (it let go of a line that another device holds low), so the listener tells the circuit itself.
+   */
+  private refreshLines(notify = true): boolean {
+    let told = false;
     for (let round = 0; round < 4; round++) {
       const two = this.usiOn();
       const held = this.held;
       this.held = this.holdWanted();
       const level = two ? this.lines() : { sda: this.pinIn(0), scl: this.pinIn(2) };
-      if (level.sda === this.sda && level.scl === this.scl && held === this.held) return;
+      if (level.sda === this.sda && level.scl === this.scl && held === this.held) return told;
       const before = { sda: this.sda, scl: this.scl };
       this.sda = level.sda;
       this.scl = level.scl;
       if (two) this.follow(before.sda, before.scl);
       if (this.scl !== before.scl) this.clockEdge(this.scl === 1);
-      if (notify) this.onChange(this.time);
-      else this.wake();
+      if (notify) {
+        this.onChange(this.time);
+        told = true;
+      } else this.wake();
     }
+    return told;
   }
 
   /** The device side of the bus: a start, a stop, or a clock edge with SDA steady. */
