@@ -36,6 +36,17 @@ const readChips = (key: string): ChipDef[] => {
   return Array.isArray(list) ? list.flatMap((c) => cleanChip(c) ?? []) : [];
 };
 
+/** The parsed value of a key; `undefined` when it is missing and `UNREADABLE` when it cannot be read or is not JSON. */
+const UNREADABLE = Symbol('unreadable');
+function readStored(key: string): unknown {
+  try {
+    const text = localStorage.getItem(key);
+    return text === null ? undefined : JSON.parse(text);
+  } catch {
+    return UNREADABLE;
+  }
+}
+
 export const library: ChipDef[] = readChips(LIBRARY_KEY);
 
 /**
@@ -125,13 +136,18 @@ export function toggleFavourite(type: string): void {
  */
 let libraryBase = new Map<string, string>(library.map((c) => [c.id, JSON.stringify(c)]));
 
-/** The storage as it is now, merged with this page's changes since `libraryBase`: what this page changed wins. */
-function mergeLibrary(): ChipDef[] {
-  const stored = readChips(LIBRARY_KEY);
+/**
+ * The storage as it is now, merged with this page's changes since `libraryBase`: what this page changed wins. `stored`
+ * is what the storage held (null when it cannot be read, which tells nothing: this page's library is kept as it is).
+ */
+function mergeLibrary(): { merged: ChipDef[]; stored: Map<string, string> | null } {
+  const raw = readStored(LIBRARY_KEY);
+  if (raw === UNREADABLE || (raw !== undefined && !Array.isArray(raw))) return { merged: [...library], stored: null };
+  const storedChips = Array.isArray(raw) ? raw.flatMap((c) => cleanChip(c) ?? []) : [];
   const mine = new Map(library.map((c) => [c.id, c]));
   const merged: ChipDef[] = [];
   const seen = new Set<string>();
-  for (const chip of stored) {
+  for (const chip of storedChips) {
     seen.add(chip.id);
     const mineChip = mine.get(chip.id);
     const base = libraryBase.get(chip.id);
@@ -142,7 +158,7 @@ function mergeLibrary(): ChipDef[] {
   }
   // Chips this page has that the storage lacks: new here, or deleted by the other page while untouched here.
   for (const chip of library) if (!seen.has(chip.id) && JSON.stringify(chip) !== libraryBase.get(chip.id)) merged.push(chip);
-  return merged;
+  return { merged, stored: new Map(storedChips.map((c) => [c.id, JSON.stringify(c)])) };
 }
 
 let onQuota: (() => void) | undefined;
@@ -163,10 +179,12 @@ export function safeSet(key: string, value: string): boolean {
 }
 
 function persist(): void {
-  const merged = mergeLibrary();
+  const { merged, stored } = mergeLibrary();
   library.splice(0, library.length, ...merged);
-  safeSet(LIBRARY_KEY, JSON.stringify(library));
-  libraryBase = new Map(library.map((c) => [c.id, JSON.stringify(c)]));
+  // The base moves only when the write went through: after a failed one, what was not stored still counts as this
+  // page's change, so the next merge keeps it instead of reading it as something the other page deleted.
+  if (safeSet(LIBRARY_KEY, JSON.stringify(library))) libraryBase = new Map(library.map((c) => [c.id, JSON.stringify(c)]));
+  else if (stored) libraryBase = stored;
 }
 
 let onOtherPage: (() => void) | undefined;
@@ -177,9 +195,12 @@ export function onLibraryChanged(callback: () => void): void {
 if (typeof addEventListener === 'function') {
   addEventListener('storage', (event) => {
     if (event.key !== LIBRARY_KEY && event.key !== FOLDERS_KEY) return;
-    library.splice(0, library.length, ...mergeLibrary());
-    libraryBase = new Map(library.map((c) => [c.id, JSON.stringify(c)]));
-    mergeFolders();
+    const { merged, stored } = mergeLibrary();
+    library.splice(0, library.length, ...merged);
+    // What the storage holds, not the merge: this page's changes that were not stored yet stay changes.
+    if (stored) libraryBase = stored;
+    const others = mergeFolders();
+    if (others) foldersBase = others;
     onOtherPage?.();
   });
 }
@@ -223,10 +244,14 @@ export const folders = (): string[] => {
 
 let foldersBase = new Set(created);
 
-/** The folders in storage now, with what this page added or removed since it last read them. */
-function mergeFolders(): void {
-  const stored = read<unknown>(FOLDERS_KEY, []);
-  const others = new Set(Array.isArray(stored) ? stored.filter((n): n is string => typeof n === 'string') : []);
+/**
+ * The folders in storage now, with what this page added or removed since `foldersBase`. Returns what the storage held
+ * (null when it cannot be read: then this page's folders stay as they are).
+ */
+function mergeFolders(): Set<string> | null {
+  const raw = readStored(FOLDERS_KEY);
+  if (raw === UNREADABLE || (raw !== undefined && !Array.isArray(raw))) return null;
+  const others = new Set(Array.isArray(raw) ? raw.filter((n): n is string => typeof n === 'string') : []);
   const mine = new Set(created);
   const result = [...new Set([...others, ...mine, ...foldersBase])].filter((name) => {
     if (mine.has(name) && !foldersBase.has(name)) return true;
@@ -234,12 +259,14 @@ function mergeFolders(): void {
     return others.has(name);
   });
   created.splice(0, created.length, ...result);
-  foldersBase = new Set(created);
+  return others;
 }
 
 function persistFolders(): void {
-  mergeFolders();
-  safeSet(FOLDERS_KEY, JSON.stringify(created));
+  const others = mergeFolders();
+  // As with the library, the base moves only when the write went through.
+  if (safeSet(FOLDERS_KEY, JSON.stringify(created))) foldersBase = new Set(created);
+  else if (others) foldersBase = others;
 }
 
 export function addFolder(name: string): void {
