@@ -34,7 +34,7 @@ More components. See the [TODO](TODO.md).
 
 ## Running it
 
-You host it on your own machine. It needs [Node.js](https://nodejs.org) 22 or later and nothing else.
+You host it on your own machine. It needs [Node.js](https://nodejs.org) 22.12 or later (22, 24 or 26 and up) and nothing else.
 
 - **Windows:** double click `start.bat`.
 - **macOS:** double click `start.command` (if it is blocked because it came in a zip, right click it and choose Open once, or run `./start.sh`). **Linux:** run `./start.sh`.
