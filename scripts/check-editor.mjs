@@ -1027,6 +1027,12 @@ await section('Keys inside a chip and with the focus elsewhere', async () => {
   await key('?', 'Slash', 8);
   log((await sends(`document.querySelector('.quick .help')`, { key: 'n' })) === 'ignored', 'a global shortcut does not take the key in a dialog');
   await key('Escape', 'Escape');
+  // The real help dialog stops the key on its own, so the guard is tried on bare dialogs that do not.
+  for (const wrap of ['<div role="dialog">', '<div role="alertdialog">', '<dialog open>', '<div class="quick">']) {
+    await ev(`(()=>{const w=document.createElement('div');w.id='fakedlg';w.innerHTML=${JSON.stringify(wrap + '<span id="indlg" tabindex="0">x</span>' + wrap.replace(/^<(\w+).*$/, '</$1>'))};document.body.append(w);return 1})()`);
+    log((await sends(`document.getElementById('indlg')`, { key: 'n' })) === 'ignored', 'a global shortcut does not take the key in ' + wrap);
+    await ev(`document.getElementById('fakedlg').remove(); 1`);
+  }
   await ev(`(()=>{const d=document.createElement('div');d.id='editme';d.contentEditable='true';d.textContent='x';document.body.append(d);d.focus();return 1})()`);
   log((await sends(`document.getElementById('editme')`, { key: 'n' })) === 'ignored', 'a global shortcut does not take the key in text being edited');
   await ev(`document.getElementById('editme').remove(); 1`);
@@ -1043,7 +1049,10 @@ await section('Windows, dialogs, menus and tabs', async () => {
   await place('and');
   // Opening a window again must not leave the first one's key listener behind: it would swallow every Escape from then on.
   for (const open of [() => ev(`document.querySelector('#extensions').click(); 1`), () => menuDom('view', 'Challenges')]) {
+    // Count the keydown listeners that are on the window while the windows open (those added after this point and not removed).
+    await ev(`(()=>{if(window.__live)return 1;window.__live=new Set();const add=window.addEventListener.bind(window),rem=window.removeEventListener.bind(window);window.addEventListener=(t,f,o)=>{if(t==='keydown')window.__live.add(f);return add(t,f,o)};window.removeEventListener=(t,f,o)=>{if(t==='keydown')window.__live.delete(f);return rem(t,f,o)};return 1})()`);
     await open(); await wait(200); await open(); await wait(200);
+    log((await ev(`window.__live.size`)) === 1, 'a window opened twice has one key listener on the window, not two (' + (await ev(`window.__live.size`)) + ')');
     await ev(`document.activeElement && document.activeElement.blur()`);
     await key('Escape', 'Escape');
     log(await ev(`!document.querySelector('.quick')`), 'Escape closes a window that was opened twice');
@@ -1118,6 +1127,25 @@ await section('Windows, dialogs, menus and tabs', async () => {
     await click(flip[0], flip[1]); await wait(400);
     const saved = await ev(`JSON.parse(localStorage.getItem('micro-lab.tabs')).docs.flatMap(d=>d.circuit.parts).filter(p=>p.type==='switch'&&p.on===true).length`);
     log(saved === 1, 'and the switch flipped there is in what the browser kept (' + saved + ')');
+  }
+  await menuDom('view', 'Split the editor in two');
+
+  // A press on a button in the second pane that the browser cancels (a touch taken over by a scroll, say) lets the button go.
+  await fresh();
+  await wired('button');
+  await menuDom('file', 'New circuit'); await wait(300);
+  await place('and');
+  await menuDom('view', 'Split the editor in two'); await wait(600);
+  const lit2 = () => ev(`!!document.querySelector('#scene2 .led-on')`);
+  const btnId = await ev(`[...document.querySelectorAll('#scene2 .part[data-part]')].find(g=>!g.querySelector('[data-side="i"]'))?.dataset.part`);
+  const [bx, by] = btnId ? await centre(`#scene2 [data-part="${btnId}"]`, true) : [0, 0];
+  log(!!btnId && !(await lit2()), 'the second pane shows a button and its light, off');
+  if (btnId) {
+    await mouse('mouseMoved', bx, by); await mouse('mousePressed', bx, by, 'left', 1); await wait(500);
+    log(await lit2(), 'a button held down in the second pane lights its light');
+    await ev(`document.querySelector('#scene2').dispatchEvent(new PointerEvent('pointercancel',{bubbles:true,pointerId:1})); 1`); await wait(500);
+    log(!(await lit2()), 'a cancelled press lets the button go');
+    await mouse('mouseReleased', bx, by, 'left', 0);
   }
   await menuDom('view', 'Split the editor in two');
 
