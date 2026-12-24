@@ -102,10 +102,17 @@ export class Pico implements Mcu {
     // The vector that an exception loads has the Thumb bit set, and the library leaves it in the program counter until the handler jumps. The hardware
     // reads the program counter with its low bit clear (`mov r0, pc`, `add r0, pc`, `add pc, r1` inside a handler), so it is cleared when the exception
     // is taken: the full decoder and the fast path then agree, and agree with the chip.
-    const core = this.chip.core as unknown as { exceptionEntry(number: number): void; registers: Uint32Array };
+    const core = this.chip.core as unknown as { exceptionEntry(number: number): void; exceptionReturn(code: number): void; registers: Uint32Array };
     const enter = core.exceptionEntry.bind(core);
     core.exceptionEntry = (number) => {
       enter(number);
+      core.registers[15] &= ~1;
+    };
+    // The same on the way back: the return address on the stack may have its low bit set (a handler that wrote it), and the program counter has none.
+    // The library would keep it, and the fast path (which only runs code at an even address) would leave for the full decoder for good.
+    const leave = core.exceptionReturn.bind(core);
+    core.exceptionReturn = (code) => {
+      leave(code);
       core.registers[15] &= ~1;
     };
     // The inter-core FIFO is not modelled, and the library reports every write to it as one to an invalid address. The runtime clears the sticky error

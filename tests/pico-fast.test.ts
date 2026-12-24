@@ -636,7 +636,7 @@ describe('Pico fast path against the full decoder', () => {
     expect(same(results[2])).toEqual(same(results[0]));
     expect(results[2].blocks).toBeGreaterThan(0);
   });
-  it('goes from one block into the next without the dispatch loop: same registers, time, pin changes and interrupts, with alarms landing anywhere in the chain', { timeout: 300_000 }, () => {
+  it('runs the loops of random programs (forward branches, calls, a timer interrupt) the same in blocks as in the full decoder, with alarms landing anywhere', { timeout: 300_000 }, () => {
     let chained = 0;
     let changes = 0;
     for (let seed = 1; seed <= 40; seed++) {
@@ -652,6 +652,48 @@ describe('Pico fast path against the full decoder', () => {
     expect(chained).toBeGreaterThan(30);
     // The pins must have changed (the pin changes and their times are compared too).
     expect(changes).toBeGreaterThan(100);
+  });
+
+  it('goes from one block into the next without the dispatch loop (real chained calls are counted): same registers and time with the slices ending anywhere in the chain', { timeout: 300_000 }, () => {
+    let chained = 0;
+    for (let seed = 1; seed <= 12; seed++) {
+      // A ring of 4 to 8 blocks of random length; each ends with a jump back to the one below it (a forward jump would be followed into the same block).
+      const rnd = random(seed * 31);
+      const count = 4 + Math.floor(rnd() * 5);
+      const code: number[] = new Array(0x400).fill(t.nop());
+      const starts = Array.from({ length: count }, (_, k) => 0x40 + (count - 1 - k) * 0x20);
+      code[0] = t.b(FLASH, FLASH + starts[0] * 2);
+      starts.forEach((at, k) => {
+        const length = 2 + Math.floor(rnd() * 8);
+        for (let i = 0; i < length; i++) code[at + i] = [t.adds(0, 0, 1), t.addi8(1, 1 + k), t.alu(1, 1, 0), t.adds(2, 2, 1)][Math.floor(rnd() * 4)];
+        code[at + length] = t.b(FLASH + (at + length) * 2, FLASH + starts[(k + 1) % count] * 2);
+      });
+      const program = words(code);
+      const slices = slicesOf(seed * 13, 0.7).concat([0.9, 0.9 + 5.3e-6, 0.9 + 1.3e-5]);
+      const watch = (chip: Inner) => {
+        const blocks = chip.fastPath.blocks as ((room: number, base: number) => number)[];
+        let depth = 0;
+        blocks.forEach((block, index) => {
+          if (typeof block !== 'function' || (block as { seen?: boolean }).seen) return;
+          const wrapper = (room: number, from: number) => {
+            if (depth > 0) chained++;
+            depth++;
+            try {
+              return block(room, from);
+            } finally {
+              depth--;
+            }
+          };
+          (wrapper as { seen?: boolean }).seen = true;
+          blocks[index] = wrapper;
+        });
+      };
+      const full = run(program, 'full', slices);
+      const blocks = run(program, 'blocks', slices, Object.fromEntries(slices.map((_, i) => [i, watch])));
+      expect({ seed, ...same(blocks) }).toEqual({ seed, ...same(full) });
+    }
+    // With chaining off every call comes from the dispatch loop and this is 0.
+    expect(chained).toBeGreaterThan(1000);
   });
 
   it('cuts a chain of blocks at 48 deep: the stack stays small, and the result is the one of the full decoder', { timeout: 120_000 }, () => {
@@ -1023,6 +1065,37 @@ describe('Pico fast path: cases the audit found', () => {
     expect(results[0].registers[1]).toBe(100);
     expect(results[0].registers[0] & 1).toBe(0);
     expect(results[0].registers[15] & 1).toBe(0);
+  });
+  it('returns from an exception to an odd stacked address with the low bit cleared, so the fast path keeps running the code there', { timeout: 60_000 }, () => {
+    // A hand-made frame (a handler may write one): the return address has its Thumb bit set. The program counter has no low bit, and a loop
+    // there must run in the fast path and give the result it gives at the even address.
+    const loop = [t.movs(0, 0), t.addi8(0, 1), t.nop(), t.b(FLASH + 0x206, FLASH + 0x202)];
+    const code: number[] = new Array(0x200).fill(t.nop());
+    loop.forEach((v, i) => (code[0x100 + i] = v));
+    const results = [0, 1].map((odd) => {
+      const chip = createPico(words(code), 0);
+      const inner = chip as unknown as Inner;
+      const core = inner.chip.core as unknown as Inner['chip']['core'] & { SPmain: number; currentMode: number; exceptionReturn(code: number): void };
+      let slow = 0;
+      const execute = core.executeInstruction.bind(core);
+      core.executeInstruction = () => {
+        slow++;
+        return execute();
+      };
+      inner.chip.sram.fill(0, 0x1000, 0x1020);
+      const frame = new DataView(inner.chip.sram.buffer, inner.chip.sram.byteOffset + 0x1000);
+      frame.setUint32(0x18, (FLASH + 0x202 + odd) >>> 0, true);
+      frame.setUint32(0x1c, 0x01000000, true);
+      core.SPmain = RAM + 0x1000;
+      core.currentMode = 1;
+      core.exceptionReturn(0xfffffff9);
+      expect(core.registers[15] & 1).toBe(0);
+      chip.run(0.5);
+      return { r0: core.registers[0], slow };
+    });
+    expect(results[1].r0).toBe(results[0].r0);
+    expect(results[1].slow).toBe(results[0].slow);
+    expect(results[1].slow).toBeLessThan(10);
   });
   it('reads a literal from the flash past the end of the image when the block runs, not when it is compiled', { timeout: 60_000 }, () => {
     // A loop loads a word from far past the end of the image (the tables do not cover it, so a write there is not noticed), and after 100 turns
