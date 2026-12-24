@@ -9,7 +9,7 @@ export interface CoreOffer {
   where?: string;
 }
 
-type Compiled = { hex?: string; bin?: string; error?: string; install?: CoreOffer };
+export type Compiled = { hex?: string; bin?: string; error?: string; install?: CoreOffer; reason?: 'include' | 'incbin'; name?: string };
 
 /** Installs a core after the person agreed; resolves to an error text, or nothing when it worked. */
 export async function installCore(board: string): Promise<string | undefined> {

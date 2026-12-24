@@ -23,7 +23,7 @@ export interface CoreOffer {
   where?: string;
 }
 
-export type CompileResult = { hex: string } | { bin: string } | { error: string; install?: CoreOffer };
+export type CompileResult = { hex: string } | { bin: string } | { error: string; install?: CoreOffer; reason?: Refusal['reason']; name?: string };
 
 /** The data folder of arduino-cli (`directories.data`), where a core is installed. */
 async function dataFolder(): Promise<string | undefined> {
@@ -78,13 +78,24 @@ const safeName = (name: string) => !/^[\\/]|:|(^|[\\/])\.\.([\\/]|$)/.test(name)
  * Returns the message for the person, or undefined when the source is fine.
  */
 export function unsafeSource(source: string): string | undefined {
+  return refusal(source)?.error;
+}
+
+/** Why a sketch is refused: the English message, a code and the file name, so that the page can say it in its own language. */
+export interface Refusal {
+  error: string;
+  reason: 'include' | 'incbin';
+  name: string;
+}
+
+export function refusal(source: string): Refusal | undefined {
   const text = source.replace(/\\\r?\n/g, '');
   for (const [, name] of text.matchAll(/^[ \t]*#[ \t]*(?:include|include_next|import)[ \t]*["<]([^">\n]*)/gm)) {
-    if (!safeName(name)) return `The sketch includes "${name}": absolute paths, network paths and '..' are not allowed; use <Library.h> or "name.h".`;
+    if (!safeName(name)) return { reason: 'include', name, error: `The sketch includes "${name}": absolute paths, network paths and '..' are not allowed; use <Library.h> or "name.h".` };
   }
   for (const [, raw] of text.matchAll(/\.incbin\s*\\?["']?([^"'\s;]*)/g)) {
     const name = raw.replace(/\\$/, ''); // the backslash of an escaped closing quote
-    if (!/^[\w.-]+$/.test(name) || !safeName(name)) return `The sketch uses .incbin with "${name}": files outside the sketch are not allowed.`;
+    if (!/^[\w.-]+$/.test(name) || !safeName(name)) return { reason: 'incbin', name, error: `The sketch uses .incbin with "${name}": files outside the sketch are not allowed.` };
   }
   return undefined;
 }
@@ -116,8 +127,8 @@ function leave(): void {
 /** `type` is the part type of the chip (`arduino`, `attiny85`); only the boards the program knows are compiled for. */
 export async function compile(source: string, type = 'arduino'): Promise<CompileResult> {
   if (!modelOf(type)) return { error: 'Unknown board' };
-  const unsafe = unsafeSource(source);
-  if (unsafe) return { error: unsafe };
+  const refused = refusal(source);
+  if (refused) return refused;
   if (!(await enter())) return { error: 'Too many sketches are compiling at once. Try again in a moment.' };
   try {
     return await compileNow(source, type);

@@ -102,7 +102,8 @@ describe('sketches that name files outside the sketch', () => {
 
   it('compile() answers with the message and runs nothing', async () => {
     const result = await compile('#include "//host/share/x.h"\nvoid setup() {}\nvoid loop() {}');
-    expect(result).toEqual({ error: expect.stringContaining('//host/share/x.h') });
+    expect(result).toEqual({ error: expect.stringContaining('//host/share/x.h'), reason: 'include', name: '//host/share/x.h' });
+    expect(await compile('asm(".incbin \\"../x.bin\\"");\nvoid setup() {}\nvoid loop() {}')).toEqual({ error: expect.stringContaining('.incbin'), reason: 'incbin', name: '../x.bin' });
     expect(calls).toEqual([]);
   });
 });

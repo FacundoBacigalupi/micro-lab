@@ -1219,7 +1219,8 @@ async function compileCode(): Promise<void> {
   // Another circuit may have been opened, or the board deleted, meanwhile.
   if (doc !== board || !doc.circuit.parts.includes(part)) return;
   if (!result.hex && !result.bin) {
-    output.textContent = result.error ?? t('noCompiler');
+    // A sketch that was refused (an #include that leaves the sketch) is told in the language of the page.
+    output.textContent = result.reason ? t(result.reason === 'include' ? 'includeRefused' : 'incbinRefused', { name: result.name ?? '' }) : (result.error ?? t('noCompiler'));
     markIssues(part.id, issuesOf(output.textContent));
     return;
   }
