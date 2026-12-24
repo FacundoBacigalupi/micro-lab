@@ -26,12 +26,18 @@ export function busWires(circuit: Circuit, resolve: ChipResolver, ids: [string, 
     const at = mcu ? mcu.outputs.indexOf(mcu.inputs[pin]) : -1;
     return at >= 0 ? at : pin;
   };
-  const wires = Array.from({ length: n }, (_, pin): Wire => ({
-    id: newId(),
-    from: { part: source.id, pin: outIndex(pin) },
-    to: { part: target.id, pin },
-    ...(name ? { bus: name } : {}),
-  }));
+  // A pin that a chip kept empty (a deleted port) takes no wire on either side.
+  const emptyOut = new Set(pinsOf(source, resolve).gaps?.outputs ?? []);
+  const emptyIn = new Set(pinsOf(target, resolve).gaps?.inputs ?? []);
+  const wires = Array.from({ length: n }, (_, pin) => pin)
+    .filter((pin) => !emptyOut.has(outIndex(pin)) && !emptyIn.has(pin))
+    .map((pin): Wire => ({
+      id: newId(),
+      from: { part: source.id, pin: outIndex(pin) },
+      to: { part: target.id, pin },
+      ...(name ? { bus: name } : {}),
+    }));
+  if (!wires.length) return null;
   return { wires, from: source.id, to: target.id };
 }
 

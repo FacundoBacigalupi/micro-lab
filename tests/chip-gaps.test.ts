@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { busWires } from '../src/engine/bus';
 import { chipPorts, chipSlots, pinOrderAfterSave, pinsOf } from '../src/engine/parts';
 import { Simulator } from '../src/engine/simulator';
 import type { ChipDef, Circuit } from '../src/engine/types';
@@ -52,5 +53,19 @@ describe('a deleted pin of a saved chip keeps its place', () => {
     const next = { parts: [...without.parts.filter((p) => p.id !== 'a'), { id: 'd', type: 'switch' as const, x: 0, y: -50 }], wires: [] };
     expect(pinOrderAfterSave(saved, next)!.inputs).toEqual(['', '', 'c', 'd']);
     expect(pinOrderAfterSave(undefined, next)).toBeUndefined();
+  });
+});
+
+describe('a bus leaves the empty pins of a chip out', () => {
+  it('makes no wire to or from a pin that was deleted, on either side', () => {
+    const chip = inner({ ports: { inputs: ['a', '', 'c'], outputs: ['oa', '', 'oc'] } });
+    chip.circuit.parts = chip.circuit.parts.filter((p) => p.id !== 'b' && p.id !== 'ob');
+    const part = (id: string, type: string, x: number) => ({ id, type: type as 'arduino', x, y: 0 });
+    const circuit: Circuit = { parts: [part('u', 'arduino', 0), part('k', 'chip:k', 300), part('v', 'chip:k', 600)], wires: [] };
+    const resolve = () => chip;
+    const fromBoard = busWires(circuit, resolve, ['u', 'k'], () => 'w')!;
+    expect(fromBoard.wires.map((w) => w.to.pin)).toEqual([0, 2]);
+    const between = busWires(circuit, resolve, ['k', 'v'], () => 'w')!;
+    expect(between.wires.map((w) => [w.from.pin, w.to.pin])).toEqual([[0, 0], [2, 2]]);
   });
 });
