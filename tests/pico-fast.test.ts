@@ -509,6 +509,21 @@ describe('Pico fast path against the full decoder', () => {
     expect(chip.time).toBeCloseTo(5, 5);
   });
 
+  it('sleeps in whole nanoseconds also with an alarm pending, so both ways of running end the slice at the same instant', () => {
+    const program = words([0xbf30, t.b(FLASH + 2, FLASH), t.loop]);
+    for (const fast of [true, false]) {
+      const chip = createPico(program, 0);
+      const inner = chip as unknown as Inner & { clock: { tick(n: number): void; createAlarm(callback: () => void): { schedule(nanos: number): void } } };
+      inner.fast = fast;
+      let fired = 0;
+      inner.clock.createAlarm(() => fired++).schedule(1000.3);
+      chip.run(0.0025);
+      // The alarm is reached at 1001 ns and the slice ends at the next whole nanosecond after 2500: no fraction is left in the clock.
+      expect(fired).toBe(1);
+      expect(inner.clock.nanos).toBe(Math.ceil(0.0025 * 1e6));
+    }
+  });
+
   it('follows a program that changes its own code with a store to the flash', { timeout: 120_000 }, () => {
     const at = (n: number) => FLASH + n * 2;
     const code: number[] = [];

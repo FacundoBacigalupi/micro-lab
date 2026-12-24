@@ -327,8 +327,9 @@ export class Pico implements Mcu {
       if (core.waiting) {
         // Asleep until the next timer or interrupt: jump straight to it, but not past the end of the slice.
         const toEnd = end - clock.nanos;
-        // With no alarm the end of the slice is the next event; whole nanoseconds, as when it ticked one at a time.
-        clock.tick(Math.max(1, clock.nextAlarm ? Math.min(clock.nanosToNextAlarm, toEnd) : Math.ceil(toEnd)));
+        // The next alarm or the end of the slice, in whole nanoseconds as when it ticked one at a time (so a fractional alarm time cannot leave the
+        // clock with a rounding the two ways of running would not share).
+        clock.tick(Math.max(1, Math.ceil(clock.nextAlarm ? Math.min(clock.nanosToNextAlarm, toEnd) : toEnd)));
       } else if (!(this.fast && this.fastPath.run(end))) {
         clock.tick(core.executeInstruction() * this.cycleNanos);
       }
