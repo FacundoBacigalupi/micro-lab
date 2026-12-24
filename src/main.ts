@@ -13,7 +13,7 @@ import { Pulses, crossing, type Track } from './ui/pulses';
 import type { BuiltinType, ChipDef, Circuit, Part, PinRef, Wire } from './engine/types';
 import { arrowPath, BUILTINS, drawPart, encoderZone, escapeHtml, keypadKey, GRID, num, partName, pinLabel, pinPosition, size, wirePath, type Extra, type Point } from './ui/draw';
 import { language, setLanguage, t, type Key } from './ui/i18n';
-import { elbow, junctions, route } from './ui/router';
+import { elbow, netJunctions, route } from './ui/router';
 import { compileSketch, findAll, highlight, installCore, issuesOf, lineOf, shiftLines, type CompileIssue } from './ui/code';
 import * as store from './ui/store';
 import { drawWaves, snapToEdge, timeAt } from './ui/waves';
@@ -847,12 +847,14 @@ function render(): void {
   const nets = new Map<string, Wire[]>();
   for (const w of circuit.wires) {
     const net = `${w.from.part}:${w.from.pin}`;
-    nets.set(net, [...(nets.get(net) ?? []), w]);
+    const list = nets.get(net);
+    if (list) list.push(w);
+    else nets.set(net, [w]);
   }
-  const dots = [...nets.values()]
-    .flatMap((wires) => {
+  const dots = [...nets]
+    .flatMap(([net, wires]) => {
       const high = sim.pin(pathOf(wires[0].from.part), 'o', wires[0].from.pin);
-      return junctions(wires.map((w) => paths.get(w.id)!)).map(
+      return netJunctions(paths, net, wires.map((w) => w.id)).map(
         (p) => `<circle class="junction ${high ? 'high' : ''}" cx="${p.x}" cy="${p.y}" r="3.5"/>`,
       );
     })
@@ -1067,7 +1069,7 @@ function renderCodePanel(): void {
     source.dataset.of = part.id;
     const text = part.source ?? modelOf(part.type)!.defaultSketch;
     if (source.value !== text) source.value = text;
-    paintCode();
+    if (!paintedCode || !sameCode(paintedCode, codeShown())) paintCode();
   }
   renderSerial();
 }
@@ -2121,7 +2123,26 @@ function paintCode(): void {
   const shown = $('#highlight');
   shown.innerHTML = highlight(source.value) + '\n';
   paintMarks();
+  paintedCode = codeShown();
 }
+
+/** What the colours, numbers and marks of the code editor were last painted for: a render that finds all of it the same leaves them alone. */
+interface CodeShown {
+  of: string | undefined;
+  text: string;
+  language: string;
+  panel: boolean;
+  find: string | null;
+}
+let paintedCode: CodeShown | undefined;
+const codeShown = (): CodeShown => ({
+  of: $('#source').dataset.of,
+  text: $<HTMLTextAreaElement>('#source').value,
+  language,
+  panel: !$('#code-panel').hidden,
+  find: $('#find-bar').hidden ? null : $<HTMLInputElement>('#find-input').value,
+});
+const sameCode = (a: CodeShown, b: CodeShown) => a.of === b.of && a.text === b.text && a.language === b.language && a.panel === b.panel && a.find === b.find;
 
 /** The lines the compiler complained about, and the board they belong to (the marks go when the text changes). */
 let issues: { of: string; list: CompileIssue[] } = { of: '', list: [] };

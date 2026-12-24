@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { Part } from '../src/engine/types';
+import type { ChipDef, Part } from '../src/engine/types';
 import { junctions, netJunctions } from '../src/ui/router';
 
 /** The editor draws every frame: what it can keep between frames has to give the same answer as working it out again. */
@@ -92,11 +92,11 @@ describe('pins of a part, kept for drawing', () => {
     vi.resetModules();
     const store = await import('../src/ui/store');
     const { pinsFor } = await import('../src/ui/draw');
-    const one = { id: 'mine', name: 'Mine', circuit: { parts: [{ id: 'a', type: 'switch', x: 0, y: 0 }, { id: 'y', type: 'led', x: 100, y: 0 }], wires: [] } };
+    const one: ChipDef = { id: 'mine', name: 'Mine', circuit: { parts: [{ id: 'a', type: 'switch', x: 0, y: 0 }, { id: 'y', type: 'led', x: 100, y: 0 }], wires: [] } };
     store.saveChip(one);
     const part = { id: 'p', type: 'chip:mine', x: 0, y: 0 } as Part;
     expect(pinsFor(part).inputs).toHaveLength(1);
-    store.saveChip({ ...one, circuit: { ...one.circuit, parts: [...one.circuit.parts, { id: 'b', type: 'switch', x: 0, y: 40 }] } });
+    store.saveChip({ ...one, circuit: { ...one.circuit, parts: [...one.circuit.parts, { id: 'b', type: 'switch' as const, x: 0, y: 40 }] } });
     expect(pinsFor(part).inputs).toHaveLength(2);
     store.deleteChip('mine');
     expect(pinsFor(part)).toEqual({ inputs: [], outputs: [] });
