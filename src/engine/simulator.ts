@@ -78,6 +78,8 @@ interface Board {
   lateOut: number[];
   /** Pins (by index among the inputs) that a sensor on one wire answers on: it pulls the pin low, and the pin is high when it lets go. */
   opens: Map<number, Dht11>;
+  /** The signal each input pin of the model shows its level on, so that settling does not look it up again and again. */
+  pinOut: number[];
 }
 
 /** A number from 0 to 1 that depends only on the text, so that the same circuit always behaves the same. */
@@ -436,6 +438,7 @@ export class Simulator {
       late: (model.late ?? []).map((_, i) => this.pins.get(`${path}:i${model.inputs.length + model.analog.length + i}`) ?? 0),
       lateOut: (model.late ?? []).map((_, i) => this.pins.get(`${path}:o${model.outputs.length + model.analog.length + i}`)!),
       opens: new Map(),
+      pinOut: model.inputs.map((pin) => this.pins.get(`${path}:o${model.outputs.indexOf(pin)}`)!),
     };
     this.boards.push(board);
     arduino.onChange = (time) => {
@@ -445,16 +448,28 @@ export class Simulator {
       this.onEvent?.();
     };
     // A bus moves thousands of times a second: look only at its two pins, and settle the circuit only if a gate listens to them.
+    // The pins of the buses and who listens to them do not change once the circuit is built: work them out once.
+    const lines = [...(model.i2c ?? []).flatMap((bus) => [bus.sda, bus.scl]), ...(model.spi ?? []).flatMap((bus) => [bus.sck, bus.mosi])].map(({ pin, analog }) => ({
+      pin,
+      analog,
+      output: analog ? board.analogOut[model.analog.indexOf(pin)] : board.outputs[model.outputs.indexOf(pin)],
+      wired: board.inputs[model.inputs.indexOf(pin)],
+    }));
+    const listeners = new Map<number, boolean>();
     arduino.onLines = (time) => {
       this.time = time;
       this.edges++;
       let listened = false;
       // Something is listening if a gate does, or an input of another chip.
-      const heard = (signal: number) => !!this.fanout[signal]?.length || this.boards.some((b) => b !== board && [...b.inputs, ...b.analog, ...b.late].includes(signal));
-      const lines = [...(model.i2c ?? []).flatMap((bus) => [bus.sda, bus.scl]), ...(model.spi ?? []).flatMap((bus) => [bus.sck, bus.mosi])];
-      for (const { pin, analog } of lines) {
-        const output = analog ? board.analogOut[model.analog.indexOf(pin)] : board.outputs[model.outputs.indexOf(pin)];
-        const wired = board.inputs[model.inputs.indexOf(pin)];
+      const heard = (signal: number) => {
+        let known = listeners.get(signal);
+        if (known === undefined) {
+          known = !!this.fanout[signal]?.length || this.boards.some((b) => b !== board && [...b.inputs, ...b.analog, ...b.late].includes(signal));
+          listeners.set(signal, known);
+        }
+        return known;
+      };
+      for (const { pin, analog, output, wired } of lines) {
         const level = analog ? arduino.analogOutput(pin) ?? this.values[output] : arduino.drive(pin, wired ? this.values[wired] : null);
         if (this.values[output] === level) continue;
         this.set(output, level);
@@ -706,7 +721,7 @@ export class Simulator {
           // A sensor on one wire pulls the pin low, and the module's pull-up holds it high when it lets go.
           const sensor = board.opens.get(i);
           const level = board.arduino.drive(pin, wired ? this.values[wired] : sensor ? (sensor.pulling(this.time) ? 0 : 1) : null);
-          const output = board.outputs[board.model.outputs.indexOf(pin)];
+          const output = board.pinOut[i];
           if (this.values[output] !== level) {
             this.set(output, level);
             changed = true;
