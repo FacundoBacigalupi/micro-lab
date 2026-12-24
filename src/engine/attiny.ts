@@ -67,7 +67,11 @@ const eeprom = { ...eepromConfig, eepromReadyInterrupt: 0x06, EECR: 0x3c, EEDR: 
  * (CS13:0 are the prescaler, COM1A1:0 bits 5:4, PWM1A bit 6), GTCCR 0x4C (PWM1B is bit 6, COM1B1:0 bits 5:4), TCNT1 0x4F,
  * OCR1A 0x4E, OCR1B 0x4B and OCR1C 0x4D (the top of the count).
  */
-const T1 = { TCCR1: 0x50, GTCCR: 0x4c, TCNT1: 0x4f, OCR1A: 0x4e, OCR1B: 0x4b, OCR1C: 0x4d };
+const T1 = { TCCR1: 0x50, GTCCR: 0x4c, TCNT1: 0x4f, OCR1A: 0x4e, OCR1B: 0x4b, OCR1C: 0x4d, PLLCSR: 0x47 };
+/** PLLCSR (I/O 0x27, section 12.3.9): LSM bit 7 (PCK at 32 MHz), PCKE bit 2 (timer 1 on PCK), PLLE bit 1 (PLL on), PLOCK bit 0 (locked, read only). */
+const PLL = { LSM: 0x80, PCKE: 4, PLLE: 2, PLOCK: 1 };
+/** The PLL is steady within 100 µs of being enabled (section 12.3.9); PLOCK is raised after this many CPU cycles at 8 MHz. */
+const PLL_LOCK_CYCLES = 800;
 
 /** Timer 1 interrupts: flags in TIFR (0x58), enables in TIMSK (0x59), vectors one word apart (compare A the 4th, overflow the 5th, compare B the 10th). */
 const T1_INTERRUPTS: Record<'A' | 'B' | 'OVF', AVRInterruptConfig> = {
@@ -771,9 +775,25 @@ export class Attiny85 implements Mcu {
   /** For a compare unit in normal mode (no PWM): the number of compare matches counted so far, to tell the ones that came meanwhile (null: not counting). */
   private applied: (number | null)[] = [null, null];
   private origin = 0;
+  private pllEvent: ReturnType<CPU['addClockEvent']> | null = null;
+  private pllLocked = false;
   /** For each channel in PWM mode with a compare value written but not latched yet: the value still in use, and the cycle of the write (null: none waiting). */
   private pendingOcr: (number | null)[] = [null, null];
   private pendingSince = [0, 0];
+
+  /**
+   * The time on the clock of timer 1: CPU cycles, or ticks of the fast peripheral clock (PCK) once PCKE is set. PCK is 64 MHz, or 32 MHz in
+   * low speed mode (LSM), against the 8 MHz of the CPU, so a CPU cycle is 8 (or 4) ticks (section 12.1 and PLLCSR, section 12.3.9).
+   * The count, the compare values and the flags are worked out on this clock; the events are scheduled on CPU cycles.
+   */
+  private ratio(): number {
+    const pll = this.cpu.data[T1.PLLCSR];
+    return pll & PLL.PCKE ? (pll & PLL.LSM ? 4 : 8) : 1;
+  }
+
+  private fine(): number {
+    return this.cpu.cycles * this.ratio();
+  }
 
   /** The compare value a channel uses now: the latched one, which is not the one a program reads while a write waits for the top of the count. */
   private compare(channel: number): number {
@@ -787,7 +807,7 @@ export class Attiny85 implements Mcu {
     this.pendingOcr.forEach((value, channel) => {
       if (value === null) return;
       const period = (this.top() + 1) * (code ? 1 << (code - 1) : 1);
-      if (!code || Math.floor((cpu.cycles - this.origin) / period) > Math.floor((this.pendingSince[channel] - this.origin) / period)) this.pendingOcr[channel] = null;
+      if (!code || Math.floor((this.fine() - this.origin) / period) > Math.floor((this.pendingSince[channel] - this.origin) / period)) this.pendingOcr[channel] = null;
     });
   }
   private pwmEvent: ReturnType<CPU['addClockEvent']> | null = null;
@@ -822,13 +842,32 @@ export class Attiny85 implements Mcu {
       };
     };
     for (const address of [T1.TCCR1, T1.OCR1C]) watch(address);
+    // PLLCSR: PLOCK is read only and rises 100 µs after PLLE is set; PCKE can be set only while PLLE is set, and clearing PLLE takes both
+    // away. Changing PCKE or LSM changes the clock of the count, which keeps its value across the change (as for any register write).
+    watch(T1.PLLCSR, (value) => {
+      let next = value & (PLL.LSM | PLL.PCKE | PLL.PLLE);
+      if (!(next & PLL.PLLE)) {
+        next &= ~PLL.PCKE;
+        if (this.pllEvent) cpu.clearClockEvent(this.pllEvent);
+        this.pllEvent = null;
+        this.pllLocked = false;
+      } else if (this.pllLocked) next |= PLL.PLOCK;
+      else if (!this.pllEvent) {
+        this.pllEvent = cpu.addClockEvent(() => {
+          this.pllEvent = null;
+          this.pllLocked = true;
+          cpu.data[T1.PLLCSR] |= PLL.PLOCK;
+        }, PLL_LOCK_CYCLES);
+      }
+      cpu.data[T1.PLLCSR] = next;
+    });
     // In PWM mode a write to OCR1A or OCR1B goes to a temporary location and is latched when the count reaches OCR1C (section 12.2.2);
     // a read gives the temporary value. `pendingOcr` keeps the value still in use until then.
     CHANNELS.forEach(({ control, ocr }, channel) => {
       watch(ocr, undefined, () => {
         if (this.pendingOcr[channel] === null && cpu.data[control] & 0x40 && prescale()) {
           this.pendingOcr[channel] = cpu.data[ocr];
-          this.pendingSince[channel] = cpu.cycles;
+          this.pendingSince[channel] = this.fine();
         }
       });
     });
@@ -862,7 +901,7 @@ export class Attiny85 implements Mcu {
       for (const interrupt of flags) {
         if (!(value & interrupt.flagMask)) continue;
         cpu.clearInterrupt(interrupt);
-        this.since.set(interrupt, cpu.cycles);
+        this.since.set(interrupt, this.fine());
       }
       return true;
     };
@@ -903,14 +942,14 @@ export class Attiny85 implements Mcu {
       if (offset === null || data[interrupt.flagRegister] & interrupt.flagMask) continue;
       const since = this.since.get(interrupt) ?? this.origin;
       const turns = (cycle: number) => Math.floor((cycle - this.origin - offset) / period);
-      if (turns(cpu.cycles) > turns(since)) this.raise(interrupt);
+      if (turns(this.fine()) > turns(since)) this.raise(interrupt);
     }
   }
 
   /** Raises a flag of timer 1 and, if its interrupt is enabled, asks the processor for it. */
   private raise(interrupt: AVRInterruptConfig): void {
     const { cpu } = this;
-    this.since.set(interrupt, cpu.cycles);
+    this.since.set(interrupt, this.fine());
     cpu.data[interrupt.flagRegister] |= interrupt.flagMask;
     if (cpu.data[interrupt.enableRegister] & interrupt.enableMask) cpu.queueInterrupt(interrupt);
   }
@@ -926,7 +965,7 @@ export class Attiny85 implements Mcu {
    * next step comes when the cycle count reaches a multiple of the prescaler, not a whole prescaler step after the write.
    */
   private align(value: number, prescale: number): void {
-    this.origin = Math.floor(this.cpu.cycles / prescale) * prescale - value * prescale;
+    this.origin = Math.floor(this.fine() / prescale) * prescale - value * prescale;
   }
 
   /** The value of TCNT1 now: the cycles since the count was at zero, in steps of the prescaler, up to the top. */
@@ -934,7 +973,7 @@ export class Attiny85 implements Mcu {
     const { data } = this.cpu;
     const code = data[T1.TCCR1] & 15;
     if (!code) return data[T1.TCNT1];
-    return Math.floor((this.cpu.cycles - this.origin) / (1 << (code - 1))) % (this.top() + 1);
+    return Math.floor((this.fine() - this.origin) / (1 << (code - 1))) % (this.top() + 1);
   }
 
   /** Whether a compare unit of timer 1 is connected to its output (COM1x1:0 is not 00) while the clock runs. */
@@ -997,7 +1036,7 @@ export class Attiny85 implements Mcu {
         return;
       }
       const prescale = 1 << (code - 1);
-      const matches = Math.floor((cpu.cycles - this.origin - compare * prescale) / ((top + 1) * prescale));
+      const matches = Math.floor((this.fine() - this.origin - compare * prescale) / ((top + 1) * prescale));
       const done = this.applied[channel];
       this.applied[channel] = matches;
       if (done === null || matches <= done) return;
@@ -1018,7 +1057,8 @@ export class Attiny85 implements Mcu {
     const prescale = 1 << (code - 1);
     const top = this.top();
     const period = (top + 1) * prescale;
-    const phase = (((cpu.cycles - this.origin) % period) + period) % period;
+    const ratio = this.ratio();
+    const phase = (((this.fine() - this.origin) % period) + period) % period;
     const counter = Math.floor(phase / prescale);
     let wait = Infinity;
     // Only the flags whose interrupt is enabled are followed: a sketch that polls TIFR is not supported.
@@ -1026,7 +1066,7 @@ export class Attiny85 implements Mcu {
     const due: { interrupt: AVRInterruptConfig; cycle: number }[] = [];
     const ahead = (interrupt: AVRInterruptConfig, at: number) => {
       const delta = at > phase ? at - phase : at + period - phase;
-      due.push({ interrupt, cycle: cpu.cycles + delta });
+      due.push({ interrupt, cycle: cpu.cycles + Math.ceil(delta / ratio) });
       wait = Math.min(wait, delta);
     };
     if (watched(T1_INTERRUPTS.OVF)) ahead(T1_INTERRUPTS.OVF, period);
@@ -1039,7 +1079,7 @@ export class Attiny85 implements Mcu {
       const compare = this.compare(channel);
       if (!(data[control] & 0x40)) {
         // Normal mode: the next match flips the output, so wake up for it.
-        if (this.pwmOn(channel) && compare <= top) wait = Math.min(wait, this.origin + compare * prescale + (this.applied[channel]! + 1) * period - cpu.cycles);
+        if (this.pwmOn(channel) && compare <= top) wait = Math.min(wait, this.origin + compare * prescale + (this.applied[channel]! + 1) * period - this.fine());
         return;
       }
       if (!this.pwmOn(channel) && !this.inverseOn(channel)) return;
@@ -1058,7 +1098,7 @@ export class Attiny85 implements Mcu {
       // The flags whose time has come; an instruction may have run past it, so this is not an equality.
       for (const { interrupt, cycle } of due) if (cycle <= cpu.cycles) this.raise(interrupt);
       this.plan();
-    }, Math.max(1, wait));
+    }, Math.max(1, Math.ceil(wait / ratio)));
   }
 
   get time(): number {
