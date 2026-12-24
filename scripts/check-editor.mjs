@@ -886,6 +886,7 @@ await section('Rotary encoder', async () => {
   await mouse('mouseMoved', cap[0], cap[1]); await mouse('mousePressed', cap[0], cap[1], 'left', 1); await wait(600);
   log(await litD13(), 'holding the cap pushes the shaft: SW goes low and the sketch lights D13');
   await mouse('mouseReleased', cap[0], cap[1], 'left', 0); await wait(600);
+  // The sketch does not debounce: it sees the switch at once. What takes a moment is the light, which is drawn again once its glow settles (it used to stay lit on screen until something else redrew the board).
   log(!(await litD13()), 'and letting go releases it');
   log((await readout()) === '0', 'the cap does not turn the knob');
 });
@@ -949,6 +950,135 @@ await section('Panel keys place a part, and every tab keeps its own selection', 
   log((await now()) === b, 'the tab that was open comes back with its selection');
   await ev(`document.querySelector('#tabs [data-tab="0"]').click(); 1`); await wait(500);
   log((await now()) === a, 'and the other tab has its own selection (' + (await now()) + ')');
+});
+
+await section('Keys inside a chip and with the focus elsewhere', async () => {
+  await fresh();
+  const chipSel = '#palette [data-type="chip:ex-half-adder"]';
+  const history = async (...ctrl) => { for (const [k, code] of ctrl) await key(k, code, 2); };
+  // Undo and redo do nothing while a chip is open: the chip is read-only and the board outside keeps its history.
+  await place('and');
+  await ev(`document.querySelector(${JSON.stringify(chipSel)}).click(); 1`); await wait(500);
+  await place('or');
+  await ev(`document.activeElement && document.activeElement.blur()`);
+  await history(['z', 'KeyZ']); // takes the OR away again, so there is something to redo
+  const outside = await onBoard();
+  log(outside === 2, 'two parts (an AND and the chip) after undoing the OR (' + outside + ')');
+  const chipId = await ev(`[...document.querySelectorAll('#scene .part[data-part]')].find(g=>g.querySelector('.title'))?.dataset.part`);
+  const [hx, hy] = await centre(`#scene [data-part="${chipId}"]`);
+  await click(hx, hy, 'right'); await wait(250);
+  const enter = await textPos('Enter the chip');
+  log(!!enter, 'the chip offers "Enter the chip"');
+  if (enter) {
+    await click(enter[0], enter[1]); await wait(600);
+    const inside = await onBoard();
+    await ev(`document.activeElement && document.activeElement.blur()`);
+    await history(['z', 'KeyZ'], ['z', 'KeyZ'], ['y', 'KeyY']);
+    log((await onBoard()) === inside, 'Ctrl+Z and Ctrl+Y inside a chip change nothing there (' + inside + ')');
+    await ev(`document.querySelector('#crumbs [data-depth="0"]').click(); 1`); await wait(500);
+    log((await onBoard()) === outside, 'and leaving finds the board as it was (' + (await onBoard()) + ')');
+    await history(['y', 'KeyY']);
+    log((await onBoard()) === outside + 1, 'the redo that was waiting is still there for the board outside (' + (await onBoard()) + ')');
+  }
+
+  // A synthetic key goes to each element: a shortcut that took it calls preventDefault (the keys here would add a part or pan the board).
+  const sends = (selector, init) => ev(`(()=>{const e=${selector};if(!e)return 'missing';const ev=new KeyboardEvent('keydown',{bubbles:true,cancelable:true,...${JSON.stringify(init)}});return e.dispatchEvent(ev)?'ignored':'taken'})()`);
+  await ev(`document.activeElement && document.activeElement.blur()`);
+  const before = await onBoard();
+  log((await sends(`document.body`, { key: 'a' })) === 'taken', 'control: the key A on the board is a shortcut');
+  const afterControl = await onBoard();
+  log(afterControl === before + 1, 'control: and it added a part (' + before + ' -> ' + afterControl + ')');
+  await ev(`document.querySelector('#palette [data-type="and"]').closest('details').open = true; 1`);
+  const cases = [
+    ['a button in the side panel', `document.querySelector('#palette button.item')`, { key: 'n' }],
+    ['a heading (summary) of the side panel', `document.querySelector('#palette summary')`, { key: 'n' }],
+    ['Space on a button of the side panel', `document.querySelector('#palette button.item')`, { key: ' ' }],
+    ['Space on a button of the tab bar', `document.querySelector('#tabs button')`, { key: ' ' }],
+    ['Space on a menu button', `document.querySelector('[data-menu-top="file"]')`, { key: ' ' }],
+  ];
+  for (const [what, selector, init] of cases) log((await sends(selector, init)) === 'ignored', 'a global shortcut does not take the key on ' + what);
+  // A dialog, and text being edited in place.
+  await key('?', 'Slash', 8);
+  log((await sends(`document.querySelector('.quick .help')`, { key: 'n' })) === 'ignored', 'a global shortcut does not take the key in a dialog');
+  await key('Escape', 'Escape');
+  await ev(`(()=>{const d=document.createElement('div');d.id='editme';d.contentEditable='true';d.textContent='x';document.body.append(d);d.focus();return 1})()`);
+  log((await sends(`document.getElementById('editme')`, { key: 'n' })) === 'ignored', 'a global shortcut does not take the key in text being edited');
+  await ev(`document.getElementById('editme').remove(); 1`);
+  // Ctrl shortcuts still work from the panel.
+  log((await sends(`document.querySelector('#palette button.item')`, { key: 'a', ctrlKey: true })) === 'taken', 'Ctrl+A still works with the focus in the side panel');
+  log((await onBoard()) === afterControl, 'and none of the ignored keys added a part (' + (await onBoard()) + ')');
+});
+
+await section('Windows, dialogs, menus and tabs', async () => {
+  await fresh();
+  const menuDom = (top, label) => ev(`(()=>{document.querySelector('[data-menu-top="${top}"]').click();const s=[...document.querySelectorAll('.menu-item span')].find(s=>s.textContent.replace(/^✓ /,'').trim()===${JSON.stringify(label)});s?.parentElement.click();return !!s})()`);
+  const selectedCount = () => ev(`document.querySelectorAll('#scene .part.selected').length`);
+  const pickFirst = async () => { const [x, y] = await centre('#scene .part[data-part]', true); await click(x, y); };
+  await place('and');
+  // Opening a window again must not leave the first one's key listener behind: it would swallow every Escape from then on.
+  for (const open of [() => ev(`document.querySelector('#extensions').click(); 1`), () => menuDom('view', 'Challenges')]) {
+    await open(); await wait(200); await open(); await wait(200);
+    await ev(`document.activeElement && document.activeElement.blur()`);
+    await key('Escape', 'Escape');
+    log(await ev(`!document.querySelector('.quick')`), 'Escape closes a window that was opened twice');
+    await pickFirst();
+    const picked = await selectedCount();
+    await key('Escape', 'Escape');
+    log(picked === 1 && (await selectedCount()) === 0, 'and Escape still clears the selection afterwards (' + picked + ' -> ' + (await selectedCount()) + ')');
+  }
+  // The search box that was left (blur) must not close the one opened in the meantime.
+  await key('k', 'KeyK', 2);
+  await ev(`(()=>{document.querySelector('.quick input').blur();document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'k',ctrlKey:true,bubbles:true,cancelable:true}));return 1})()`);
+  await wait(500);
+  log(await ev(`!!document.querySelector('.quick input')`), 'a search box opened right after another was left stays open');
+  await key('Escape', 'Escape');
+
+  // Menus say what they are to a screen reader.
+  const [x, y] = await centre('#board');
+  await click(x + 300, y + 200, 'right'); await wait(250);
+  log(await ev(`!!document.querySelector('.menu[role=menu] .menu-item[role=menuitem]')`), 'the context menu has role menu and menuitem');
+  await key('Escape', 'Escape');
+
+  // A question about losing work starts on "Cancel", keeps Tab inside and is not accepted by a stray Enter.
+  await menuPath('file', 'New circuit');
+  await place('or');
+  const tabs0 = await tabCount();
+  await ev(`document.querySelector('#tabs [data-close="${tabs0 - 1}"]').click(); 1`); await wait(300);
+  log(await ev(`!!document.querySelector('.ask[aria-modal=true]')`), 'closing an unsaved tab asks, in a modal dialog');
+  log(await ev(`document.activeElement?.classList.contains('cancel')`), 'the question about discarding starts on Cancel');
+  await key('Tab', 'Tab'); await key('Tab', 'Tab'); await key('Tab', 'Tab');
+  log(await ev(`!!document.activeElement?.closest('.ask')`), 'Tab stays inside the dialog');
+  await ev(`document.querySelector('.ask .cancel').focus(); 1`);
+  await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 }); await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 }); await wait(300);
+  log(!(await ev(`!!document.querySelector('.ask')`)) && (await tabCount()) === tabs0, 'Enter on Cancel keeps the tab (' + (await tabCount()) + ' tabs)');
+
+  // Closing another tab leaves the open chip and the redo of the one being edited alone.
+  await menuDom('file', 'New circuit'); await wait(300);
+  await place('and');
+  await ev(`document.querySelector('#tabs [data-tab="0"]').click(); 1`); await wait(400);
+  await ev(`document.querySelector('#palette [data-type="chip:ex-half-adder"]').click(); 1`); await wait(500);
+  const chipId = await ev(`[...document.querySelectorAll('#scene .part[data-part]')].find(g=>g.querySelector('.title'))?.dataset.part`);
+  const [cx, cy] = await centre(`#scene [data-part="${chipId}"]`);
+  await click(cx, cy, 'right'); await wait(250);
+  const enter = await textPos('Enter the chip');
+  if (!enter) return log(false, 'the chip can be entered');
+  await click(enter[0], enter[1]); await wait(600);
+  const levels = () => ev(`document.querySelectorAll('#crumbs button').length`);
+  const inside = await levels();
+  const last = (await tabCount()) - 1;
+  await ev(`document.querySelector('#tabs [data-close="${last}"]').click(); 1`); await wait(300);
+  await ev(`document.querySelector('.ask .accept')?.click(); 1`); await wait(500);
+  log((await tabCount()) === last, 'the other tab was closed (' + (await tabCount()) + ' left)');
+  log(inside > 1 && (await levels()) === inside, 'and the open chip stays open (' + inside + ' -> ' + (await levels()) + ' levels)');
+
+  // A click on the grip of a frame is not a change: it adds no undo step.
+  await fresh();
+  await place('frame');
+  const grip = await centre('[data-grip]');
+  await mouse('mouseMoved', grip[0], grip[1]); await mouse('mousePressed', grip[0], grip[1], 'left', 1); await mouse('mouseReleased', grip[0], grip[1], 'left', 0); await wait(300);
+  await ev(`document.activeElement && document.activeElement.blur()`);
+  await key('z', 'KeyZ', 2);
+  log((await ev(`document.querySelectorAll('.frame-box').length`)) === 0, 'one Ctrl+Z takes the frame away after a click on its grip');
 });
 
 const shot = await send('Page.captureScreenshot', { format: 'png' });
