@@ -677,3 +677,20 @@ describe('HC-SR04 default distance', () => {
     expect(new Ranger().centimetres).toBe(100);
   });
 });
+
+describe('SSD1306 fade and zoom commands', () => {
+  it('take one argument, which is not read as a command', () => {
+    const screen = new Oled();
+    const send = (...bytes: number[]) => {
+      screen.start();
+      screen.write(0x00);
+      bytes.forEach((b) => screen.write(b));
+      screen.stop();
+    };
+    // 0x20 as an argument would be taken as "addressing mode" and swallow the next byte.
+    send(0x23, 0x20, 0x81, 0x40);
+    expect(screen.contrast).toBe(0x40);
+    send(0xd6, 0x81, 0x81, 0x30);
+    expect(screen.contrast).toBe(0x30);
+  });
+});

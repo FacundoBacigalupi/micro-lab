@@ -221,6 +221,11 @@ export class Oled implements I2cDevice {
     // in the datasheets).
     const args = new Map<number, number>([[0x20, 1], [0x21, 2], [0x22, 2], [0x81, 1], [0x8d, 1], [0xd3, 1], [0xd5, 1], [0xd9, 1], [0xda, 1], [0xdb, 1], [0xa8, 1], [0x26, 6], [0x27, 6], [0x29, 5], [0x2a, 5], [0xa3, 2]]);
     if (this.controller === 'sh1106') args.set(0xad, 1);
+    // Later revisions of the SSD1306 datasheet add 0x23 (fade out and blinking) and 0xD6 (zoom in), each with one argument; rev. 1.1 does not list them.
+    if (this.controller === 'ssd1306') {
+      args.set(0x23, 1);
+      args.set(0xd6, 1);
+    }
     if (this.controller === 'ssd1309') {
       // The two scroll setups and the content scroll carry seven bytes, with the first and last column of the window (section 10.23 to 10.28);
       // 0xFD is the command lock (section 10.22) and 0xDC sets the GPIO pin (Table 9-4, page 33).
