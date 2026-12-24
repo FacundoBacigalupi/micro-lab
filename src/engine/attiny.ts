@@ -117,6 +117,8 @@ const PCINT_INTERRUPT: AVRInterruptConfig = { address: 2, flagRegister: GI.GIFR,
 /** The baud rates a software serial port is looked for at, and how many printable bytes in a row make one of them the right one. */
 const BAUDS = [9600, 115200, 57600, 38400, 19200, 4800, 2400, 1200];
 const SERIAL_LOCK = 5;
+/** A line idle for this many bit times at the locked baud rate (four characters) makes the next frame a chance to look for another rate. */
+const SERIAL_IDLE = 40;
 const SDA = 1 << 0;
 const SCL = 1 << 2;
 
@@ -609,6 +611,14 @@ export class Attiny85 implements Mcu {
   private serialPending = BAUDS.map(() => '');
   private serialRun = BAUDS.map(() => 0);
   private serialLocked = -1;
+  /** After a pause the other baud rates read again next to the locked one, which keeps printing: until one of them gets SERIAL_LOCK good bytes in a row while the locked one does not, or the locked one does. */
+  private serialTrial = false;
+  /** When each pin last changed level. */
+  private serialLast = [-Infinity, -Infinity, -Infinity, -Infinity, -Infinity];
+  /** Whether a baud rate reads frames now: all do until one is locked, then only that one (and the others too during a trial). */
+  private serialActive(rate: number): boolean {
+    return this.serialLocked < 0 || this.serialLocked === rate || this.serialTrial;
+  }
   /** The baud rate the frames were read at (the one that decoded text), or 0 while none has. */
   get baud(): number {
     return this.serialLocked >= 0 ? BAUDS[this.serialLocked] : 0;
@@ -625,9 +635,22 @@ export class Attiny85 implements Mcu {
       const level = pin === 1 && this.spiOn() && data[portB.DDR] & bit ? this.latch : data[portB.DDR] & bit && data[portB.PORT] & bit ? 1 : 0;
       if (level === this.serialLevel[pin]) continue;
       this.serialLevel[pin] = level;
+      const idle = cpu.cycles - this.serialLast[pin];
+      this.serialLast[pin] = cpu.cycles;
       if (level) this.serialRise[pin] = cpu.cycles;
+      else if (this.serialLocked >= 0 && !this.serialTrial && idle > SERIAL_IDLE * ((CYCLES_PER_MS * 1000) / BAUDS[this.serialLocked])) {
+        // The line was quiet for a while: this frame may come at another rate. The locked rate goes on printing, nothing is held back.
+        this.serialTrial = true;
+        BAUDS.forEach((_, rate) => {
+          if (rate === this.serialLocked) this.serialRun[rate] = 0;
+          else {
+            this.serialPending[rate] = '';
+            this.serialRun[rate] = 0;
+          }
+        });
+      }
       BAUDS.forEach((baud, rate) => {
-        if (this.serialLocked >= 0 && this.serialLocked !== rate) return;
+        if (!this.serialActive(rate)) return;
         if (this.serialStart[rate][pin] >= 0) this.serialEdges[rate][pin].push([cpu.cycles, level]);
         else if (!level && this.serialRise[pin] > -Infinity) {
           // A fall of a line that was high: the start bit of a frame, which is read when its stop bit is over.
@@ -640,11 +663,19 @@ export class Attiny85 implements Mcu {
     }
   }
 
+  private endTrial(): void {
+    this.serialTrial = false;
+    BAUDS.forEach((_, rate) => {
+      this.serialPending[rate] = '';
+      this.serialRun[rate] = 0;
+    });
+  }
+
   private readFrame(rate: number, pin: number, bit: number): void {
     const start = this.serialStart[rate][pin];
     const edges = this.serialEdges[rate][pin];
     this.serialStart[rate][pin] = -1;
-    if (this.serialLocked >= 0 && this.serialLocked !== rate) return;
+    if (!this.serialActive(rate)) return;
     // The level in the middle of each bit time: the start bit, then the data and the stop bit.
     const at = (index: number) => {
       const time = start + (index + 0.5) * bit;
@@ -659,12 +690,16 @@ export class Attiny85 implements Mcu {
       return;
     }
     const text = String.fromCharCode(byte);
-    if (this.serialLocked === rate) this.print(text);
-    else {
+    if (this.serialLocked === rate) {
+      this.print(text);
+      // The locked rate is good again: the trial is over.
+      if (this.serialTrial && ++this.serialRun[rate] >= SERIAL_LOCK) this.endTrial();
+    } else {
       this.serialPending[rate] += text;
       if (++this.serialRun[rate] >= SERIAL_LOCK) {
         this.serialLocked = rate;
         this.print(this.serialPending[rate]);
+        this.endTrial();
       }
     }
   }

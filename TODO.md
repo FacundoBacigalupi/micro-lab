@@ -21,7 +21,6 @@ Everyone hosts it on their own machine, so it has to be easy to install and open
 ## Microcontroller
 
 - [ ] ATtiny85 wakes the circuit twice for each change of a pin (`refreshLines` and then the port listener in `src/engine/attiny.ts`). Skipping the second call was tried and broke the two-chip I²C tests (`attiny-usi.test.ts`: the clock stretching and `ex-tiny-i2c-link`), so the order of the notifications matters there; not done.
-- [ ] ATtiny85 software serial: once the baud rate is found (five printable bytes in a row) it is kept for good, so a sketch that changes its baud rate later is not read, and text typed in the monitor keeps going out at the first rate. Letting the lock go when the line has been idle for a while needs a rule that does not lose the first bytes after a pause; not done.
 - [ ] Compare with silicon or with the figures of the documents what the datasheets leave open (listed in the end of `Docs/usage.md`): whether USCK moves on a timer 0 compare match with `USICS1:0` = 01 (the emulation says no), when the start detector begins to hold SCL (Figure 15-6 of the ATtiny85 datasheet against its text; the emulation holds at once), what the SSD1309 content scroll (`2Ch`/`2Dh`) leaves in the freed column, the scroll frame rate of the three OLED chips (fixed at 104 Hz), and the speed code 111b of the SSD1305. The datasheet figures are images: reading Figure 15-6 needs the PDF opened by eye
 
 
