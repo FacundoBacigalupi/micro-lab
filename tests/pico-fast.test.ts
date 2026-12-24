@@ -477,6 +477,41 @@ describe('Pico fast path against the full decoder', () => {
     expect(results[0].registers[0]).not.toBe(0);
   });
 
+  it('keeps what was decoded when the write is to the flash controls, and drops it when it is to the flash', { timeout: 120_000 }, () => {
+    const program = words([t.movs(0, 0), t.addi8(0, 1), t.nop(), t.b(FLASH + 6, FLASH + 2), t.loop]);
+    const chip = createPico(program, 0);
+    const inner = chip as unknown as Inner;
+    inner.fast = true;
+    inner.fastPath.blocksEnabled = true;
+    chip.run(0.5);
+    const made = () => inner.fastPath.blocks.filter((b) => b !== undefined).length;
+    expect(made()).toBeGreaterThan(0);
+    const before = made();
+    // The SSI (0x18000000) and XIP_CTRL (0x14000000) are not the program.
+    inner.chip.writeUint32(0x18000000, 0);
+    inner.chip.writeUint32(0x14000000, 0);
+    expect(made()).toBe(before);
+    // A real write to the flash still drops it.
+    inner.chip.writeUint32(FLASH, (t.movs(0, 0) | (t.addi8(0, 3) << 16)) >>> 0);
+    expect(made()).toBe(0);
+  });
+
+  it('sleeping with no alarm pending jumps to the end of the slice instead of ticking a nanosecond at a time', () => {
+    // WFI in a loop, with nothing that can wake the core.
+    const program = words([0xbf30, t.b(FLASH + 2, FLASH), t.loop]);
+    const chip = createPico(program, 0);
+    const inner = chip as unknown as Inner & { clock: { tick(n: number): void } };
+    let ticks = 0;
+    const tick = inner.clock.tick.bind(inner.clock);
+    inner.clock.tick = (n: number) => {
+      ticks++;
+      tick(n);
+    };
+    chip.run(5);
+    expect(ticks).toBeLessThan(100);
+    expect(chip.time).toBeCloseTo(5, 5);
+  });
+
   it('follows a program that changes its own code with a store to the flash', { timeout: 120_000 }, () => {
     const at = (n: number) => FLASH + n * 2;
     const code: number[] = [];

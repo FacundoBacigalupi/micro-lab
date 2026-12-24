@@ -128,7 +128,7 @@ export class PicoFast {
       const original = target[name].bind(chip);
       own[size] = original;
       target[name] = (address, value) => {
-        if (address >>> 28 === 1) this.invalidate(address, size);
+        if (address >= 0x10000000 && address < 0x14000000) this.invalidate(address, size);
         else if (this.ramCode && address >>> 28 === 2) this.smc(address - RAM_START, size);
         original(address, value);
       };

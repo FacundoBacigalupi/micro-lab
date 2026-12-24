@@ -184,15 +184,27 @@ export class Pico implements Mcu {
       this.buses[index].stop();
       if (found) {
         state.ack = true;
-        sda.setInputValue(false);
+        this.setLevel(sda, false);
       }
     } else if (changedScl && nextScl === 0 && state.bits === 9) {
       state.bits = -1;
       state.ack = false;
     }
     // Lines nobody drives are held high by the pull-ups of the bus, unless a device is acknowledging.
-    if (!state.ack && sda.value !== GPIOPinState.Low) sda.setInputValue(true);
-    if (scl.value !== GPIOPinState.Low) scl.setInputValue(true);
+    if (!state.ack && sda.value !== GPIOPinState.Low) this.setLevel(sda, true);
+    if (scl.value !== GPIOPinState.Low) this.setLevel(scl, true);
+  }
+  /** The pins that have been given a level at least once. */
+  private readonly leveled = new Set<number>();
+
+  /**
+   * Gives an input pin its level. The library latches the edge bits on every call, even when the level did not change, and the simulator drives
+   * every input on every circuit change, so a level that stays the same must not reach it. The first call always does (it sets the level bits).
+   */
+  private setLevel(gpio: RP2040['gpio'][number], high: boolean): void {
+    if (this.leveled.has(gpio.index) && (gpio as unknown as { rawInputValue: boolean }).rawInputValue === high) return;
+    this.leveled.add(gpio.index);
+    gpio.setInputValue(high);
   }
   /** The lines of each I²C bus as the last step left them. */
   private readonly i2cLines = [0, 1].map(() => ({ sda: 1, scl: 1 }));
@@ -233,7 +245,9 @@ export class Pico implements Mcu {
     while (clock.nanos < end) {
       if (core.waiting) {
         // Asleep until the next timer or interrupt: jump straight to it, but not past the end of the slice.
-        clock.tick(Math.max(1, Math.min(clock.nanosToNextAlarm, end - clock.nanos)));
+        const toEnd = end - clock.nanos;
+        // With no alarm the end of the slice is the next event; whole nanoseconds, as when it ticked one at a time.
+        clock.tick(Math.max(1, clock.nextAlarm ? Math.min(clock.nanosToNextAlarm, toEnd) : Math.ceil(toEnd)));
       } else if (!(this.fast && this.fastPath.run(end))) {
         clock.tick(core.executeInstruction() * this.cycleNanos);
       }
@@ -283,7 +297,7 @@ export class Pico implements Mcu {
     // With nothing wired, a pull-up holds the pin high.
     // (The lines of an I²C bus have pull-ups outside the chip.)
     const input = external ?? (state === GPIOPinState.InputPullUp || wire >= 0 ? 1 : 0);
-    gpio.setInputValue(input === 1);
+    this.setLevel(gpio, input === 1);
     if (state === GPIOPinState.High) return 1;
     return state === GPIOPinState.Low ? 0 : input;
   }
