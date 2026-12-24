@@ -605,7 +605,15 @@ export class Attiny85 implements Mcu {
 
   /** Sends the next queued byte as a frame: a low start bit, the data from the lowest bit and a high stop bit, one bit per event. */
   private rxNext(): void {
-    if (this.rxBusy || !this.rxQueue.length) return;
+    if (this.rxBusy) return;
+    if (!this.rxQueue.length) {
+      // Everything typed has gone out: an input with nothing wired floats again.
+      if (this.rxActive) {
+        this.rxActive = false;
+        this.onChange(this.time);
+      }
+      return;
+    }
     this.rxBusy = true;
     const byte = this.rxQueue.shift()!;
     const bit = Math.round((CYCLES_PER_MS * 1000) / BAUDS[Math.max(0, this.serialLocked)]);
@@ -824,6 +832,8 @@ export class Attiny85 implements Mcu {
   send(text: string): void {
     this.rxActive = true;
     this.rxQueue.push(...new TextEncoder().encode(text));
+    // A sketch that never reads must not make the queue grow forever (the Uno keeps 256 as well).
+    this.rxQueue.splice(256);
     // The first byte goes out at once; the line is high while it waits.
     this.rxNext();
     this.onChange(this.time);
