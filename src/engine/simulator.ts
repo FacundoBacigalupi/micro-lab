@@ -117,10 +117,8 @@ export class Simulator {
   private boards: Board[] = [];
   /** Whether a chip's pins reach the inputs of another one (through wires and gates): then the chips run in fine steps. */
   private coupled = false;
-  /** Whether a part wired to a board answers it after a time of its own (the board then runs in short slices). */
-  private timed = false;
   /** The sensors on one wire, which make the boards run in short slices only while one is being asked or answering. */
-  private sensors: Dht11[] = [];
+  private sensors: (Dht11 | Ranger)[] = [];
   private devices = new Map<string, { inputs: number[]; device: Device; /** Signal of the output pin of a device that has one. */ output?: number; /** The signals of all its output pins. */ outputs: number[]; /** The board and SPI bus it answers on. */ spi?: { board: Board; bus: number } }>();
   private pendingBoards: { path: string; part: Part }[] = [];
   private onEvent?: () => void;
@@ -244,7 +242,6 @@ export class Simulator {
     }
     this.attachBuses();
     this.coupled = this.findCoupled();
-    this.timed = this.boards.length > 0 && [...this.devices.values()].some(({ device }) => device instanceof Ranger);
     this.openDrains();
     for (const source of this.sources) {
       if (source.part.type === 'switch') this.values[source.signal] = source.part.on ? 1 : 0;
@@ -279,14 +276,26 @@ export class Simulator {
   private openDrains(): void {
     this.sensors = [];
     for (const board of this.boards) board.opens.clear();
+    // What a board (or a gate fed by one) drives: a TRIG pin on it can get pulses shorter than a slice.
+    const driven = new Set<number>();
+    for (const board of this.boards) for (const s of [...board.outputs, ...board.analogOut, ...board.lateOut]) if (s !== undefined) driven.add(s);
+    for (const gate of this.gates) driven.add(gate.output);
     for (const { device, inputs } of this.devices.values()) {
+      if (device instanceof Ranger) {
+        device.triggered = this.boards.length > 0 && driven.has(this.rootOf(inputs[0])!);
+        this.sensors.push(device);
+      }
       if (!(device instanceof Dht11)) continue;
       this.sensors.push(device);
+      device.wired = false;
       const root = this.rootOf(inputs[0]);
       for (const board of this.boards) {
         const out = root === undefined ? -1 : board.outputs.indexOf(root);
         const index = out < 0 ? -1 : board.model.inputs.indexOf(board.model.outputs[out]);
-        if (index >= 0 && !board.inputs[index]) board.opens.set(index, device);
+        if (index >= 0 && !board.inputs[index]) {
+          board.opens.set(index, device);
+          device.wired = true;
+        }
       }
     }
   }
@@ -957,7 +966,7 @@ export class Simulator {
       const edge = this.nextEdge();
       // A change the board caused while it ran can already be due: it goes out now, and time does not go back.
       const square = Math.max(this.nextSquare(), now);
-      now = Math.min(end, edge, due, square, this.boards.length ? now + (this.coupled ? COUPLED_SLICE : this.timed || this.sensors.some((s) => s.busy(now)) ? TIMED_SLICE : SLICE) : end);
+      now = Math.min(end, edge, due, square, this.boards.length ? now + (this.coupled ? COUPLED_SLICE : this.sensors.some((s) => s.busy(now)) ? TIMED_SLICE : SLICE) : end);
       for (const board of this.boards) board.arduino.run(now);
       this.time = now;
       if (this.flushEvents(now)) onEdge?.();

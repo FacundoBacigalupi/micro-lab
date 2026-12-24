@@ -16,6 +16,8 @@ const LONGEST = 38;
 export class Ranger {
   /** What is on pin DIST, from 0 to 1023 (252 is 100 cm, where an object starts with nothing wired). */
   level = 252;
+  /** Whether TRIG is driven by a board (or by gates a board may feed): only then a pulse can be shorter than a slice. */
+  triggered = false;
   private trig = 0;
   private since = 0;
   private start = -1;
@@ -45,5 +47,10 @@ export class Ranger {
     if (time < this.start) return this.start;
     if (time < this.end) return this.end;
     return Infinity;
+  }
+
+  /** Whether a measurement is being asked for or answered, so that the boards must run in short slices to hear every pulse. */
+  busy(time: number): boolean {
+    return this.triggered || this.trig === 1 || time < this.end + 0.1;
   }
 }

@@ -26,6 +26,8 @@ export class Dht11 {
   humidityLevel?: number;
   /** Readings sent so far, so that the page redraws it. */
   version = 0;
+  /** Whether DATA is wired to a pin of a board: with nothing on it the line reads 0 for good and no host can ask. */
+  wired = false;
   private line = 1;
   private since = 0;
   private events: { time: number; low: boolean }[] = [];
@@ -101,6 +103,6 @@ export class Dht11 {
 
   /** Whether a reading is being asked for or answered, so that the boards must run in short slices to hear every pulse. */
   busy(time: number): boolean {
-    return this.line === 0 || time < this.end + 0.1;
+    return this.wired && (this.line === 0 || time < this.end + 0.1);
   }
 }
