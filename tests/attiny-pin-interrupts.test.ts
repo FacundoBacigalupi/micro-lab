@@ -91,6 +91,20 @@ describe('ATtiny85 INT0 and pin-change interrupts, by hand', () => {
     expect(cpu.pendingInterrupts[1]).toBeFalsy(); // the pin is high: no level request either
   });
 
+  it('writing PORTB on a pin that timer 1 drives raises no pin change: the pin does not move', () => {
+    const chip = new Attiny85([], 0);
+    const cpu = cpuOf(chip);
+    cpu.writeData(DDRB, 2);
+    cpu.writeData(0x4e, 200); // OCR1A
+    cpu.writeData(0x50, 0x61); // PWM1A, COM1A = 10, no prescaler: PB1 is high from the start of the count
+    cpu.writeData(PCMSK, 0x02);
+    cpu.writeData(GIFR, 0x20);
+    expect(chip.drive(1, null)).toBe(1);
+    cpu.writeData(0x38, 2); // PORTB bit 1 high
+    expect(chip.drive(1, null)).toBe(1);
+    expect(cpu.readData(GIFR) & 0x20).toBe(0);
+  });
+
   it('PCINT0..4 flag only the pins that PCMSK enables, and PCIE gates the request', () => {
     const chip = new Attiny85([], 0);
     const cpu = cpuOf(chip) as unknown as Cpu & { pendingInterrupts: unknown[] };

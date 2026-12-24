@@ -192,7 +192,10 @@ export class Attiny85 implements Mcu {
   private startPinInterrupts(): void {
     const { cpu } = this;
     // The port reports every change of a PIN bit (an input moving, or an output toggled by the program) here.
-    (this.port as unknown as { toggleInterrupt: (pin: number, rising: boolean) => void }).toggleInterrupt = (pin, rising) => this.pinEdge(pin, rising);
+    (this.port as unknown as { toggleInterrupt: (pin: number, rising: boolean) => void }).toggleInterrupt = (pin, rising) => {
+      // A pin that timer 1 drives does not move when the port is written: its edges come from the timer (`moved`).
+      if (this.outputLevel(pin) < 0) this.pinEdge(pin, rising);
+    };
     cpu.writeHooks[GI.GIFR] = (value) => {
       // Writing a one clears a flag; INT0 in the low-level mode has no flag to clear (the request follows the pin).
       for (const interrupt of [INT0_INTERRUPT, PCINT_INTERRUPT]) cpu.clearInterruptByFlag(interrupt, value);
@@ -1121,6 +1124,15 @@ export class Attiny85 implements Mcu {
     const { cpu } = this;
     if (this.pwmEvent) cpu.clearClockEvent(this.pwmEvent);
     this.pwmEvent = null;
+    // A dead time belongs to the complementary mode: leaving it ends the wait, the pin takes its level at once.
+    CHANNELS.forEach((_, channel) => {
+      if (!this.late[channel] || this.complementary(channel)) return;
+      const during = this.levels(channel);
+      if (this.lateEvent[channel]) cpu.clearClockEvent(this.lateEvent[channel]!);
+      this.lateEvent[channel] = null;
+      this.late[channel] = false;
+      this.moved(channel, during);
+    });
     this.settle();
     const { data } = cpu;
     const code = data[T1.TCCR1] & 15;

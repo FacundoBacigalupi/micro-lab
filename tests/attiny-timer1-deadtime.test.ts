@@ -114,4 +114,12 @@ describe('ATtiny85 timer 1 dead time generator (chapter 14)', () => {
     cpu.writeData(DTPS1, 0xff);
     expect(cpu.readData(DTPS1)).toBe(3);
   });
+
+  it('leaving the complementary mode ends a dead time at once: there is none outside it', () => {
+    const { chip, cpu } = start(200, 0); // DT1AH is 12 cycles: OC1A waits that long after the PWM signal rises
+    chip.run(chip.time + 3 * CYCLE);
+    expect(chip.drive(1, null)).toBe(0);
+    cpu.writeData(TCCR1, 0x40 | 0x20 | 1); // COM1A1:0 = 10: the signal's own level, with no wait
+    expect(chip.drive(1, null)).toBe(1);
+  });
 });
