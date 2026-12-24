@@ -100,8 +100,69 @@ export function toggleFavourite(type: string): void {
   localStorage.setItem(FAVOURITES_KEY, JSON.stringify(favourites));
 }
 
+/**
+ * What the library looked like when this page last read or wrote the storage, by chip id. Another page of the app
+ * (another browser tab) may have saved since: comparing with this lets a write keep what the other one did.
+ */
+let libraryBase = new Map<string, string>(library.map((c) => [c.id, JSON.stringify(c)]));
+
+/** The storage as it is now, merged with this page's changes since `libraryBase`: what this page changed wins. */
+function mergeLibrary(): ChipDef[] {
+  const stored = readChips(LIBRARY_KEY);
+  const mine = new Map(library.map((c) => [c.id, c]));
+  const merged: ChipDef[] = [];
+  const seen = new Set<string>();
+  for (const chip of stored) {
+    seen.add(chip.id);
+    const mineChip = mine.get(chip.id);
+    const base = libraryBase.get(chip.id);
+    // Deleted here since the base: gone. Changed here: this page's copy. Otherwise the stored one is the newest.
+    if (!mineChip) {
+      if (base === undefined) merged.push(chip);
+    } else merged.push(JSON.stringify(mineChip) !== base ? mineChip : chip);
+  }
+  // Chips this page has that the storage lacks: new here, or deleted by the other page while untouched here.
+  for (const chip of library) if (!seen.has(chip.id) && JSON.stringify(chip) !== libraryBase.get(chip.id)) merged.push(chip);
+  return merged;
+}
+
+let onQuota: (() => void) | undefined;
+/** Called when the browser refuses to store something because its storage is full. */
+export function onStorageFull(callback: () => void): void {
+  onQuota = callback;
+}
+
+/** Stores a value; returns false (and tells the page) when the storage is full or not available. */
+export function safeSet(key: string, value: string): boolean {
+  try {
+    localStorage.setItem(key, value);
+    return true;
+  } catch {
+    onQuota?.();
+    return false;
+  }
+}
+
 function persist(): void {
-  localStorage.setItem(LIBRARY_KEY, JSON.stringify(library));
+  const merged = mergeLibrary();
+  library.splice(0, library.length, ...merged);
+  safeSet(LIBRARY_KEY, JSON.stringify(library));
+  libraryBase = new Map(library.map((c) => [c.id, JSON.stringify(c)]));
+}
+
+let onOtherPage: (() => void) | undefined;
+/** Called when another page of the app changed the library or the folders, after this page has taken it in. */
+export function onLibraryChanged(callback: () => void): void {
+  onOtherPage = callback;
+}
+if (typeof addEventListener === 'function') {
+  addEventListener('storage', (event) => {
+    if (event.key !== LIBRARY_KEY && event.key !== FOLDERS_KEY) return;
+    library.splice(0, library.length, ...mergeLibrary());
+    libraryBase = new Map(library.map((c) => [c.id, JSON.stringify(c)]));
+    mergeFolders();
+    onOtherPage?.();
+  });
 }
 
 export function saveChip(chip: ChipDef): void {
@@ -121,7 +182,10 @@ export function renameChip(id: string, name: string): void {
 }
 
 const FOLDERS_KEY = 'micro-lab.folders';
-const created = read<string[]>(FOLDERS_KEY, []);
+const created = ((): string[] => {
+  const list = read<unknown>(FOLDERS_KEY, []);
+  return Array.isArray(list) ? list.filter((n): n is string => typeof n === 'string') : [];
+})();
 
 /** A folder inside another is named with the path of its parent, `Parent/Child`. */
 export const parentFolder = (name: string): string | undefined => (name.includes('/') ? name.slice(0, name.lastIndexOf('/')) : undefined);
@@ -138,8 +202,25 @@ export const folders = (): string[] => {
   return [...all].sort((a, b) => a.localeCompare(b));
 };
 
+let foldersBase = new Set(created);
+
+/** The folders in storage now, with what this page added or removed since it last read them. */
+function mergeFolders(): void {
+  const stored = read<unknown>(FOLDERS_KEY, []);
+  const others = new Set(Array.isArray(stored) ? stored.filter((n): n is string => typeof n === 'string') : []);
+  const mine = new Set(created);
+  const result = [...new Set([...others, ...mine, ...foldersBase])].filter((name) => {
+    if (mine.has(name) && !foldersBase.has(name)) return true;
+    if (!mine.has(name) && foldersBase.has(name)) return false;
+    return others.has(name);
+  });
+  created.splice(0, created.length, ...result);
+  foldersBase = new Set(created);
+}
+
 function persistFolders(): void {
-  localStorage.setItem(FOLDERS_KEY, JSON.stringify(created));
+  mergeFolders();
+  safeSet(FOLDERS_KEY, JSON.stringify(created));
 }
 
 export function addFolder(name: string): void {

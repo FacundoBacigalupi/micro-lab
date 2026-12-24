@@ -2860,6 +2860,11 @@ addEventListener('pagehide', saveDraft);
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') saveDraft();
 });
+// Another page of the app saved to the library: take it in and draw it.
+store.onLibraryChanged(() => {
+  renderPalette();
+  render();
+});
 translate();
 renderPalette();
 fit();
