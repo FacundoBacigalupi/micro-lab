@@ -29,7 +29,10 @@ const quote = (text) => (/\s/.test(text) ? `"${text}"` : text);
 const run = (command, args = []) => spawnSync([args.length || !/[|&]/.test(command) ? quote(command) : command, ...args.map(quote)].join(' '), { stdio: 'inherit', shell: true }).status === 0;
 
 // 1. Dependencies of the project.
-if (!existsSync('node_modules')) {
+// Also after a pull that changed package-lock.json: npm leaves its own copy of the lock in node_modules.
+const installedLock = join('node_modules', '.package-lock.json');
+const stale = existsSync('package-lock.json') && existsSync(installedLock) && statSync('package-lock.json').mtimeMs > statSync(installedLock).mtimeMs;
+if (!existsSync('node_modules') || stale) {
   say('Installing the project dependencies (npm install)…');
   if (!run('npm', ['install'])) process.exit(1);
 }
@@ -57,8 +60,9 @@ if (lack && !process.stdin.isTTY) {
   } else if (has('curl') || has('wget')) {
     // The official installer of arduino-cli: it only copies one file into BINDIR.
     const url = 'https://raw.githubusercontent.com/arduino/arduino-cli/master/install.sh';
-    const fetch = has('curl') ? `curl -fsSL ${url}` : `wget -qO- ${url}`;
-    how = { command: `mkdir -p "${local}" && ${fetch} | BINDIR="${local}" sh`, args: [], where: local };
+    // It is saved to a file first: in a pipe, a failed download would leave `sh` running an empty script and report success.
+    const fetch = has('curl') ? `curl -fsSL "${url}" -o "$f"` : `wget -q "${url}" -O "$f"`;
+    how = { command: `f=$(mktemp) && ${fetch} && mkdir -p "${local}" && BINDIR="${local}" sh "$f"; status=$?; rm -f "$f"; exit $status`, args: [], where: local };
   }
   console.log(`\nWriting and compiling code in the page needs ${lack}, which is not installed.`);
   console.log('Everything else, the examples included, works without it.');
