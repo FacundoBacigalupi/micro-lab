@@ -797,7 +797,17 @@ export class Attiny85 implements Mcu {
         return true;
       };
     };
-    for (const address of [T1.TCCR1, T1.GTCCR, T1.OCR1A, T1.OCR1B, T1.OCR1C]) watch(address);
+    for (const address of [T1.TCCR1, T1.OCR1A, T1.OCR1B, T1.OCR1C]) watch(address);
+    // FOC1A (bit 2) and FOC1B (bit 3) of GTCCR are strobes (section 12.3.2): they read as zero and force the compare action of
+    // their channel, as if a compare match had occurred but with no flag or interrupt, unless that channel is in PWM mode.
+    watch(T1.GTCCR, (value) => {
+      cpu.data[T1.GTCCR] &= ~0x0c;
+      CHANNELS.forEach(({ control }, channel) => {
+        if (!(value & (4 << channel)) || cpu.data[control] & 0x40) return;
+        const mode = (cpu.data[control] >> 4) & 3;
+        if (mode) this.setLevel(channel, mode === 1 ? 1 - this.pwm[channel] : mode === 2 ? 0 : 1);
+      });
+    });
     cpu.writeHooks[T1.TCNT1] = (value) => {
       this.settle();
       this.applied.fill(null);

@@ -125,3 +125,51 @@ describe('ATtiny85 timer 1 on the pins as the program reads them', () => {
     expect(cpu.readData(GIFR) & 0x20).toBe(0x20);
   });
 });
+
+describe('ATtiny85 timer 1 forced output compare (section 12.3.2)', () => {
+  const FOC1A = 0x04;
+  const FOC1B = 0x08;
+  it('FOC1A toggles, clears or sets OC1A at once by COM1A, reads as zero and raises no flag', () => {
+    const { chip, cpu } = make();
+    cpu.writeData(DDRB, 0x02);
+    cpu.writeData(OCR1A, 200);
+    cpu.writeData(TCCR1, 0x10 | 1); // toggle on a match, far away
+    expect(chip.drive(1, null)).toBe(0);
+    cpu.writeData(GTCCR, FOC1A);
+    expect(chip.drive(1, null)).toBe(1);
+    cpu.writeData(GTCCR, FOC1A);
+    expect(chip.drive(1, null)).toBe(0);
+    expect(cpu.readData(GTCCR) & 0x0c).toBe(0);
+    cpu.writeData(TCCR1, 0x30 | 1); // set
+    cpu.writeData(GTCCR, FOC1A);
+    expect(chip.drive(1, null)).toBe(1);
+    cpu.writeData(TCCR1, 0x20 | 1); // clear
+    cpu.writeData(GTCCR, FOC1A);
+    expect(chip.drive(1, null)).toBe(0);
+    expect(cpu.readData(0x58) & 0x60).toBe(0);
+  });
+
+  it('FOC1B works on PB4 with the new COM1B written in the same cycle, and a write without it does nothing', () => {
+    const { chip, cpu } = make();
+    cpu.writeData(DDRB, 0x10);
+    cpu.writeData(OCR1B, 200);
+    cpu.writeData(TCCR1, 1);
+    cpu.writeData(GTCCR, 0x30);
+    expect(chip.drive(4, null)).toBe(0);
+    cpu.writeData(GTCCR, 0x30 | FOC1B);
+    expect(chip.drive(4, null)).toBe(1);
+    cpu.writeData(GTCCR, 0x20);
+    expect(chip.drive(4, null)).toBe(1);
+  });
+
+  it('FOC1x is not in use when the channel is in PWM mode', () => {
+    const { chip, cpu } = make();
+    cpu.writeData(DDRB, 0x02);
+    cpu.writeData(OCR1C, 99);
+    cpu.writeData(OCR1A, 0);
+    cpu.writeData(TCCR1, 0x40 | 0x30 | 1); // inverted PWM: high at a zero compare value
+    const before = chip.drive(1, null);
+    cpu.writeData(GTCCR, FOC1A);
+    expect(chip.drive(1, null)).toBe(before);
+  });
+});
