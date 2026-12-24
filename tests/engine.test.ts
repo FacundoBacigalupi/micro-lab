@@ -2294,12 +2294,17 @@ describe('I²C temperature sensor registers', () => {
   });
 });
 
+/** The clock reads this time from now on (a clock made alone has no circuit to ask). */
+const at = (clock: RealTimeClock, time: number) => {
+  clock.timeOf = () => time;
+};
+
 describe('I²C real-time clock', () => {
   it('is set by a write, counts by itself and is read back in BCD', () => {
     const clock = new RealTimeClock();
     const bus = new I2cBus();
     bus.set([clock]);
-    clock.step([], 1000);
+    at(clock, 1000);
     // Set 23:59:50, writing registers 0, 1 and 2 in one go.
     expect(bus.connect(0x68, true)).toBe(true);
     for (const byte of [0, 0x50, 0x59, 0x23]) expect(bus.write(byte)).toBe(true);
@@ -2313,9 +2318,9 @@ describe('I²C real-time clock', () => {
       return bytes;
     };
     expect(read()).toEqual([0x50, 0x59, 0x23]);
-    clock.step([], 1000 + 9500);
+    at(clock, 1000 + 9500);
     expect(read()).toEqual([0x59, 0x59, 0x23]);
-    clock.step([], 1000 + 10500);
+    at(clock, 1000 + 10500);
     // Past midnight.
     expect(read()).toEqual([0x00, 0x00, 0x00]);
     expect(clock.text).toBe('00:00:00');
@@ -2325,7 +2330,7 @@ describe('I²C real-time clock', () => {
       const clock = new RealTimeClock();
       const bus = new I2cBus();
       bus.set([clock]);
-      clock.step([], 0);
+      at(clock, 0);
       bus.connect(0x68, true);
       for (const byte of bytes) bus.write(byte);
       bus.stop();
@@ -2341,25 +2346,25 @@ describe('I²C real-time clock', () => {
     };
     // 23:59:59 on Wednesday 28 February 2024, a leap year: the next day is the 29th, and then 1 March.
     const leap = set([0, 0x59, 0x59, 0x23, 3, 0x28, 0x02, 0x24]);
-    leap.clock.step([], 1000);
+    at(leap.clock, 1000);
     expect(registers(leap.bus)).toEqual([4, 0x29, 0x02, 0x24]);
-    leap.clock.step([], 1000 + 86_400_000);
+    at(leap.clock, 1000 + 86_400_000);
     expect(registers(leap.bus)).toEqual([5, 0x01, 0x03, 0x24]);
     // The last second of 1999 (a Friday) is followed by Saturday 1 January 2000, and the week starts again after 7.
     const year = set([0, 0x59, 0x59, 0x23, 7, 0x31, 0x12, 0x99]);
-    year.clock.step([], 1000);
+    at(year.clock, 1000);
     expect(registers(year.bus)).toEqual([1, 0x01, 0x01, 0x00]);
     expect(year.clock.date).toBe('2000-01-01');
     // A non-leap February ends on the 28th.
     const plain = set([0, 0x59, 0x59, 0x23, 1, 0x28, 0x02, 0x23]);
-    plain.clock.step([], 1000);
+    at(plain.clock, 1000);
     expect(registers(plain.bus)).toEqual([2, 0x01, 0x03, 0x23]);
   });
   it('halts with the CH bit, keeps the 12-hour format and sets one field without touching the others', () => {
     const clock = new RealTimeClock();
     const bus = new I2cBus();
     bus.set([clock]);
-    clock.step([], 0);
+    at(clock, 0);
     const put = (...bytes: number[]) => {
       bus.connect(0x68, true);
       for (const byte of bytes) bus.write(byte);
@@ -2375,7 +2380,7 @@ describe('I²C real-time clock', () => {
     };
     put(0, 0x30, 0x45, 0x15);
     // Writing only the minutes leaves the seconds and the hours running.
-    clock.step([], 5000);
+    at(clock, 5000);
     put(1, 0x10);
     expect(read()).toEqual([0x35, 0x10, 0x15]);
     // 12-hour format: 15:10 is 3 PM.
@@ -2387,17 +2392,17 @@ describe('I²C real-time clock', () => {
     expect(read(2, 1)).toEqual([0x52]);
     // CH set: the time stops (and reads back with the bit), clear it and it goes on from where it stopped.
     put(0, 0x80 | 0x35);
-    clock.step([], 60_000);
+    at(clock, 60_000);
     expect(read(0, 2)).toEqual([0x80 | 0x35, 0x10]);
     put(0, 0x35);
-    clock.step([], 63_000);
+    at(clock, 63_000);
     expect(read(0, 1)).toEqual([0x38]);
   });
   it('has a control register: OUT sets the SQW pin, SQWE makes a wave of the chosen rate', () => {
     const clock = new RealTimeClock();
     const bus = new I2cBus();
     bus.set([clock]);
-    clock.step([], 0);
+    at(clock, 0);
     const put = (...bytes: number[]) => {
       bus.connect(0x68, true);
       for (const byte of bytes) bus.write(byte);
