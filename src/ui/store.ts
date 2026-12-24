@@ -63,11 +63,28 @@ const readExtensions = (): UserExtension[] => {
   });
 };
 export const userExtensions: UserExtension[] = readExtensions();
-export const extensionChips = (): ChipDef[] => userExtensions.flatMap((e) => e.groups.flatMap((g) => g.chips));
-const saveExtensions = () => safeSet(USER_EXTENSIONS_KEY, JSON.stringify(userExtensions));
+/** The chips of the installed extensions, and by id; kept until an extension is installed or removed (see `saveExtensions`). */
+let extensionCache: { list: ChipDef[]; byId: Map<string, ChipDef> } | undefined;
+const extensionIndex = () => {
+  if (!extensionCache) {
+    const list = userExtensions.flatMap((e) => e.groups.flatMap((g) => g.chips));
+    const byId = new Map<string, ChipDef>();
+    for (const c of list) if (!byId.has(c.id)) byId.set(c.id, c);
+    extensionCache = { list, byId };
+  }
+  return extensionCache;
+};
+export const extensionChips = (): ChipDef[] => extensionIndex().list;
+const saveExtensions = () => {
+  extensionCache = undefined;
+  return safeSet(USER_EXTENSIONS_KEY, JSON.stringify(userExtensions));
+};
 
-export const resolve = (id: string): ChipDef | undefined =>
-  library.find((c) => c.id === id) ?? EXAMPLES.find((c) => c.id === id) ?? extensionChips().find((c) => c.id === id);
+/** The built-in examples by id: the list never changes after the page loads. */
+const exampleById = new Map<string, ChipDef>();
+for (const c of EXAMPLES) if (!exampleById.has(c.id)) exampleById.set(c.id, c);
+
+export const resolve = (id: string): ChipDef | undefined => library.find((c) => c.id === id) ?? exampleById.get(id) ?? extensionIndex().byId.get(id);
 
 export const isOwn = (id: string | null): boolean => library.some((c) => c.id === id);
 
