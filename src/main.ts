@@ -447,6 +447,17 @@ async function renameBus(wires: Wire[]): Promise<void> {
 
 // ---------------------------------------------------------------- documents
 
+/** Offers a text as a file to save. */
+function download(file: string, text: string, type: string): void {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = file;
+  link.click();
+  // The browser starts the download after the click has returned: letting the address go at once can cancel it.
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
 function saveDraft(): void {
   if (doc.dirty) doc.preview = false;
   tabs[active].doc = doc;
@@ -1163,13 +1174,7 @@ $('#pause-serial').addEventListener('click', () => {
   serialFrozen = serialFrozen === null ? $('#serial').textContent : null;
   renderSerial();
 });
-$('#save-serial').addEventListener('click', () => {
-  const link = document.createElement('a');
-  link.href = URL.createObjectURL(new Blob([$('#serial').textContent ?? ''], { type: 'text/plain' }));
-  link.download = 'serial.txt';
-  link.click();
-  URL.revokeObjectURL(link.href);
-});
+$('#save-serial').addEventListener('click', () => download('serial.txt', $('#serial').textContent ?? '', 'text/plain'));
 const ENDINGS = { none: '', lf: '\n', crlf: '\r\n' } as const;
 const ending = $<HTMLSelectElement>('#serial-ending');
 ending.value = localStorage.getItem('micro-lab.serial-ending') ?? 'lf';
@@ -2660,19 +2665,11 @@ async function exportAsExtension(): Promise<void> {
   if (!store.library.length) return notify(t('nothingToExport'), 'error');
   const name = await promptText(t('extExportAsk'), '', t('extExport'), t('cancel'));
   if (!name) return;
-  const link = document.createElement('a');
-  link.href = URL.createObjectURL(new Blob([store.exportExtension(name, '')], { type: 'application/json' }));
-  link.download = `${name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'pack'}.micro-lab-extension.json`;
-  link.click();
-  URL.revokeObjectURL(link.href);
+  download(`${name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'pack'}.micro-lab-extension.json`, store.exportExtension(name, ''), 'application/json');
 }
 
 function exportLibrary(): void {
-  const link = document.createElement('a');
-  link.href = URL.createObjectURL(new Blob([store.exportLibrary()], { type: 'application/json' }));
-  link.download = 'logic-lab-library.json';
-  link.click();
-  URL.revokeObjectURL(link.href);
+  download('logic-lab-library.json', store.exportLibrary(), 'application/json');
 }
 $<HTMLInputElement>('#file').addEventListener('change', async (event) => {
   const input = event.target as HTMLInputElement;
