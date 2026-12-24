@@ -129,6 +129,19 @@ function rebuild(): void {
   sim = new Simulator(doc.circuit, store.resolve, sim);
 }
 
+/**
+ * The chips that the boards use may have changed (another page saved to the library, an extension was updated or
+ * removed): the wires on pins that are gone are dropped, every simulation is built again and the board is drawn.
+ */
+function chipsChanged(): void {
+  for (const tab of tabs) prune(tab.doc.circuit);
+  rebuild();
+  for (const tab of tabs) if (tab !== tabs[active] && tab.sim) tab.sim = new Simulator(tab.doc.circuit, store.resolve, tab.sim);
+  // A name being typed in the panel stays as it is: finishing it draws the panel again.
+  if (!editing) renderPalette();
+  render();
+}
+
 let future: string[] = [];
 
 function remember(snapshot = JSON.stringify(doc.circuit)): void {
@@ -219,6 +232,8 @@ function redo(): void {
   const next = future.pop()!;
   history.push(JSON.stringify(doc.circuit));
   doc.circuit = JSON.parse(next) as Circuit;
+  // A snapshot from before a chip lost a pin still has the wires that were on it.
+  prune(doc.circuit);
   selected.clear();
   changed();
 }
@@ -385,6 +400,7 @@ function undo(): void {
   const previous = history.pop()!;
   future.push(JSON.stringify(doc.circuit));
   doc.circuit = JSON.parse(previous) as Circuit;
+  prune(doc.circuit);
   selected.clear();
   changed();
 }
@@ -420,6 +436,8 @@ function connectBus(): void {
   const taken = new Set(made.wires.map((w) => w.to.pin));
   doc.circuit.wires = doc.circuit.wires.filter((w) => !(w.to.part === made.to && taken.has(w.to.pin)));
   doc.circuit.wires.push(...made.wires);
+  // A pin left empty in a chip takes no wire, however the bus was made.
+  prune(doc.circuit);
   changed();
   notify(t('busDone', { n: made.wires.length }));
 }
@@ -1694,8 +1712,12 @@ function quickSearch(at: Point | null = pointerAt, from?: PinEnd): void {
     const added = doc.circuit.parts.at(-1);
     if (!from || !added) return;
     const pins = pinsOf(added, store.resolve);
-    if (from.side === 'o' && pins.inputs.length) connect(from, { part: added.id, side: 'i', pin: 0 });
-    else if (from.side === 'i' && pins.outputs.length) connect({ part: added.id, side: 'o', pin: 0 }, from);
+    // The first pin that is there: a chip may have an empty place first.
+    const first = (count: number, gaps: number[] = []) => Array.from({ length: count }, (_, i) => i).find((i) => !gaps.includes(i));
+    const input = first(pins.inputs.length, pins.gaps?.inputs);
+    const output = first(pins.outputs.length, pins.gaps?.outputs);
+    if (from.side === 'o' && input !== undefined) connect(from, { part: added.id, side: 'i', pin: input });
+    else if (from.side === 'i' && output !== undefined) connect({ part: added.id, side: 'o', pin: output }, from);
   };
   const part = (type: string, group: string): Entry => {
     const inner = chipId(type as Part['type']);
@@ -1895,7 +1917,7 @@ const palette = $('#palette');
 let cascade = 0;
 
 function showExtensions(): void {
-  openExtensions(() => renderPalette());
+  openExtensions(chipsChanged);
 }
 $('#extensions').addEventListener('click', showExtensions);
 
@@ -2970,10 +2992,7 @@ store.onTabsOpenedElsewhere((docs) => {
   renderTabs();
 });
 // Another page of the app saved to the library: take it in and draw it.
-store.onLibraryChanged(() => {
-  renderPalette();
-  render();
-});
+store.onLibraryChanged(chipsChanged);
 translate();
 renderPalette();
 fit();
