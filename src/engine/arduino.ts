@@ -33,12 +33,12 @@ const CYCLES_PER_MS = 16_000;
  * direction. So each one is both an input and an output of the part, listed in
  * two orders so that wires saved when directions were fixed stay in place.
  */
-export const ARDUINO_INPUTS = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
-export const ARDUINO_OUTPUTS = [8, 9, 10, 11, 12, 13, 2, 3, 4, 5, 6, 7];
+const ARDUINO_INPUTS = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13];
+const ARDUINO_OUTPUTS = [8, 9, 10, 11, 12, 13, 2, 3, 4, 5, 6, 7];
 /** A0 to A5 are listed after the digital pins, as inputs and, in the same order, as outputs. */
-export const ARDUINO_ANALOG = [0, 1, 2, 3, 4, 5];
+const ARDUINO_ANALOG = [0, 1, 2, 3, 4, 5];
 /** D0 (RX) and D1 (TX) are the serial port. They come last so that the wires saved before they existed keep their pins. */
-export const ARDUINO_LATE = [0, 1];
+const ARDUINO_LATE = [0, 1];
 
 /** The Arduino Uno: pins 2 to 13 on the sides, A0 to A5 on the left, listed after the digital pins, and D0 and D1 last. */
 export const UNO: McuModel = {
@@ -100,7 +100,8 @@ export class Arduino implements Mcu {
   private output = '';
   /** The baud rate the sketch set with `Serial.begin`, or 0 before it did. */
   get baud(): number {
-    return this.cpu.data[usart0Config.UBRRL] | this.cpu.data[usart0Config.UBRRH] ? standardBaud(this.usart.baudRate) : 0;
+    // A divisor of 0 is a real rate (1 or 2 Mbaud): the sketch has set one once the transmitter or the receiver is on.
+    return this.ubrr || this.cpu.data[usart0Config.UCSRB] & 0x18 ? standardBaud(this.usart.baudRate) : 0;
   }
 
   constructor(
@@ -206,24 +207,38 @@ export class Arduino implements Mcu {
     }
   }
 
-  /** The level the serial transmitter puts on D1: high while idle, and a start bit, eight bits and a stop bit per byte. */
+  /** The divisor of the baud rate generator. */
+  private get ubrr(): number {
+    return (this.cpu.data[usart0Config.UBRRH] << 8) | this.cpu.data[usart0Config.UBRRL];
+  }
+
+  /** The level the serial transmitter puts on D1: high while idle, then the frame of each byte (see `shiftOut`). */
   private txLevel = 1;
 
-  /** Puts a byte on D1 bit by bit, at the baud rate the program set, so that the circuit and the analyzer see the frame. */
+  /**
+   * Puts a byte on D1 bit by bit, at the baud rate the program set, so that the circuit and the analyzer see the frame: a start bit,
+   * 5 to 9 data bits (low one first; the ninth is TXB8 of UCSR0B), the parity bit if UPM01 is set (even makes the number of ones even,
+   * odd makes it odd; ATmega328P datasheet, section 19.4) and one or two stop bits.
+   */
   private shiftOut(byte: number): void {
-    const data = this.cpu.data;
-    const divisor = ((data[usart0Config.UBRRH] << 8) | data[usart0Config.UBRRL]) + 1;
+    const { data } = this.cpu;
     // A bit lasts 16 (or 8 with U2X) cycles of the baud generator per step of its divisor.
-    const bit = divisor * (data[usart0Config.UCSRA] & 0x02 ? 8 : 16);
-    // Start bit, then the data bits (low one first); the rest of the frame is the stop bit, which is high.
-    for (let i = 0; i <= this.usart.bitsPerChar + 1; i++) {
-      const level = i === 0 ? 0 : i <= this.usart.bitsPerChar ? (byte >> (i - 1)) & 1 : 1;
+    const bit = (this.ubrr + 1) * (data[usart0Config.UCSRA] & 0x02 ? 8 : 16);
+    const size = this.usart.bitsPerChar;
+    const word = (byte | (size === 9 ? (data[usart0Config.UCSRB] & 1) << 8 : 0)) & ((1 << size) - 1);
+    const levels = [0, ...Array.from({ length: size }, (_, i) => (word >> i) & 1)];
+    if (this.usart.parityEnabled) {
+      const ones = word.toString(2).replace(/0/g, '').length;
+      levels.push(this.usart.parityOdd ? (ones + 1) % 2 : ones % 2);
+    }
+    levels.push(...Array(this.usart.stopBits).fill(1));
+    levels.forEach((level, i) => {
       this.cpu.addClockEvent(() => {
         if (this.txLevel === level) return;
         this.txLevel = level;
         this.onChange(this.time);
       }, Math.max(1, Math.round(i * bit)));
-    }
+    });
   }
 
   private readonly i2c = new I2cBus();
