@@ -119,6 +119,8 @@ export class Pico implements Mcu {
     this.clock = this.chip.clock as unknown as SimClock;
     this.cycleNanos = 1e9 / this.chip.clkSys;
     this.chip.addClockListener((hz) => (this.cycleNanos = this.fastPath.cycleNanos = 1e9 / hz));
+    // The last argument (`quietUart`): the byte callback of the UART below only appends to a string, so a data write that goes to it directly gives
+    // what the library does. It is a speed gain only: with it off the results are the same (tests/pico-io.test.ts compares both).
     this.fastPath = new PicoFast(this.chip, this.clock, program.length * 4, this.cycleNanos, true);
     const flash = this.chip.flash;
     const image = new DataView(flash.buffer, flash.byteOffset, flash.byteLength);

@@ -203,6 +203,8 @@ export class PicoFast {
     // that is due is left to `tick`.
     const delta = (state[4] + spent) * cycleNanos;
     const alarm = clock.nextAlarm;
+    // A block only starts an instruction when the room says the time is before the alarm, so this is true only when rounding makes both equal; the
+    // check is kept so that such an instruction is ticked, and its alarms fire, in order.
     const due = alarm !== null && alarm.nanos <= clock.nanos + delta;
     if (due) clock.tick(delta);
     else (clock as unknown as { nanosCounter: number }).nanosCounter += delta;
@@ -229,6 +231,9 @@ export class PicoFast {
     const result = this.access(address, value, kind);
     const next = clock.nextAlarm;
     state[3] = (Math.min(this.end, next !== null ? next.nanos : Infinity) - clock.nanos) / this.cycleNanos + spent;
+    // The stop for a changed clock rate is a safety, not needed for the result (mutation 'io clock change not stop' gives the same in
+    // `tests/pico-fast.test.ts`, 'goes on correctly in a block after an access changes the clock rate'): `state[4]` and `state[3]` are
+    // already given in cycles of the new rate, and the cycles the block has used since are counted by the caller at the rate it reads again.
     if (this.interruptDue() || this.cycleNanos !== cycleNanos) state[6] = 1;
     return result;
   };
@@ -504,6 +509,8 @@ export class PicoFast {
     const { core, clock, r, ins, imm, flash16, flash32, ram8, ram16, ram32, bytes, blocks, heat, state, ramBase } = this;
     if (this.interruptDue()) return false;
     this.end = end;
+    // A mark left by a flush or an access of an earlier run: every block call clears it when it returns, so without this line only the first block call
+    // of the run would leave after its first access (the same results, one exit more), which is why a test cannot tell it.
     state[6] = 0;
     // The program can change the clock with an access to a peripheral, so this is read again after each one.
     let cycleNanos = this.cycleNanos;

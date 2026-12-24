@@ -1109,6 +1109,36 @@ describe('Pico fast path: cases the audit found', () => {
     expect(results[0].registers[14]).toBe((FLASH + 8) | 1);
     expect(results[2].blocks).toBeGreaterThan(0);
   });
+  it('goes on correctly in a block after an access changes the clock rate (a pin listener sets 200 MHz and 125 MHz in turn)', { timeout: 120_000 }, () => {
+    const lit = (n: number) => 0x60 + n * 2;
+    const code: number[] = new Array(0x100).fill(t.nop());
+    let s = 0;
+    const put = (v: number) => (code[s++] = v);
+    const load = (rt: number, n: number) => put(t.ldrLit(rt, (at(lit(n)) - ((at(s) + 4) & ~3)) >> 2));
+    load(0, 0); put(t.movs(1, 5)); put(t.memImm(0x6000, 1, 0, 0)); // GPIO0: SIO
+    load(6, 1); put(t.movs(1, 1)); put(t.memImm(0x6000, 1, 6, 0x24 / 4)); // OE set on GPIO0
+    load(5, 2); // r5 = the timer
+    const loop = s;
+    put(t.addi8(2, 1)); put(t.addi8(2, 3)); put(t.addi8(3, 1));
+    put(t.memImm(0x6000, 1, 6, 0x1c / 4)); // XOR GPIO0: the listener changes the clock
+    put(t.addi8(2, 1)); put(t.addi8(3, 2)); put(t.addi8(2, 5));
+    put(t.memImm(0x6800, 4, 5, 3)); // the low word of the time, which depends on the exact cycle
+    put(t.adds(2, 2, 4));
+    put(t.b(at(s), at(loop)));
+    [0x40014004, 0xd0000000, 0x40054000].forEach((v, n) => put32(code, lit(n), v));
+    const setup = (chip: Inner) => {
+      let toggles = 0;
+      const listeners = (chip.chip as unknown as { clockListeners: Set<(hz: number, old: number) => void> }).clockListeners;
+      chip.chip.gpio[0].addListener(() => {
+        toggles++;
+        const hz = toggles % 3 === 0 ? 125e6 : 200e6;
+        listeners.forEach((listener) => listener(hz, 0));
+      });
+    };
+    const results = threeWays(words(code), slicesOf(5, 0.6), setup);
+    expect(results[2].blocks).toBeGreaterThan(0);
+    expect(results[0].times.length).toBeGreaterThan(100);
+  });
   it('reads a literal from the flash past the end of the image when the block runs, not when it is compiled', { timeout: 60_000 }, () => {
     // A loop loads a word from far past the end of the image (the tables do not cover it, so a write there is not noticed), and after 100 turns
     // stores a 5 over it. The block made from the loop must read the word each time, as the full decoder does.
