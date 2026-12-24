@@ -2,13 +2,36 @@ import { KEYS } from '../engine/keypad';
 import { slotCount, slotOf } from '../engine/mcu';
 import { modelOf } from '../engine/models';
 import { oledRows } from '../engine/oled';
-import { chipId, isGate, pinsOf } from '../engine/parts';
+import { chipId, isGate, pinsOf, type Pins } from '../engine/parts';
 import type { BuiltinType, GateType, Part } from '../engine/types';
 import { CALLOUT_WIDTH, noteHeight, noteText, NOTE_WIDTH, wrapText } from '../engine/notes';
 import { language, t } from './i18n';
 import { chipName, resolve } from './store';
 
 export const GRID = 20;
+
+/** The pins of a saved chip, kept for as long as the chip is the same object (saving a chip stores a new one). */
+const chipPins = new WeakMap<object, Pins>();
+/** The pins of the other parts, which depend on the type alone. */
+const typePins = new Map<string, Pins>();
+
+/**
+ * `pinsOf`, kept: drawing asks for the pins of every part several times a frame, and a chip's pins are worked out
+ * by sorting and searching the parts inside it. Nobody changes what it returns.
+ */
+export function pinsFor(part: Part): Pins {
+  const id = chipId(part.type);
+  if (id !== undefined) {
+    const chip = resolve(id);
+    if (!chip) return pinsOf(part, resolve);
+    let pins = chipPins.get(chip);
+    if (!pins) chipPins.set(chip, (pins = pinsOf(part, resolve)));
+    return pins;
+  }
+  let pins = typePins.get(part.type);
+  if (!pins) typePins.set(part.type, (pins = pinsOf(part, resolve)));
+  return pins;
+}
 
 export interface Point {
   x: number;
@@ -42,7 +65,7 @@ const boxTitle = (part: Part) => IC_TITLES[part.type as BuiltinType] ?? modelOf(
 export const noteLines = (part: Part): string[] => wrapText(noteText(part.label, language), part.target ? CALLOUT_WIDTH : NOTE_WIDTH);
 
 export function size(part: Part): { w: number; h: number } {
-  const pins = pinsOf(part, resolve);
+  const pins = pinsFor(part);
   // The Uno has twelve rows: D2 to D7 and A0 to A5 on the left, D8 to D13 on the right.
   const mcu = modelOf(part.type);
   if (mcu) return { w: 140, h: mcu.rows * GRID + 40 };
@@ -80,7 +103,7 @@ export function size(part: Part): { w: number; h: number } {
 /** Position of a pin relative to the part's top-left corner. */
 export function pinPosition(part: Part, side: 'i' | 'o', index: number): Point {
   const { w, h } = size(part);
-  const pins = pinsOf(part, resolve);
+  const pins = pinsFor(part);
   const count = side === 'i' ? pins.inputs.length : pins.outputs.length;
   const x = side === 'i' ? 0 : w;
   const mcu = modelOf(part.type);
@@ -185,7 +208,7 @@ export function keypadKey(x: number, y: number): number | null {
 
 export function drawPart(part: Part, level: (side: 'i' | 'o', index: number) => number, extra: Extra = {}): string {
   const { w, h } = size(part);
-  const pins = pinsOf(part, resolve);
+  const pins = pinsFor(part);
   let svg = '';
 
   const mcu = modelOf(part.type);
@@ -422,14 +445,14 @@ export function pinLabel(part: Part, side: 'i' | 'o', index: number): string {
     const { pin, analog } = slotOf(mcu, index);
     return mcu.pinName(pin, analog);
   }
-  const pins = pinsOf(part, resolve);
+  const pins = pinsFor(part);
   return (side === 'i' ? pins.inputs : pins.outputs)[index] || `${side}${index}`;
 }
 
 /** The pin of a part that a note calls `name`. */
 export function pinByLabel(part: Part, name: string): { side: 'i' | 'o'; index: number } | null {
   const mcu = modelOf(part.type);
-  const pins = pinsOf(part, resolve);
+  const pins = pinsFor(part);
   const count = (side: 'i' | 'o') => (mcu ? slotCount(mcu) : side === 'i' ? pins.inputs.length : pins.outputs.length);
   for (const side of ['i', 'o'] as const) {
     if (mcu && side === 'o') break;

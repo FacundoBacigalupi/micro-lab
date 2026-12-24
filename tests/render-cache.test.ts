@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { Part } from '../src/engine/types';
 import { junctions, netJunctions } from '../src/ui/router';
 
 /** The editor draws every frame: what it can keep between frames has to give the same answer as working it out again. */
@@ -65,5 +66,39 @@ describe('looking up a chip', () => {
     expect(store.resolve(example.id)?.name).toBe('Mine');
     store.deleteChip(example.id);
     expect(store.resolve(example.id)).toBe(example);
+  });
+});
+
+describe('pins of a part, kept for drawing', () => {
+  it('are the same as working them out, for every example and part type', async () => {
+    vi.resetModules();
+    const { EXAMPLES } = await import('../src/engine/examples');
+    const { pinsOf } = await import('../src/engine/parts');
+    const { pinsFor } = await import('../src/ui/draw');
+    const { resolve } = await import('../src/ui/store');
+    const types = new Set<string>(['arduino', 'lcd', 'oled', 'not', 'and', 'seg7', 'led', 'switch', 'shift595', 'chip:missing']);
+    for (const chip of EXAMPLES) {
+      types.add(`chip:${chip.id}`);
+      for (const part of chip.circuit.parts) types.add(part.type);
+    }
+    for (const type of types) {
+      const part = { id: 'p', type, x: 0, y: 0 } as Part;
+      expect(pinsFor(part), type).toEqual(pinsOf(part, resolve));
+      if (type !== 'chip:missing') expect(pinsFor(part)).toBe(pinsFor(part));
+    }
+  });
+
+  it('follow a chip that is saved again with another number of pins', async () => {
+    vi.resetModules();
+    const store = await import('../src/ui/store');
+    const { pinsFor } = await import('../src/ui/draw');
+    const one = { id: 'mine', name: 'Mine', circuit: { parts: [{ id: 'a', type: 'switch', x: 0, y: 0 }, { id: 'y', type: 'led', x: 100, y: 0 }], wires: [] } };
+    store.saveChip(one);
+    const part = { id: 'p', type: 'chip:mine', x: 0, y: 0 } as Part;
+    expect(pinsFor(part).inputs).toHaveLength(1);
+    store.saveChip({ ...one, circuit: { ...one.circuit, parts: [...one.circuit.parts, { id: 'b', type: 'switch', x: 0, y: 40 }] } });
+    expect(pinsFor(part).inputs).toHaveLength(2);
+    store.deleteChip('mine');
+    expect(pinsFor(part)).toEqual({ inputs: [], outputs: [] });
   });
 });
