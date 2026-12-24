@@ -336,6 +336,14 @@ const heldTabs = new Set<string>();
 let tabCounter = 0;
 const newTabId = () => `${Date.now().toString(36)}-${(tabCounter++).toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 
+/**
+ * What each board looked like when this page last read it from the storage or wrote it there, by tab id. A board that
+ * is still like this was not changed here, so a copy another page stored since is newer and is the one to keep.
+ */
+const tabBase = new Map<string, string>();
+/** The part of a board that an edit changes (not the open code and selection, which change with no edit), as text. */
+const fingerprint = (doc: Doc, circuit = JSON.stringify(doc.circuit)): string => `${doc.chipId}\u0000${doc.name}\u0000${doc.dirty}\u0000${circuit}`;
+
 function readTabs(): { docs: Doc[]; active: number } | null {
   const saved = read<{ docs?: unknown; active?: unknown } | null>(TABS_KEY, null);
   const docs = Array.isArray(saved?.docs) ? saved.docs.flatMap((d) => cleanDoc(d) ?? []) : [];
@@ -349,7 +357,10 @@ function readTabs(): { docs: Doc[]; active: number } | null {
 export function loadTabs(): { docs: Doc[]; active: number } {
   const saved = readTabs();
   if (saved) {
-    for (const doc of saved.docs) heldTabs.add(doc.tabId!);
+    for (const doc of saved.docs) {
+      heldTabs.add(doc.tabId!);
+      tabBase.set(doc.tabId!, fingerprint(doc));
+    }
     return saved;
   }
   // Before there were tabs, only one board was kept.
@@ -359,11 +370,20 @@ export function loadTabs(): { docs: Doc[]; active: number } {
   return { docs: [single], active: 0 };
 }
 
+/** What this page last wrote to the storage, and the boards of other pages in it, so that a save need not read it all again. */
+let lastWritten: string | undefined;
+let lastForeign: Doc[] = [];
+
+/** A board as text, the circuit given as text already made (it is the big part, and is needed for the comparison too). */
+const docText = (doc: Doc, circuit: string): string =>
+  JSON.stringify({ chipId: doc.chipId, name: doc.name, circuit: null, dirty: doc.dirty, tabId: doc.tabId, preview: doc.preview, ui: doc.ui }).replace('"circuit":null', () => `"circuit":${circuit}`);
+
 /**
  * Stores the open boards; false when the browser has no room left for them.
  * Two pages of the app share this storage, so the boards are merged by id instead of written over: what this page has
  * open is kept as it is, a board it closed is dropped, and a board that another page opened (one this page never held)
- * stays, so that no page loses work when the other saves. A page that is opened later shows all of them.
+ * stays, so that no page loses work when the other saves. A board that this page did not change, and that another page
+ * stored a newer copy of, keeps that copy; one this page changed is written (the last to save wins).
  */
 export function saveTabs(docs: Doc[], active: number): boolean {
   for (const doc of docs) {
@@ -371,12 +391,48 @@ export function saveTabs(docs: Doc[], active: number): boolean {
     heldTabs.add(doc.tabId);
   }
   const mine = new Set(docs.map((d) => d.tabId));
-  return safeSet(TABS_KEY, JSON.stringify({ docs: [...docs, ...foreignTabs(mine)], active }));
-}
-
-/** The stored boards that another page opened: not held by this page and not in `mine`. An empty board nobody touched is left out. */
-function foreignTabs(mine: Set<string | undefined>): Doc[] {
-  return (readTabs()?.docs ?? []).filter((d) => !mine.has(d.tabId) && !heldTabs.has(d.tabId!) && (d.dirty || d.chipId || d.circuit.parts.length));
+  let raw: string | null = null;
+  try {
+    raw = localStorage.getItem(TABS_KEY);
+  } catch {
+    /* nothing stored that can be read */
+  }
+  // Nobody wrote since this page did: what the storage holds is known. Otherwise it is read once, and its boards compared.
+  let stored: Map<string, Doc> | undefined;
+  if (raw === null || raw !== lastWritten) {
+    const read = readTabs();
+    stored = new Map((read?.docs ?? []).map((d) => [d.tabId!, d]));
+    lastForeign = (read?.docs ?? []).filter((d) => !d.preview && !heldTabs.has(d.tabId!) && (d.dirty || d.chipId || d.circuit.parts.length));
+  }
+  const texts: string[] = [];
+  const now = new Map<string, string>();
+  for (const doc of docs) {
+    const circuit = JSON.stringify(doc.circuit);
+    const print = fingerprint(doc, circuit);
+    const theirs = stored?.get(doc.tabId!);
+    if (theirs && print === tabBase.get(doc.tabId!) && fingerprint(theirs) !== print) {
+      // Not changed here, and another page stored a newer one since: that one stays. The base stays too, so a later
+      // edit here still counts as this page's change.
+      texts.push(JSON.stringify({ ...theirs, ui: doc.ui ?? theirs.ui, preview: doc.preview }));
+    } else {
+      texts.push(docText(doc, circuit));
+      now.set(doc.tabId!, print);
+    }
+  }
+  for (const d of lastForeign) if (!mine.has(d.tabId) && !heldTabs.has(d.tabId!)) texts.push(JSON.stringify(d));
+  const text = `{"docs":[${texts.join(',')}],"active":${JSON.stringify(active)}}`;
+  if (text === raw) {
+    for (const [id, print] of now) tabBase.set(id, print);
+    lastWritten = raw;
+    return true;
+  }
+  if (!safeSet(TABS_KEY, text)) {
+    lastWritten = undefined;
+    return false;
+  }
+  lastWritten = text;
+  for (const [id, print] of now) tabBase.set(id, print);
+  return true;
 }
 
 let onTabsFromOtherPage: ((docs: Doc[]) => void) | undefined;
@@ -390,8 +446,12 @@ export function onTabsOpenedElsewhere(callback: (docs: Doc[]) => void): void {
 }
 /** Takes in the boards another page opened (the work of the `storage` event, apart so that a test can call it). */
 export function takeInTabs(): Doc[] {
-  const fresh = foreignTabs(new Set());
-  for (const doc of fresh) heldTabs.add(doc.tabId!);
+  // The stored boards that another page opened and previews of its own (which belong to that page) are not taken in.
+  const fresh = (readTabs()?.docs ?? []).filter((d) => !d.preview && !heldTabs.has(d.tabId!) && (d.dirty || d.chipId || d.circuit.parts.length));
+  for (const doc of fresh) {
+    heldTabs.add(doc.tabId!);
+    tabBase.set(doc.tabId!, fingerprint(doc));
+  }
   if (fresh.length) onTabsFromOtherPage?.(fresh);
   return fresh;
 }

@@ -106,6 +106,55 @@ describe('two pages of the app on one storage', () => {
       expect(a.takeInTabs()).toEqual([]);
     });
 
+    it('does not write over a board this page never edited with an old copy', async () => {
+      data.delete('micro-lab.tabs');
+      const board = (n: number) => ({ chipId: null, name: 'shared', tabId: 'shared-1', circuit: { parts: Array.from({ length: n }, (_, i) => ({ id: `p${i}`, type: 'and' as const, x: i, y: 0 })), wires: [] }, dirty: true });
+      const parts = () => (JSON.parse(data.get('micro-lab.tabs')!).docs as { circuit: { parts: unknown[] } }[]).map((d) => d.circuit.parts.length);
+      data.set('micro-lab.tabs', JSON.stringify({ docs: [board(1)], active: 0 }));
+      // Both pages load the board at the start.
+      const a = await page();
+      const b = await page();
+      const mineA = a.loadTabs().docs;
+      const mineB = b.loadTabs().docs;
+      // Page A adds four parts and saves; page B never edits it and is closed after.
+      mineA[0].circuit = board(5).circuit;
+      a.saveTabs(mineA, 0);
+      expect(parts()).toEqual([5]);
+      b.saveTabs(mineB, 0);
+      expect(parts()).toEqual([5]);
+      // What B does change is written.
+      mineB[0].circuit = board(7).circuit;
+      b.saveTabs(mineB, 0);
+      expect(parts()).toEqual([7]);
+      // A board taken in from the other page counts as not edited here as well.
+      const c = await page();
+      const mineC = [{ ...board(2), tabId: 'own-c', name: 'c' }];
+      c.saveTabs(mineC, 0);
+      const taken: ReturnType<typeof c.takeInTabs> = [];
+      a.onTabsOpenedElsewhere((docs) => taken.push(...docs));
+      a.takeInTabs();
+      const d = await page();
+      const mineD = d.loadTabs().docs.filter((x) => x.tabId === 'own-c');
+      mineC[0].circuit = board(3).circuit;
+      c.saveTabs(mineC, 0);
+      d.saveTabs(mineD, 0);
+      expect(JSON.parse(data.get('micro-lab.tabs')!).docs.find((x: { tabId: string }) => x.tabId === 'own-c').circuit.parts.length).toBe(3);
+    });
+
+    it('does not pass a preview tab to the other page', async () => {
+      data.delete('micro-lab.tabs');
+      const a = await page();
+      const b = await page();
+      const seen: string[] = [];
+      a.onTabsOpenedElsewhere((docs) => seen.push(...docs.map((d) => d.name)));
+      a.saveTabs([doc('mine')], 0);
+      b.saveTabs([{ ...doc('looking'), preview: true }, doc('kept')], 0);
+      const taken = a.takeInTabs();
+      expect(taken.map((d) => d.name)).toEqual(['kept']);
+      a.saveTabs([doc('mine'), ...taken], 0);
+      expect(names()).toEqual(['kept', 'mine']);
+    });
+
     it('does not keep an empty untouched board for the other page, and loads old data without ids', async () => {
       data.set('micro-lab.tabs', JSON.stringify({ docs: [{ chipId: null, name: 'old', circuit: { parts: [], wires: [] }, dirty: false }], active: 0 }));
       const a = await page();
