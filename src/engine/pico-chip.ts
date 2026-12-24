@@ -15,6 +15,11 @@ const EDGES = 0b1100;
 /** The opcode of `blx lr`. */
 const BLX_LR = 0x47f0;
 
+/** The flash of the board, and the unit the chip erases (a sector) and programs (a page). */
+const BOARD_FLASH = 0x200000;
+const SECTOR = 4096;
+const PAGE = 256;
+
 const ERASE_PORT = 0x1f0;
 const PROGRAM_PORT = 0x200;
 
@@ -67,19 +72,37 @@ export class Pico implements Mcu {
     return this.chip.flash.subarray(0x200000 - 4096, 0x200000);
   }
 
-  /** What `flash_range_erase` does: the sectors from `offset` (from the start of the flash) read as 0xFF again. */
+  /**
+   * What `flash_range_erase` does: the chip erases whole 4 kB sectors, and the routine walks from `offset` in steps of a sector until `count` bytes are
+   * covered. The chip ignores the low bits of the address, so a start inside a sector erases that sector (not the next one), and a count that is not a
+   * multiple of a sector still takes the sector it ends in. The board has 2 MB: what is beyond it is not there and is left alone.
+   */
   private eraseFlash(offset: number, count: number): void {
     const flash = this.chip.flash;
-    if (offset >= flash.length) return;
-    flash.fill(0xff, offset, Math.min(flash.length, offset + count));
-    this.fastPath.invalidate(FLASH_START + offset, count);
+    const first = offset - (offset % SECTOR);
+    const sectors = Math.ceil(count / SECTOR);
+    const end = Math.min(BOARD_FLASH, first + sectors * SECTOR);
+    if (first >= BOARD_FLASH || sectors <= 0) return;
+    flash.fill(0xff, first, end);
+    this.fastPath.invalidate(FLASH_START + first, end - first);
   }
 
-  /** What `flash_range_program` does: bytes from the RAM at `from` go to the flash at `offset`; a program can only clear bits, as on the chip. */
+  /**
+   * What `flash_range_program` does: bytes from the RAM at `from` go to the flash at `offset`, a page of 256 at a time; a program can only clear bits, as
+   * on the chip, and a page that starts inside a page wraps round within it. What is beyond the 2 MB of the board is not there.
+   */
   private programFlash(offset: number, from: number, count: number): void {
     const flash = this.chip.flash;
-    for (let i = 0; i < count && offset + i < flash.length; i++) flash[offset + i] &= this.chip.readUint8((from + i) >>> 0);
-    this.fastPath.invalidate(FLASH_START + offset, count);
+    let touched = false;
+    for (let i = 0; i < count; i++) {
+      const at = offset + i;
+      // The chip keeps the page of the address and wraps inside it: the bytes after the end of the page land at its start.
+      const target = i % PAGE >= PAGE - (offset % PAGE) ? at - PAGE : at;
+      if (target >= BOARD_FLASH) continue;
+      flash[target] &= this.chip.readUint8((from + i) >>> 0);
+      touched = true;
+    }
+    if (touched) this.fastPath.invalidate(FLASH_START + offset, count);
   }
 
   /** The fast path for the simple instructions of a busy loop. */
