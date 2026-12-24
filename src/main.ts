@@ -804,7 +804,12 @@ function drawPulses(): void {
 
 /** Ten periods of Arduino's usual PWM. */
 const GLOW_WINDOW = 20.4;
-/** When the board is drawn once more to let the glow of a light settle (its brightness looks back over `GLOW_WINDOW`, so a light that stopped changing would stay as bright as it was at its last flip); 0 for never. */
+/**
+ * The simulated time at which the board is drawn once more to let the glow of a light settle (its brightness looks back
+ * over `GLOW_WINDOW`, so a light that stopped changing would stay as bright as it was at its last flip); 0 for never.
+ * Simulated time, not the clock of the page: a circuit that runs slower than real time has not yet left the window
+ * when the same time has passed on the wall.
+ */
 let glowSettle = 0;
 /** The circuit changed since the board was last drawn: what the drawing in progress shows is not settled yet. */
 let drawingFresh = false;
@@ -829,7 +834,7 @@ function extraOf(part: Part, s: Simulator = sim, path: string = pathOf(part.id),
   const trace = glow.trace(part.id);
   // Only the lights of the board itself are recorded; a switch shows at once.
   if (main && part.type === 'led' && !readOnly() && running && trace.length > 2) {
-    if (drawingFresh) glowSettle = performance.now() + GLOW_WINDOW / speed() + 40;
+    if (drawingFresh) glowSettle = s.time + GLOW_WINDOW + 1;
     return { brightness: duty(trace, s.time, GLOW_WINDOW) };
   }
   return {};
@@ -2818,7 +2823,7 @@ function frame(now: number): void {
       if (sim.edges !== drawnEdges && now - lastDraw >= 50) {
         lastDraw = now;
         render();
-      } else if (glowSettle && now >= glowSettle) {
+      } else if (glowSettle && (sim.time >= glowSettle || sim.time < glowSettle - GLOW_WINDOW - 1)) {
         // The lights that stopped changing are drawn as they are now.
         glowSettle = 0;
         lastDraw = now;
