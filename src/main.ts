@@ -109,7 +109,7 @@ function shownCircuit(): Circuit {
   return deepest ? (store.resolve(deepest.chip)?.circuit ?? { parts: [], wires: [] }) : doc.circuit;
 }
 
-const pathOf = (partId: string) => [...inside.map((level) => level.part), partId].join('/');
+const pathOf = (partId: string) => (inside.length ? [...inside.map((level) => level.part), partId].join('/') : partId);
 const findPart = (id: string) => shownCircuit().parts.find((p) => p.id === id);
 
 /** Drops wires whose pins no longer exist (a chip changed its pins). */
@@ -822,7 +822,9 @@ function render(): void {
     return `<g data-wire="${escapeHtml(middle.id)}" data-bus="${escapeHtml(busKey(middle))}" class="wire bus ${high ? 'high' : ''} ${wires.some((w) => selected.has(w.id)) ? 'selected' : ''}"><path class="grab" d="${d}"/><path class="line" d="${d}"/><text class="bus-label" x="${at.x}" y="${at.y - 8}">${escapeHtml(middle.bus ?? '')} ×${wires.length}</text></g>`;
   };
   // The lines the pulses run along: each wire that is not part of a bus, and each bus as one thick line.
-  const at = (id: string) => circuit.parts.find((p) => p.id === id);
+  const partById = new Map<string, Part>();
+  for (const p of circuit.parts) if (!partById.has(p.id)) partById.set(p.id, p);
+  const at = (id: string) => partById.get(id);
   const delay = getWireDelay();
   pulseTracks = [
     ...circuit.wires
