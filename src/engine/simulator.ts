@@ -662,17 +662,26 @@ export class Simulator {
     this.propagate();
   }
 
+  /** Gates of a loop that did not settle: the circuit is unstable until they do. */
+  private stuck = new Set<number>();
+
   private settleGates(): void {
-    if (this.delayed()) return this.scheduleGates();
+    if (this.delayed()) {
+      this.stuck.clear();
+      return this.scheduleGates();
+    }
     const limit = this.gates.length * 50 + 100;
     let head = 0;
     while (head < this.queue.length && head < limit) {
       const index = this.queue[head++];
       this.queued.delete(index);
+      this.stuck.delete(index);
       const gate = this.gates[index];
       this.set(gate.output, gate.fn(gate.inputs.map((s) => this.values[s])));
     }
-    this.unstable = head < this.queue.length;
+    // The gates that were left unsettled stay marked until they are worked out, also when only something else changes later.
+    for (let i = head; i < this.queue.length; i++) this.stuck.add(this.queue[i]);
+    this.unstable = this.stuck.size > 0;
     this.queue = [];
     this.queued.clear();
   }

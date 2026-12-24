@@ -22,3 +22,24 @@ describe('advance always makes progress', () => {
     expect(sim.knob('e')?.position).toBe(1);
   });
 });
+
+describe('the oscillating flag', () => {
+  it('stays set while a ring of NOT gates is still unsettled, also after an unrelated change', () => {
+    const circuit: Circuit = {
+      parts: [part('n1', 'not'), part('n2', 'not'), part('n3', 'not'), part('s', 'switch'), part('l', 'led')],
+      wires: [wire('n1', 'n2', 0, 0), wire('n2', 'n3', 0, 0), wire('n3', 'n1', 0, 0), wire('s', 'l', 0, 0)],
+    };
+    const sim = new Simulator(circuit, () => undefined);
+    expect(sim.unstable).toBe(true);
+    sim.setSource('s', true);
+    expect(sim.unstable).toBe(true);
+    sim.advance(10);
+    expect(sim.unstable).toBe(true);
+  });
+  it('is clear for a circuit that settles', () => {
+    const circuit: Circuit = { parts: [part('s', 'switch'), part('n', 'not'), part('l', 'led')], wires: [wire('s', 'n', 0, 0), wire('n', 'l', 0, 0)] };
+    const sim = new Simulator(circuit, () => undefined);
+    sim.setSource('s', true);
+    expect(sim.unstable).toBe(false);
+  });
+});
