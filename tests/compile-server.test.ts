@@ -1,3 +1,4 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -5,15 +6,44 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 // A fake arduino-cli: counts the installs and lets a test hold them open. Nothing real is installed or compiled.
 const calls: string[][] = [];
 let release: (() => void) | undefined;
+type Done = (error: Error | null, out: { stdout: string; stderr: string }) => void;
+/** What a `compile` call of the fake does (default: writes an empty hex and succeeds); a test replaces it. */
+/** The time limit the last compile was given. */
+let compileTimeout: number | undefined;
+let onCompile: ((args: string[], done: Done) => void) | undefined;
 vi.mock('node:child_process', () => ({
-  execFile: (_file: string, args: string[], _options: unknown, done: (error: Error | null, out: { stdout: string; stderr: string }) => void) => {
+  execFile: (_file: string, args: string[], options: { timeout?: number }, done: Done) => {
     calls.push(args);
+    if (args[0] === 'compile') compileTimeout = options.timeout;
     if (args[0] === 'core' && args[1] === 'install') release = () => done(null, { stdout: '', stderr: '' });
+    else if (args[0] === 'compile') (onCompile ?? writeOutput)(args, done);
     else done(null, { stdout: '', stderr: '' });
   },
 }));
+/** The fake compiler's result: a hex file where the real one would leave it. */
+function writeOutput(args: string[], done: Done) {
+  const output = args[args.indexOf('--output-dir') + 1];
+  mkdirSync(output, { recursive: true });
+  writeFileSync(`${output}/sketch.ino.hex`, ':00000001FF\n');
+  done(null, { stdout: '', stderr: '' });
+}
+// The temporary folder is removed through `rm`: a test makes it fail the way a file held by an antivirus does on Windows.
+let rmFails = 0;
+vi.mock('node:fs/promises', async (original) => {
+  const real = await original<typeof import('node:fs/promises')>();
+  return {
+    ...real,
+    rm: async (...args: Parameters<typeof real.rm>) => {
+      if (rmFails > 0) {
+        rmFails--;
+        throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+      }
+      return real.rm(...args);
+    },
+  };
+});
 
-const { compile, handleCompile, handleCore, installCore, unsafeSource } = await import('../server/compile');
+const { MAX_COMPILES, MAX_WAITING, compile, handleCompile, handleCore, installCore, unsafeSource } = await import('../server/compile');
 
 function call(handler: typeof handleCompile, body: Buffer[] | object, { address = '127.0.0.1', host = 'localhost:5180', origin }: { address?: string; host?: string; origin?: string } = {}) {
   const chunks = Array.isArray(body) ? body : [Buffer.from(JSON.stringify(body))];
@@ -39,6 +69,8 @@ function call(handler: typeof handleCompile, body: Buffer[] | object, { address 
 afterEach(() => {
   calls.length = 0;
   release = undefined;
+  onCompile = undefined;
+  rmFails = 0;
 });
 
 describe('sketches that name files outside the sketch', () => {
@@ -132,5 +164,69 @@ describe('installing a core', () => {
     await vi.waitFor(() => expect(calls.filter((a) => a[1] === 'install')).toHaveLength(2));
     release!();
     await third;
+  });
+});
+
+describe('what compile() answers', () => {
+  const sketch = 'void setup() {}\nvoid loop() {}';
+  const failWith = (error: object) => (_args: string[], done: Done) => done(Object.assign(new Error('failed'), error), { stdout: '', stderr: '' });
+
+  it('is the result even when the temporary folder cannot be removed', async () => {
+    rmFails = 100; // every retry of rm fails
+    expect(await compile(sketch)).toEqual({ hex: ':00000001FF\n' });
+    expect(rmFails).toBeLessThan(100); // it did try to remove the folder
+  });
+
+  it('is the error of the compiler, not the one of the removal, when both fail', async () => {
+    rmFails = 100;
+    onCompile = (_args, done) => done(Object.assign(new Error('failed'), { stderr: 'sketch.ino:3:5: error: nope' }), { stdout: '', stderr: '' });
+    expect(await compile(sketch)).toEqual({ error: expect.stringContaining('error: nope') });
+  });
+
+  it('says that compiling took more than 120 s when the process was killed, and gives that long', async () => {
+    onCompile = failWith({ killed: true });
+    expect(await compile(sketch)).toEqual({ error: 'Compiling took more than 120 s and was stopped.' });
+    expect(compileTimeout).toBe(120_000);
+  });
+
+  it('tells the Uno to install arduino:avr and the other boards to run npm run core', async () => {
+    onCompile = failWith({ stderr: 'Error: platform not installed' });
+    const uno = await compile(sketch, 'arduino');
+    expect(uno).toMatchObject({ error: expect.stringContaining('Run: arduino-cli core install arduino:avr') });
+    const pico = await compile(sketch, 'pico');
+    expect(pico).toMatchObject({ error: expect.stringContaining('Run: npm run core -- pico'), install: { board: 'pico' } });
+    expect((uno as { install?: unknown }).install).toBeUndefined(); // the Uno has no extra core to offer
+  });
+
+  it('says that arduino-cli is missing when it cannot be started', async () => {
+    onCompile = failWith({ code: 'ENOENT' });
+    expect(await compile(sketch)).toEqual({ error: expect.stringContaining('arduino-cli was not found') });
+  });
+});
+
+describe('compiles at once', () => {
+  it('runs at most MAX_COMPILES, queues some more and answers busy past that', async () => {
+    const started: (() => void)[] = [];
+    onCompile = (args, done) => started.push(() => writeOutput(args, done));
+    const compiles = [...Array(MAX_COMPILES + MAX_WAITING + 2)].map(() => compile('void setup() {}\nvoid loop() {}'));
+    // The two past the queue are refused at once; the others are running or waiting.
+    await vi.waitFor(() => expect(started).toHaveLength(MAX_COMPILES));
+    const busy = await Promise.race([compiles[MAX_COMPILES + MAX_WAITING], compiles[MAX_COMPILES + MAX_WAITING + 1]]);
+    expect(busy).toEqual({ error: expect.stringContaining('Too many') });
+    expect(started).toHaveLength(MAX_COMPILES);
+    // Each one that ends lets a waiting one start.
+    for (let n = 0; n < MAX_COMPILES + MAX_WAITING; n++) {
+      await vi.waitFor(() => expect(started.length).toBeGreaterThan(n));
+      expect(started.length - n).toBeLessThanOrEqual(MAX_COMPILES);
+      started[n]();
+    }
+    const results = await Promise.all(compiles);
+    expect(results.filter((r) => 'hex' in r)).toHaveLength(MAX_COMPILES + MAX_WAITING);
+    expect(results.filter((r) => 'error' in r)).toHaveLength(2);
+  });
+
+  it('gives the place back when a compile fails', async () => {
+    onCompile = (_args, done) => done(Object.assign(new Error('failed'), { stderr: 'sketch.ino:1:1: error: x' }), { stdout: '', stderr: '' });
+    for (let n = 0; n < MAX_COMPILES * 3; n++) expect(await compile('void setup() {}\nvoid loop() {}')).toEqual({ error: expect.stringContaining('error: x') });
   });
 });

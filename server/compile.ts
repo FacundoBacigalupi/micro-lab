@@ -89,12 +89,45 @@ export function unsafeSource(source: string): string | undefined {
   return undefined;
 }
 
+/** How many compiles run at once, and how many may wait for a place (each can take up to 120 s and a lot of memory). */
+export const MAX_COMPILES = 3;
+export const MAX_WAITING = 8;
+let running = 0;
+const waiting: (() => void)[] = [];
+
+/** Takes a place to compile in; false when too many are waiting already. A place that is taken must be given back with `leave`. */
+async function enter(): Promise<boolean> {
+  if (running < MAX_COMPILES) {
+    running++;
+    return true;
+  }
+  if (waiting.length >= MAX_WAITING) return false;
+  // The place is handed over by `leave`, which does not count it as free in between.
+  await new Promise<void>((resolve) => waiting.push(resolve));
+  return true;
+}
+
+function leave(): void {
+  const next = waiting.shift();
+  if (next) next();
+  else running--;
+}
+
 /** `type` is the part type of the chip (`arduino`, `attiny85`); only the boards the program knows are compiled for. */
 export async function compile(source: string, type = 'arduino'): Promise<CompileResult> {
-  const model = modelOf(type);
-  if (!model) return { error: 'Unknown board' };
+  if (!modelOf(type)) return { error: 'Unknown board' };
   const unsafe = unsafeSource(source);
   if (unsafe) return { error: unsafe };
+  if (!(await enter())) return { error: 'Too many sketches are compiling at once. Try again in a moment.' };
+  try {
+    return await compileNow(source, type);
+  } finally {
+    leave();
+  }
+}
+
+async function compileNow(source: string, type = 'arduino'): Promise<CompileResult> {
+  const model = modelOf(type)!;
   const folder = await mkdtemp(join(tmpdir(), 'micro-lab-'));
   try {
     // arduino-cli wants the sketch in a folder with the same name.
