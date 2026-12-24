@@ -1529,9 +1529,12 @@ board.addEventListener('pointermove', (event) => {
   } else if (drag.kind === 'resize') {
     const frame = doc.circuit.parts.find((p) => p.id === (drag as { part: string }).part);
     if (frame) {
-      drag.moved = true;
-      frame.w = Math.max(80, snap(drag.w + at.x - drag.start.x));
-      frame.h = Math.max(60, snap(drag.h + at.y - drag.start.y));
+      const w = Math.max(80, snap(drag.w + at.x - drag.start.x));
+      const h = Math.max(60, snap(drag.h + at.y - drag.start.y));
+      // A click on the grip, or a move that comes back to the size it had, is not a change: no undo step, no unsaved mark.
+      drag.moved = w !== drag.w || h !== drag.h;
+      if (drag.moved) Object.assign(frame, { w, h });
+      else Object.assign(frame, { w: drag.w, h: drag.h });
     }
   } else if (drag.kind === 'wire') {
     drag.end = at;
