@@ -4,7 +4,6 @@
 
 ## Project
 
-- [ ] The open boards (`micro-lab.tabs`) are still one value shared by every tab of the app in a browser: the last tab to change them wins and the other's unsaved boards are lost on reload (the library and the folders are merged and do not have this). Fix by keeping the boards per window.
 - [ ] Checked by hand only, with no step in `check:editor`: undo and redo while a chip is open, the keys in the side panel and on buttons, the full-storage message and the start fallback (in English; the Spanish texts were not seen on screen).
 
 

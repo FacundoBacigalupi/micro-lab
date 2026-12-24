@@ -310,7 +310,9 @@ await wait(500);
 await send('Storage.clearDataForOrigin', { origin: new globalThis.URL(PAGE).origin, storageTypes: 'all' });
 await send('Page.navigate', { url: PAGE });
 await ready();
+// CHECK_ONLY=word runs only the sections whose name contains it (case ignored), to rerun a failure alone.
 const section = async (name, run) => {
+  if (process.env.CHECK_ONLY && !name.toLowerCase().includes(process.env.CHECK_ONLY.toLowerCase())) return;
   try { await run(); } catch (error) { log(false, name + ' stopped: ' + error); }
   await ev(`document.querySelectorAll('.menu,.quick').forEach(e=>e.remove()); 1`);
 };

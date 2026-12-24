@@ -14,6 +14,8 @@ export interface Doc {
   name: string;
   circuit: Circuit;
   dirty: boolean;
+  /** Names this board among the open ones, so that two pages of the app can merge what each has open. Given when first saved. */
+  tabId?: string;
   /** Shown in a tab that closes on leaving it, until changed or double clicked. */
   preview?: boolean;
   /** What was open in the tab when the page was left: the board whose code is shown, how, and the selection. */
@@ -294,6 +296,7 @@ function cleanDoc(raw: unknown): Doc | null {
   if (!circuit) return null;
   const doc: Doc = { chipId: typeof d.chipId === 'string' ? d.chipId : null, name: typeof d.name === 'string' ? d.name : '', circuit, dirty: d.dirty === true };
   if (d.preview === true) doc.preview = true;
+  if (typeof d.tabId === 'string' && d.tabId) doc.tabId = d.tabId;
   const ui = d.ui;
   if (ui && typeof ui === 'object' && Array.isArray(ui.selected) && ui.selected.every((id) => typeof id === 'string')) {
     doc.ui = { coding: typeof ui.coding === 'string' ? ui.coding : null, codeTab: ui.codeTab === true, codeFull: ui.codeFull === true, selected: ui.selected };
@@ -301,20 +304,49 @@ function cleanDoc(raw: unknown): Doc | null {
   return doc;
 }
 
-/** The boards that were open. Whatever cannot be read is left out, and there is always at least one board. */
-export function loadTabs(): { docs: Doc[]; active: number } {
-  // Before there were tabs, only one board was kept.
-  const single = cleanDoc(read<unknown>(DRAFT_KEY, null)) ?? { chipId: null, name: '', circuit: { parts: [], wires: [] }, dirty: false };
+/** Ids of the open boards this page has held: one that is in the storage but not here and was never held here belongs to another page. */
+const heldTabs = new Set<string>();
+let tabCounter = 0;
+const newTabId = () => `${Date.now().toString(36)}-${(tabCounter++).toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+
+function readTabs(): { docs: Doc[]; active: number } | null {
   const saved = read<{ docs?: unknown; active?: unknown } | null>(TABS_KEY, null);
   const docs = Array.isArray(saved?.docs) ? saved.docs.flatMap((d) => cleanDoc(d) ?? []) : [];
-  if (!docs.length) return { docs: [single], active: 0 };
+  if (!docs.length) return null;
+  for (const doc of docs) doc.tabId ??= newTabId();
   const active = typeof saved?.active === 'number' && Number.isFinite(saved.active) ? Math.trunc(saved.active) : 0;
   return { docs, active: Math.max(0, Math.min(active, docs.length - 1)) };
 }
 
-/** Stores the open boards; false when the browser has no room left for them. */
+/** The boards that were open. Whatever cannot be read is left out, and there is always at least one board. */
+export function loadTabs(): { docs: Doc[]; active: number } {
+  const saved = readTabs();
+  if (saved) {
+    for (const doc of saved.docs) heldTabs.add(doc.tabId!);
+    return saved;
+  }
+  // Before there were tabs, only one board was kept.
+  const single = cleanDoc(read<unknown>(DRAFT_KEY, null)) ?? { chipId: null, name: '', circuit: { parts: [], wires: [] }, dirty: false };
+  single.tabId ??= newTabId();
+  heldTabs.add(single.tabId);
+  return { docs: [single], active: 0 };
+}
+
+/**
+ * Stores the open boards; false when the browser has no room left for them.
+ * Two pages of the app share this storage, so the boards are merged by id instead of written over: what this page has
+ * open is kept as it is, a board it closed is dropped, and a board that another page opened (one this page never held)
+ * stays, so that no page loses work when the other saves. A page that is opened later shows all of them.
+ */
 export function saveTabs(docs: Doc[], active: number): boolean {
-  return safeSet(TABS_KEY, JSON.stringify({ docs, active }));
+  for (const doc of docs) {
+    doc.tabId ??= newTabId();
+    heldTabs.add(doc.tabId);
+  }
+  const mine = new Set(docs.map((d) => d.tabId));
+  // An empty board nobody touched is not worth keeping for the other page.
+  const foreign = (readTabs()?.docs ?? []).filter((d) => !mine.has(d.tabId) && !heldTabs.has(d.tabId!) && (d.dirty || d.chipId || d.circuit.parts.length));
+  return safeSet(TABS_KEY, JSON.stringify({ docs: [...docs, ...foreign], active }));
 }
 
 /** A list of texts kept in the storage; empty when it is missing or damaged. */
