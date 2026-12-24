@@ -1664,6 +1664,15 @@ describe('bus', () => {
     expect(busWires(circuit, find, ['r', 'u'], () => 'w')).not.toBeNull();
     expect(busWires(circuit, find, ['r', 'n'], () => 'w')).toBeNull();
   });
+  it('joins a board to a board by the real order of the pins: D2 to D2, D8 to D8', () => {
+    const circuit: Circuit = { parts: parts(['a', 'arduino', 0], ['b', 'arduino', 400]), wires: [] };
+    const made = busWires(circuit, find, ['a', 'b'], () => 'w')!;
+    const names = (side: 'inputs' | 'outputs', key: 'from' | 'to') =>
+      made.wires.map((w) => `D${UNO[side][w[key].pin]}`);
+    expect(made.wires).toHaveLength(12);
+    expect(names('outputs', 'from')).toEqual(names('inputs', 'to'));
+    expect(names('outputs', 'from')[0]).toBe('D2');
+  });
 });
 
 describe('bus trunk', () => {

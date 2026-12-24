@@ -19,9 +19,16 @@ export function busWires(circuit: Circuit, resolve: ChipResolver, ids: [string, 
   };
   const n = Math.min(count(source, 'outputs'), count(target, 'inputs'));
   if (!n) return null;
+  // A board lists its output pins in a different order than its input pins (so that old saved wires keep their pins), but a bus
+  // follows the real order of the pins, D2 and up: the pin number of a wire is the index in the list that its side uses.
+  const mcu = modelOf(source.type);
+  const outIndex = (pin: number) => {
+    const at = mcu ? mcu.outputs.indexOf(mcu.inputs[pin]) : -1;
+    return at >= 0 ? at : pin;
+  };
   const wires = Array.from({ length: n }, (_, pin): Wire => ({
     id: newId(),
-    from: { part: source.id, pin },
+    from: { part: source.id, pin: outIndex(pin) },
     to: { part: target.id, pin },
     ...(name ? { bus: name } : {}),
   }));
