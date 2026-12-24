@@ -14,5 +14,16 @@ export interface BoardEntry {
   image: 'hex' | 'bin';
 }
 export const BOARDS: Record<string, BoardEntry>;
-export function compilerStatus(): { cli: boolean; missing: string[] };
-export function compilerNotice(): string;
+export interface CliAnswer {
+  out?: string;
+  timedOut?: boolean;
+  failed?: boolean;
+}
+export interface CompilerStatus {
+  cli: boolean;
+  missing: string[];
+  /** arduino-cli did not answer in time: nothing is known about the cores. */
+  timedOut?: boolean;
+}
+export function compilerStatus(run?: (args: string[]) => CliAnswer): CompilerStatus;
+export function compilerNotice(status?: CompilerStatus): string;

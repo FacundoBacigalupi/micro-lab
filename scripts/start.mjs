@@ -78,7 +78,7 @@ if (lack && !process.stdin.isTTY) {
       say('Installing the AVR core and the libraries the examples use…');
       run(cli, ['core', 'install', 'arduino:avr']);
       run(cli, ['lib', 'install', 'Servo', 'LiquidCrystal']);
-    } else if (lack !== 'arduino-cli') {
+    } else if (done && lack !== 'arduino-cli') {
       // The tool was there and only the core was missing: the libraries may be missing too.
       run(cli, ['lib', 'install', 'Servo', 'LiquidCrystal']);
     }

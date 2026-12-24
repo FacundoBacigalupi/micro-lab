@@ -42,7 +42,19 @@ export function download(url, file, { tool = 'curl', spawn = spawnSync } = {}) {
  * Returns true when arduino-cli was installed. Otherwise it says what failed, why and what to do, and returns false.
  */
 export function installCli(bindir, { tool = 'curl', say = console.log, spawn = spawnSync, url = INSTALL_URL } = {}) {
-  const folder = mkdtempSync(join(tmpdir(), 'micro-lab-cli-'));
+  /** The same help for every way this can fail before arduino-cli is installed. */
+  const manual = (what) => {
+    say(`\n${what}`);
+    say(`  Install arduino-cli by hand (see ${MANUAL_HELP} and Docs/development.md) and run npm start again.`);
+    say('  Until then the page runs without compiling: the examples work as they are.');
+    return false;
+  };
+  let folder;
+  try {
+    folder = mkdtempSync(join(tmpdir(), 'micro-lab-cli-'));
+  } catch (error) {
+    return manual(`Could not create a temporary folder for the arduino-cli installer (${error.message}).`);
+  }
   const file = join(folder, 'install.sh');
   try {
     const got = download(url, file, { tool, spawn });
@@ -55,7 +67,11 @@ export function installCli(bindir, { tool = 'curl', say = console.log, spawn = s
       say('  Until then the page runs without compiling: the examples work as they are.');
       return false;
     }
-    mkdirSync(bindir, { recursive: true });
+    try {
+      mkdirSync(bindir, { recursive: true });
+    } catch (error) {
+      return manual(`Could not create the folder ${bindir} for arduino-cli (${error.message}).`);
+    }
     const ran = spawn('sh', [file], { stdio: 'inherit', env: { ...process.env, BINDIR: bindir } });
     if (ran.status !== 0) {
       say(`\nThe arduino-cli installer ran but failed (exit code ${ran.status ?? 'none'}).`);

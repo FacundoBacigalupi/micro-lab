@@ -1,7 +1,13 @@
-import { existsSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
 // @ts-expect-error plain script without types
-import { download, installCli, INSTALL_URL } from '../scripts/install-cli.mjs';
+import { download, installCli, INSTALL_URL, MANUAL_HELP } from '../scripts/install-cli.mjs';
+
+// Folders of these tests (the install folder), removed at the end: nothing is left in the repository or in the real temp folder.
+const scratch = mkdtempSync(join(tmpdir(), 'micro-lab-test-'));
+afterAll(() => rmSync(scratch, { recursive: true, force: true }));
 
 type Spawned = { status: number | null; stdout?: string; stderr?: string; error?: Error };
 /** A spawn that answers with `results` in order and records the calls. */
@@ -58,15 +64,39 @@ describe('installCli', () => {
   });
   it('on success runs the installer with BINDIR and returns true', () => {
     const { spawn, calls } = stub({ status: 0 }, { status: 0 });
-    const bindir = `${process.cwd()}/node_modules/.cache-install-cli-test`;
+    const bindir = join(scratch, 'bin');
     expect(installCli(bindir, { spawn, say: () => undefined })).toBe(true);
     expect(calls[1].command).toBe('sh');
     expect(calls[1].env?.BINDIR).toBe(bindir);
   });
   it('when the installer itself fails: says so and returns false', () => {
     const lines: string[] = [];
-    const bindir = `${process.cwd()}/node_modules/.cache-install-cli-test`;
+    const bindir = join(scratch, 'bin');
     expect(installCli(bindir, { spawn: stub({ status: 0 }, { status: 3 }).spawn, say: (t: string) => lines.push(t) })).toBe(false);
     expect(lines.join('\n')).toContain('exit code 3');
+  });
+  it('when the folder for arduino-cli cannot be created: says so, prints the manual help and returns false', () => {
+    const blocker = join(scratch, 'a-file');
+    writeFileSync(blocker, '');
+    const lines: string[] = [];
+    const { spawn, calls } = stub({ status: 0 });
+    expect(installCli(join(blocker, 'bin'), { spawn, say: (t: string) => lines.push(t) })).toBe(false);
+    expect(lines.join('\n')).toContain('Could not create the folder');
+    expect(lines.join('\n')).toContain('install arduino-cli by hand'.replace('install', 'Install'));
+    expect(calls.map((c) => c.command)).toEqual(['curl']); // the installer was not run
+  });
+  it('when there is no temporary folder: says so, prints the manual help and returns false', () => {
+    const saved = { TMPDIR: process.env.TMPDIR, TMP: process.env.TMP, TEMP: process.env.TEMP };
+    for (const name of Object.keys(saved)) process.env[name] = join(scratch, 'missing');
+    const lines: string[] = [];
+    try {
+      const { spawn, calls } = stub();
+      expect(installCli(join(scratch, 'bin2'), { spawn, say: (t: string) => lines.push(t) })).toBe(false);
+      expect(calls).toEqual([]);
+    } finally {
+      for (const [name, value] of Object.entries(saved)) if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    }
+    expect(lines.join('\n')).toContain('Could not create a temporary folder');
+    expect(lines.join('\n')).toContain(MANUAL_HELP);
   });
 });

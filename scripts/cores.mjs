@@ -8,7 +8,7 @@ import { join } from 'node:path';
 /**
  * What the compile server needs to know about each board. It lives here and not in `src/engine`: vite.config.ts
  * imports the server, and whatever it imports makes Vite restart when that file changes (a restart under a
- * background task died with exit code 127). `tests/engine.test.ts` checks it matches the models.
+ * background task died with exit code 127). `tests/boards.test.ts` checks it matches the models.
  */
 export const BOARDS = {
   arduino: { title: 'Arduino Uno', fqbn: 'arduino:avr:uno', image: 'hex' },
@@ -54,32 +54,50 @@ export function findCli() {
   return process.env.ARDUINO_CLI ?? usual().find(existsSync) ?? 'arduino-cli';
 }
 
-/** Runs `arduino-cli` with these arguments and gives its output, or undefined when it is missing or fails. */
+/** How long a call to arduino-cli may take when the checks ask what is installed. */
+const CLI_TIMEOUT = 15_000;
+
+/**
+ * Runs `arduino-cli` with these arguments: `{ out }` when it worked, `{ timedOut: true }` when it did not answer in time
+ * (a slow machine or a first run that is refreshing its index: not the same as "not installed"), `{ failed: true }` when it is
+ * missing or exits with an error.
+ */
 function cli(args) {
   try {
-    return execFileSync(findCli(), args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 15_000 });
-  } catch {
-    return undefined;
+    return { out: execFileSync(findCli(), args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: CLI_TIMEOUT }) };
+  } catch (error) {
+    return error?.code === 'ETIMEDOUT' ? { timedOut: true } : { failed: true };
   }
 }
 
 /**
  * What is missing for the checks that compile sketches: `{ cli: false }` without arduino-cli, or the list of
- * boards whose core is not installed. Used by the tests and `check:editor` to say out loud what they skip.
+ * boards whose core is not installed. `timedOut` is true when arduino-cli did not answer in time: then nothing is known
+ * (`missing` is empty, so the checks that compile run, and fail loudly if the compiler really is not there).
+ * Used by the tests and `check:editor` to say out loud what they skip.
+ * @param {(args: string[]) => { out?: string, timedOut?: boolean, failed?: boolean }} [run] replaces the call to arduino-cli (for the tests)
  */
-export function compilerStatus() {
-  if (cli(['version']) === undefined) return { cli: false, missing: Object.keys(BOARDS) };
-  const installed = cli(['core', 'list']) ?? '';
+export function compilerStatus(run = cli) {
+  const version = run(['version']);
+  if (version.timedOut) return { cli: true, missing: [], timedOut: true };
+  if (version.failed) return { cli: false, missing: Object.keys(BOARDS) };
+  const list = run(['core', 'list']);
+  if (list.timedOut) return { cli: true, missing: [], timedOut: true };
+  const installed = list.out ?? '';
   const missing = Object.entries(BOARDS)
     .filter(([, board]) => !installed.split('\n').some((line) => line.startsWith(board.fqbn.split(':').slice(0, 2).join(':') + ' ')))
     .map(([type]) => type);
   return { cli: true, missing };
 }
 
-/** One line saying what the compiling checks will skip, or an empty string when nothing is skipped. */
-export function compilerNotice() {
-  const { cli: found, missing } = compilerStatus();
+/**
+ * One line saying what the compiling checks will skip, or an empty string when nothing is skipped.
+ * @param {{ cli: boolean, missing: string[], timedOut?: boolean }} [status]
+ */
+export function compilerNotice(status = compilerStatus()) {
+  const { cli: found, missing, timedOut } = status;
   if (!found) return 'arduino-cli was not found (set ARDUINO_CLI or run `npm start`): every check that compiles a sketch is SKIPPED, so a green run does not cover compiling.';
+  if (timedOut) return `arduino-cli did not answer within ${CLI_TIMEOUT / 1000} s, so it is not known which cores are installed: the checks that compile will run and may fail for that reason.`;
   if (missing.length) return `The arduino-cli core for ${missing.join(', ')} is not installed (\`npm run core -- <board>\`): the checks that compile for it are SKIPPED.`;
   return '';
 }

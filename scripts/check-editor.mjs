@@ -311,8 +311,10 @@ await send('Storage.clearDataForOrigin', { origin: new globalThis.URL(PAGE).orig
 await send('Page.navigate', { url: PAGE });
 await ready();
 // CHECK_ONLY=word runs only the sections whose name contains it (case ignored), to rerun a failure alone.
+let ran = 0;
 const section = async (name, run) => {
   if (process.env.CHECK_ONLY && !name.toLowerCase().includes(process.env.CHECK_ONLY.toLowerCase())) return;
+  ran++;
   try { await run(); } catch (error) { log(false, name + ' stopped: ' + error); }
   await ev(`document.querySelectorAll('.menu,.quick').forEach(e=>e.remove()); 1`);
 };
@@ -1259,6 +1261,8 @@ await section('Windows, dialogs, menus and tabs', async () => {
   log(await ev(`!!document.querySelector('#palette [data-type="and"]') && !document.querySelector('[role=alert]')`), 'and the reset starts it again');
 });
 
+// A filter that matches no section ran nothing: that is not a pass.
+if (process.env.CHECK_ONLY && !ran) log(false, 'CHECK_ONLY=' + process.env.CHECK_ONLY + ' matched no section, so nothing was checked');
 const shot = await send('Page.captureScreenshot', { format: 'png' });
 // Not in the repository folder unless a path is given.
 const picture = process.argv[2] ?? join(tmpdir(), 'check-editor.png');
