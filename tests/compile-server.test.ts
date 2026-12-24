@@ -24,15 +24,15 @@ function call(handler: typeof handleCompile, body: Buffer[] | object, { address 
   }) as unknown as IncomingMessage;
   return new Promise<{ status: number; body: { error?: string; ok?: boolean } }>((resolve) => {
     const response = {
+      status: 0,
       writeHead(status: number) {
         this.status = status;
       },
       end(text: string) {
         resolve({ status: this.status, body: JSON.parse(text) });
       },
-      status: 0,
-    } as unknown as ServerResponse & { status: number };
-    void handler(request, response);
+    };
+    void handler(request, response as unknown as ServerResponse);
   });
 }
 
