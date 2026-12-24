@@ -1079,6 +1079,16 @@ await section('Windows, dialogs, menus and tabs', async () => {
   await ev(`document.activeElement && document.activeElement.blur()`);
   await key('z', 'KeyZ', 2);
   log((await ev(`document.querySelectorAll('.frame-box').length`)) === 0, 'one Ctrl+Z takes the frame away after a click on its grip');
+
+  // A pack in the storage that no file could have made (a chip the pack does not list, markup in every name) still starts the app and runs nothing.
+  const pack = { format: 'micro-lab-extension', version: 1, id: 'x"><img src=x onerror=window.__xss=1>', name: '<img src=x onerror=window.__xss=2>', description: '<b>', groups: [{ id: 'g', title: '<img src=x onerror=window.__xss=3>', chips: [{ id: 'c1', name: '<img src=x onerror=window.__xss=4>', circuit: { parts: [{ id: 'p', type: 'led', x: 0, y: 0, label: '<img src=x onerror=window.__xss=5>' }], wires: [] } }] }] };
+  await ev(`localStorage.setItem('micro-lab.user-extensions', ${JSON.stringify(JSON.stringify([pack]))}); 1`);
+  await send('Page.navigate', { url: PAGE });
+  await ready();
+  await ev(`document.querySelector('#extensions').click(); 1`); await wait(300);
+  log(!(await ev(`!!document.querySelector('[role=alert]')`)) && (await ev(`!!document.querySelector('#palette summary')`)), 'a stored pack with markup in its names and a chip it does not list still starts the app');
+  log(!(await ev(`window.__xss`)) && !(await ev(`!!document.querySelector('img[src=x]')`)), 'and none of that markup runs or is drawn');
+  await key('Escape', 'Escape');
 });
 
 const shot = await send('Page.captureScreenshot', { format: 'png' });

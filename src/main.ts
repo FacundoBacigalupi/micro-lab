@@ -1294,7 +1294,8 @@ function renderPalette(): void {
     `<details data-group="${escapeHtml(id)}" class="${level}" ${closedGroups.has(id) ? '' : 'open'} ${extra}><summary><span>${title}</span>${tools ? `<span class="hover-tools">${tools}</span>` : ''}</summary>${items}</details>`;
   const list = (items: string) => `<ul>${items}</ul>`;
   const builtins = (types: BuiltinType[]) => list(types.map((type) => item(type, partName(type))).join(''));
-  const examples = (ids: string[]) => list(ids.map((id) => chipItem(`ex-${id}`, store.chipName(`ex-${id}`)!, false)).join(''));
+  // An id the storage lists but that no circuit has (a hand-edited or damaged pack) is left out, not drawn.
+  const examples = (ids: string[]) => list(ids.flatMap((id) => (store.chipName(`ex-${id}`) === undefined ? [] : [chipItem(`ex-${id}`, store.chipName(`ex-${id}`)!, false)])).join(''));
   const own = (folder?: string) =>
     list(store.library.filter((c) => c.folder === folder).map((c) => chipItem(c.id, c.name, true)).join(''));
 
