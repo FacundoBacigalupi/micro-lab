@@ -387,13 +387,14 @@ export class Simulator {
         this.build(chip.circuit, resolve, `${path}/`, pending, new Set(stack).add(id));
       } else if (part.type in DEVICES) {
         this.pendingDevices.push({ path, type: part.type as keyof typeof DEVICES, pins: pins.inputs.length, outs: pins.outputs.length, rows: part.rows, controller: part.controller });
-        pins.inputs.forEach((_, i) => this.delayedPins.push(`${path}:i${i}`));
+        // The bytes of an SPI bus reach the device at once, so its select, data/command and reset pins must not lag behind them.
+        if (part.type !== 'oledspi' && part.type !== 'eeprom') pins.inputs.forEach((_, i) => this.delayedPins.push(`${path}:i${i}`));
         pins.outputs.forEach((_, i) => this.signal(`${path}:o${i}`));
       } else if (modelOf(part.type)) {
         this.pendingBoards.push({ path, part });
         // The pins of an I²C bus are left alone: the board reads them while it drives them.
         const mcu = modelOf(part.type)!;
-        const lines = new Set((mcu.i2c ?? []).flatMap((bus) => [mcu.inputs.indexOf(bus.sda.pin), mcu.inputs.indexOf(bus.scl.pin)]));
+        const lines = new Set((mcu.i2c ?? []).flatMap((bus) => [bus.sda, bus.scl]).filter((spec) => !spec.analog).map((spec) => mcu.inputs.indexOf(spec.pin)));
         mcu.inputs.forEach((_, i) => {
           if (!lines.has(i)) this.delayedPins.push(`${path}:i${i}`);
         });
