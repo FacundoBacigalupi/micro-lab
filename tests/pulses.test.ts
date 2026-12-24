@@ -28,7 +28,6 @@ describe('pulses along wires', () => {
     look(10);
     expect(pulses.markup([track], 20).match(/class="pulse/g)).toHaveLength(2);
     expect(pulses.markup([track], 1000)).toBe('');
-    expect(pulses.busy).toBe(false);
     count = 1000;
     look(2000);
     expect(pulses.markup([track], 2010).match(/class="pulse/g)!.length).toBeLessThanOrEqual(6);

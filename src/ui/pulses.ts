@@ -40,10 +40,6 @@ export class Pulses {
     this.running.clear();
   }
 
-  get busy(): boolean {
-    return this.running.size > 0;
-  }
-
   /**
    * Looks at the lines and starts a pulse for every change since the last look.
    * `count` is the number of changes of a wire, `level` its level now and `time` the simulated time.

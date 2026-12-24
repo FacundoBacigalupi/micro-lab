@@ -147,7 +147,6 @@ function gateShape(type: GateType): string {
   }
 }
 
-/** Inner SVG of a part. `level` reads the live value of one of its pins. */
 /** State that pins alone do not show. */
 export interface Extra {
   pixels?: number[];
@@ -206,6 +205,7 @@ export function keypadKey(x: number, y: number): number | null {
   return inside(x, KEYPAD_GRID.x + column * KEYPAD_GRID.pitch) && inside(y, KEYPAD_GRID.y + row * KEYPAD_GRID.pitch) ? row * 4 + column : null;
 }
 
+/** Inner SVG of a part. `level` reads the live value of one of its pins. */
 export function drawPart(part: Part, level: (side: 'i' | 'o', index: number) => number, extra: Extra = {}): string {
   const { w, h } = size(part);
   const pins = pinsFor(part);

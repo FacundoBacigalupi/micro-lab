@@ -936,7 +936,6 @@ function render(): void {
   renderAnalyzer();
 }
 
-/** Probes on the top level of the board, top to bottom: the analyzer's channels. */
 /** A probe on the board or inside a chip: where the simulation finds it, and the name of its channel. */
 interface Channel {
   path: string;
