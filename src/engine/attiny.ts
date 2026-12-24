@@ -55,8 +55,8 @@ const adc: ADCConfig = {
   numChannels: 4,
   muxInputMask: 0xf,
   muxChannels: Object.fromEntries([0, 1, 2, 3].map((channel) => [channel, { type: ADCMuxInputType.SingleEnded as const, channel }])),
-  // REFS1:0 = 00 is Vcc; 01 is the AREF pin; 10 is the internal 1.1 V.
-  adcReferences: [ADCReference.AVCC, ADCReference.AREF, ADCReference.Internal1V1, ADCReference.Internal1V1],
+  // Indexed by REFS1:0 and, from 4, REFS2 (datasheet table 17-3): x00 is Vcc, x01 the AREF pin, 010 the internal 1.1 V, 11x the internal 2.56 V.
+  adcReferences: [ADCReference.AVCC, ADCReference.AREF, ADCReference.Internal1V1, ADCReference.Reserved, ADCReference.AVCC, ADCReference.AREF, ADCReference.Internal2V56, ADCReference.Internal2V56],
 };
 
 /** The EEPROM (datasheet DS40002196, section 5.3): EECR, EEDR, EEARL and EEARH are I/O 0x1C to 0x1F; the ready interrupt is vector 6. */
@@ -135,6 +135,13 @@ export class Attiny85 implements Mcu {
       if (interrupt.address === timer0.compAInterrupt && interrupt.flagRegister === timer0.TIFR) this.compareMatch();
     };
     this.adc = new AVRADC(this.cpu, adc);
+    // avr8js takes REFS2 from bit 3 of ADMUX, as the ATmegas have it; on this chip it is bit 4 (bit 3 is MUX3).
+    Object.defineProperty(this.adc, 'referenceVoltageType', {
+      get: () => {
+        const admux = this.cpu.data[adc.ADMUX];
+        return adc.adcReferences[(admux >> 6) | ((admux >> 4) & 1) << 2] ?? ADCReference.Reserved;
+      },
+    });
     // 512 bytes of EEPROM, at a clock of 8 MHz: 1.8 ms for each of the erase and the write.
     new AVREEPROM(this.cpu, new EEPROMMemoryBackend(512), eeprom);
     this.startTimer1();

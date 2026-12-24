@@ -71,3 +71,23 @@ describe('ATtiny85 TIFR is shared by the two timers', () => {
     expect(cpu.readData(TIFR) & 0x02).toBe(0);
   });
 });
+
+describe('ATtiny85 analog reference', () => {
+  /** What analogRead of PB2 (channel 1) gives for 2.5 V with the reference bits of ADMUX (REFS2 is bit 4 on this chip). */
+  const read = (refs: number) => {
+    const { chip, cpu } = make();
+    chip.setAnalog(1, 512);
+    cpu.writeData(0x27, refs | 1);
+    cpu.writeData(0x26, 0x87);
+    cpu.writeData(0x26, 0xc7);
+    chip.run(5);
+    return cpu.readData(0x24) | (cpu.readData(0x25) << 8);
+  };
+  it('uses 2.56 V when REFS2:0 = 11x and 1.1 V when it is 010, and Vcc otherwise', () => {
+    expect(read(0x00)).toBe(512);
+    expect(read(0x10)).toBe(512); // REFS2 alone is still Vcc
+    expect(read(0x80)).toBe(1023); // 1.1 V: 2.5 V is past the top
+    expect(read(0x80 | 0x40 | 0x10)).toBe(1000); // 2.56 V, with the capacitor
+    expect(read(0x80 | 0x10)).toBe(1000); // 2.56 V
+  });
+});
