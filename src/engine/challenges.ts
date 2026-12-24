@@ -1,7 +1,7 @@
 import { chip } from './examples';
 import { chipId, chipPorts, isGate } from './parts';
-import { Simulator } from './simulator';
-import type { ChipResolver, Circuit } from './types';
+import { Simulator, getWireDelay, setWireDelay } from './simulator';
+import type { ChipResolver, Circuit, Part } from './types';
 
 /** A text in both languages of the interface. */
 export interface Text {
@@ -309,15 +309,37 @@ export function gateCount(circuit: Circuit, resolve: ChipResolver, depth = 0): n
   }, 0);
 }
 
+/**
+ * The ports in the order the challenge lists them: each one is the port that carries its label, and the position
+ * (top to bottom) is used only when the labels do not name each port exactly once.
+ */
+function inOrder(found: Part[], names: string[]): Part[] {
+  const norm = (text?: string) => (text ?? '').trim().toLowerCase();
+  const byLabel = names.map((name) => found.filter((part) => norm(part.label) === norm(name)));
+  return byLabel.every((list) => list.length === 1) && new Set(byLabel.map((list) => list[0])).size === names.length ? byLabel.map((list) => list[0]) : found;
+}
+
 /** Tries the circuit with every combination of inputs and compares it with the challenge. */
 export function check(challenge: Challenge, circuit: Circuit, resolve: ChipResolver): Verdict {
-  const ports = chipPorts({ id: '', name: '', circuit });
+  const found = chipPorts({ id: '', name: '', circuit });
+  const ports = { inputs: inOrder(found.inputs, challenge.inputs), outputs: inOrder(found.outputs, challenge.outputs) };
   if (ports.inputs.length !== challenge.inputs.length) return { ok: false, problem: 'inputs', expected: challenge.inputs.length, found: ports.inputs.length };
   if (ports.outputs.length !== challenge.outputs.length) return { ok: false, problem: 'outputs', expected: challenge.outputs.length, found: ports.outputs.length };
   if (challenge.only) {
     const extra = [...typesUsed(circuit, resolve)].find((type) => !challenge.only!.includes(type));
     if (extra) return { ok: false, problem: 'parts', type: extra };
   }
+  // The wires take no time while checking: the circuit is judged by what it computes, not by how long it takes.
+  const delay = getWireDelay();
+  setWireDelay(0);
+  try {
+    return run(challenge, circuit, resolve, ports);
+  } finally {
+    setWireDelay(delay);
+  }
+}
+
+function run(challenge: Challenge, circuit: Circuit, resolve: ChipResolver, ports: { inputs: Part[]; outputs: Part[] }): Verdict {
   const sim = new Simulator(structuredClone(circuit), resolve);
   const n = challenge.inputs.length;
   // A table is every combination of inputs; a sequence is the steps it lists, in order.
