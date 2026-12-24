@@ -1115,6 +1115,20 @@ await section('Keys inside a chip and with the focus elsewhere', async () => {
   // Ctrl shortcuts still work from the panel.
   log((await sends(`document.querySelector('#palette button.item')`, { key: 'a', ctrlKey: true })) === 'taken', 'Ctrl+A still works with the focus in the side panel');
   log((await onBoard()) === afterControl, 'and none of the ignored keys added a part (' + (await onBoard()) + ')');
+  // A click with the mouse on a heading must not leave the keys with it: the board has them again (the keyboard keeps them in the panel).
+  const [sx, sy] = await centre('#palette summary', true);
+  await click(sx, sy);
+  log(await ev(`!document.activeElement.closest('#palette')`), 'after a mouse click on a heading the focus does not stay in the panel');
+  const beforeKey = await onBoard();
+  await key('a', 'KeyA');
+  log((await onBoard()) === beforeKey + 1, 'and the key A adds a part on the board (' + beforeKey + ' -> ' + (await onBoard()) + ')');
+  // Undo changes nothing behind a window: the board is not being worked on.
+  await key('?', 'Slash', 8);
+  await key('z', 'KeyZ', 2);
+  log((await onBoard()) === beforeKey + 1, 'Ctrl+Z does nothing behind the help window (' + (await onBoard()) + ')');
+  await key('Escape', 'Escape');
+  await key('z', 'KeyZ', 2);
+  log((await onBoard()) === beforeKey, 'and works again when it is closed (' + (await onBoard()) + ')');
 });
 
 await section('Windows, dialogs, menus and tabs', async () => {

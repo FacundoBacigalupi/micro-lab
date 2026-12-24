@@ -1963,6 +1963,8 @@ palette.addEventListener('click', (event) => {
   const target = event.target as HTMLElement;
   // Typing a name inside a heading must not fold the list.
   if (target.matches('input.inline')) return event.preventDefault();
+  // After a click with the mouse the board has the keys again; with the keyboard (no pointer) they stay in the panel.
+  if (event.detail > 0) target.closest<HTMLElement>('summary, button')?.blur();
   const button = target.closest('button');
   if (!button) return;
   const { newFolder, rename, remove } = button.dataset;
@@ -2741,6 +2743,8 @@ window.addEventListener('keydown', (event) => {
   }
   // The board is hidden while the code has the whole area.
   if (codeFull && !command) return;
+  // Behind a question or a window the board is not being worked on: undo would change it out of sight.
+  if (command && (key === 'z' || key === 'y') && document.querySelector('dialog[open], .quick, [role=dialog], [role=alertdialog]')) return;
   if (key === ' ') spaceHeld = true;
   else if (key === 'delete' || key === 'backspace') removeSelected();
   else if (key === '?') showShortcuts();
