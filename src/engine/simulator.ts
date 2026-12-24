@@ -1066,6 +1066,27 @@ export class Simulator {
     this.propagate();
   }
 
+  /**
+   * Returns the board at a path to its power-on state, keeping its program: the chip starts again (registers, RAM, serial text, timers), the EEPROM of
+   * the Uno and the ATtiny85 goes back to FF, and the Pico's EEPROM (the last flash sector) is erased. A change of program keeps all of that, as the
+   * chip does; this is the one way to clear it. Returns false when no board is at the path.
+   */
+  resetBoard(path: string): boolean {
+    const index = this.boards.findIndex((b) => b.path === path);
+    const part = this.pendingBoards.find((p) => p.path === path)?.part;
+    if (index < 0 || !part) return false;
+    const [old] = this.boards.splice(index, 1);
+    old.arduino.onChange = () => undefined;
+    old.arduino.onLines = undefined;
+    // `boot` with no previous simulator makes a fresh emulator at the current time (its EEPROM and flash are erased) and puts the board last: move it back.
+    this.boot(path, part);
+    this.boards.splice(index, 0, this.boards.pop()!);
+    this.attachBuses();
+    this.openDrains();
+    this.propagate();
+    return true;
+  }
+
   /** Types text into the serial port of the Arduino at a path. */
   send(path: string, text: string): void {
     this.boards.find((b) => b.path === path)?.arduino.send(text);

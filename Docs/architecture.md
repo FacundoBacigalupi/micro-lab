@@ -43,6 +43,8 @@ When the circuit is edited, a new simulator takes the signal values of the previ
 
 A microcontroller part (today `arduino`, the Uno) keeps an emulator across circuit rebuilds while its program stays the same. `advance` runs the boards in slices of 1 ms; when an output pin changes, the circuit is propagated at that instant and the inputs of every board are updated. Each board pin is listed both as an input and as an output of the part; gates and pins are settled together until nothing changes.
 
+The chip's own EEPROM outlives a change of program on the same board, as it does on the chip: the Uno and ATtiny85 bytes are copied to the new emulator, and the Pico's EEPROM (arduino-pico keeps it in the last 4 kB sector of the flash) is handed over the same way. Another board model or a new simulator starts it erased (FF). `Simulator.resetBoard(path)` is the explicit power-on reset: it replaces the emulator at that path with a fresh one running the same program, so the registers, RAM, serial text and timers start again, the EEPROM is back to FF and the Pico's EEPROM sector is erased; the other boards are untouched, and the buses and sensors are wired again. It returns false when no board is at the path.
+
 ## Chips
 
 A chip is a saved circuit referenced as `chip:<id>`, not a copy. Its pins come from its switches, buttons (inputs) and lights (outputs), ordered by position; examples fix the order with `ports` so their layout can change. Wires refer to pins by index.

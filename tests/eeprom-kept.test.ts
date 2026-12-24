@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { PICO_TEST_BLINK, loadPico } from '../src/engine/pico';
 import { Simulator } from '../src/engine/simulator';
 import type { Circuit, Part } from '../src/engine/types';
 
@@ -25,5 +26,44 @@ describe('the EEPROM of a board', () => {
     bytes(tiny)[7] = 1;
     const fresh = new Simulator(circuit('attiny85'), () => undefined);
     expect(bytes(fresh)[7]).toBe(0xff);
+  });
+});
+
+describe('Simulator.resetBoard', () => {
+  it('puts the EEPROM back to FF and restarts the chip, keeping the program', () => {
+    for (const type of ['arduino', 'attiny85'] as const) {
+      const sim = new Simulator(circuit(type, 'blink'), () => undefined);
+      sim.advance(50);
+      const before = (sim as any).boards[0].arduino;
+      bytes(sim)[3] = 0x42;
+      expect(sim.resetBoard('u')).toBe(true);
+      const after = (sim as any).boards[0].arduino;
+      expect(after).not.toBe(before);
+      expect(bytes(sim)[3]).toBe(0xff);
+      expect(after.time).toBe(sim.time);
+      // The program runs again from the start.
+      sim.advance(50);
+      expect((sim as any).boards[0].arduino.time).toBeGreaterThan(sim.time - 1);
+    }
+  });
+  it('returns false for a path with no board, and leaves other boards alone', () => {
+    const two: Circuit = { parts: [{ id: 'a', type: 'arduino', x: 0, y: 0, program: 'blink' }, { id: 'b', type: 'arduino', x: 0, y: 0, program: 'blink' }], wires: [] };
+    const sim = new Simulator(two, () => undefined);
+    const boards = (sim as any).boards as { path: string; arduino: { eeprom: Uint8Array } }[];
+    boards[0].arduino.eeprom[1] = 7;
+    boards[1].arduino.eeprom[1] = 9;
+    expect(sim.resetBoard('nope')).toBe(false);
+    expect(sim.resetBoard('b')).toBe(true);
+    expect(boards.length).toBe(2);
+    expect(boards.map((b) => b.path)).toEqual(['a', 'b']);
+    expect([boards[0].arduino.eeprom[1], boards[1].arduino.eeprom[1]]).toEqual([7, 0xff]);
+  });
+  it('erases the flash EEPROM sector of a Pico', async () => {
+    await loadPico();
+    const sim = new Simulator({ parts: [{ id: 'u', type: 'pico', x: 0, y: 0, program: 'custom', code: PICO_TEST_BLINK }], wires: [] }, () => undefined);
+    bytes(sim)[0] = 0x5a;
+    expect(sim.resetBoard('u')).toBe(true);
+    expect(bytes(sim)[0]).toBe(0xff);
+    sim.advance(5);
   });
 });
