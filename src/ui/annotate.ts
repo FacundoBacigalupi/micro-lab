@@ -242,5 +242,5 @@ function place(noteOf: Part, parts: Part[], target: Box, wanted: 'top' | 'bottom
     // (a spot whose arrow still crosses wires is worth a look farther away, up to a point).
     if (best && best.cost < 400 && (best.onWires === 0 || reach >= 4) && best.cost < 400) break;
   }
-  return best ?? { x: target.x, y: target.y - note.h - GRID * 12 };
+  return best ? { x: best.x, y: best.y } : { x: target.x, y: target.y - note.h - GRID * 12 };
 }

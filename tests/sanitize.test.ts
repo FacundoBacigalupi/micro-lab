@@ -71,4 +71,42 @@ describe('data from files is made safe before it is drawn', () => {
   it('escapes the characters that end an attribute or open a tag', () => {
     expect(escapeHtml(`<a href="x" onclick='y'>&`)).toBe('&#60;a href=&#34;x&#34; onclick=&#39;y&#39;&#62;&#38;');
   });
+
+  it('lets every example through unchanged, drawn notes included', async () => {
+    const { EXAMPLES } = await import('../src/engine/examples');
+    const { annotate } = await import('../src/ui/annotate');
+    const { cleanChip: clean } = await import('../src/ui/sanitize');
+    // The notes are placed on first use; both the plain and the annotated example must survive.
+    for (const pass of [0, 1]) {
+      for (const example of EXAMPLES) {
+        const copy = JSON.parse(JSON.stringify(example));
+        expect(clean(copy), example.id).toEqual(copy);
+      }
+      if (pass === 0) annotate(EXAMPLES, true);
+    }
+  });
+
+  it('keeps out what would stop or hang the page', () => {
+    const sw = { id: 's', type: 'switch', x: 0, y: 0 };
+    const led = { id: 'l', type: 'led', x: 100, y: 0 };
+    const wire = (pin: number, to = 'l', id = 'w') => ({ id, from: { part: 's', pin }, to: { part: to, pin: 0 } });
+    // Types that are not parts of the page: names every object has, and unknown ones.
+    for (const type of ['__proto__', 'constructor', 'toString', 'hasOwnProperty', 'nothing', '', 'chip:']) expect(cleanPart({ id: 'p', type, x: 0, y: 0 }), type).toBeNull();
+    expect(cleanPart({ id: 'p', type: 'chip:abc', x: 0, y: 0 })).not.toBeNull();
+    expect(cleanPart({ id: 'p', type: 'pico', x: 0, y: 0, program: '__proto__', codeRef: 'toString' })).toEqual({ id: 'p', type: 'pico', x: 0, y: 0 });
+    // Distances and speeds.
+    expect(cleanPart({ id: 'p', type: 'led', x: 1e9, y: -1e308 })).toMatchObject({ x: 20000, y: -20000 });
+    expect(cleanPart({ id: 'c', type: 'clock', x: 0, y: 0, freq: 1e12 })!.freq).toBe(1000);
+    expect(cleanPart({ id: 'c', type: 'clock', x: 0, y: 0, freq: 0 })!.freq).toBeUndefined();
+    expect(cleanPart({ id: 'c', type: 'clock', x: 0, y: 0, freq: -3 })!.freq).toBeUndefined();
+    expect(cleanPart({ id: 'c', type: 'clock', x: 0, y: 0, freq: 2 })!.freq).toBe(2);
+    expect(cleanPart({ id: 'f', type: 'frame', x: 0, y: 0, w: 1e308, h: -4 })).toMatchObject({ w: 20000, h: 0 });
+    // Wires: whole pins from 0, and both parts there.
+    const ok = (wires: unknown[]) => cleanChip({ id: 'a', name: 'A', circuit: { parts: [sw, led], wires } })!.circuit.wires.length;
+    expect(ok([wire(0)])).toBe(1);
+    expect(ok([wire(-1), wire(0.5, 'l', 'w2'), wire(1e9, 'l', 'w3')])).toBe(0);
+    expect(ok([wire(0, 'gone'), { id: 'x', from: { part: 'gone', pin: 0 }, to: { part: 'l', pin: 0 } }])).toBe(0);
+    // A wire to a part that was dropped goes with it.
+    expect(cleanChip({ id: 'a', name: 'A', circuit: { parts: [sw, { id: 'p', type: '__proto__', x: 0, y: 0 }], wires: [wire(0, 'p')] } })!.circuit).toEqual({ parts: [sw], wires: [] });
+  });
 });
