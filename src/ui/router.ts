@@ -268,3 +268,16 @@ export function junctions(paths: Point[][]): Point[] {
       return { x, y };
     });
 }
+
+let junctionCache = { paths: new Map<string, Point[]>(), nets: new Map<string, Point[]>() };
+
+/**
+ * The junctions of one net, kept while `paths` is the same map: they only change when the routes do,
+ * and the editor draws them on every frame. Routes that are drawn while dragging come in a new map each time, so they are never reused.
+ */
+export function netJunctions(paths: Map<string, Point[]>, net: string, wires: string[]): Point[] {
+  if (junctionCache.paths !== paths) junctionCache = { paths, nets: new Map() };
+  let dots = junctionCache.nets.get(net);
+  if (!dots) junctionCache.nets.set(net, (dots = junctions(wires.map((id) => paths.get(id)!))));
+  return dots;
+}
