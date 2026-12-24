@@ -9,6 +9,9 @@ import { SpiBus, waveform, type SpiDevice } from './spi';
 const FLASH_START = 0x10000000;
 
 /** Where the two stubs of the flash routines write (SIO offsets the chip does not use): erase takes two stores, program three. */
+/** The edge bits of a pin's interrupt status (IRQ_EDGE_LOW and IRQ_EDGE_HIGH of the library). */
+const EDGES = 0b1100;
+
 const ERASE_PORT = 0x1f0;
 const PROGRAM_PORT = 0x200;
 
@@ -267,12 +270,22 @@ export class Pico implements Mcu {
 
   /**
    * Gives an input pin its level. The library latches the edge bits on every call, even when the level did not change, and the simulator drives
-   * every input on every circuit change, so a level that stays the same must not reach it. The first call always does (it sets the level bits).
+   * every input on every circuit change, so a level that stays the same must not reach it. The first call does (it sets the level bits, which a
+   * pin whose pad the program never touched has not got), but a level that did not change is no edge, so the edge bits stay as they were.
    */
   private setLevel(gpio: RP2040['gpio'][number], high: boolean): void {
-    if (this.leveled.has(gpio.index) && (gpio as unknown as { rawInputValue: boolean }).rawInputValue === high) return;
+    const pin = gpio as unknown as { rawInputValue: boolean; irqStatus: number };
+    const first = !this.leveled.has(gpio.index);
+    if (!first && pin.rawInputValue === high) return;
     this.leveled.add(gpio.index);
+    const edges = pin.irqStatus & EDGES;
+    const same = pin.rawInputValue === high;
     gpio.setInputValue(high);
+    if (same) {
+      // Back to the edges it had; the interrupt line is worked out again in case the call had raised it.
+      pin.irqStatus = (pin.irqStatus & ~EDGES) | edges;
+      (this.chip as unknown as { updateIOInterrupt(): void }).updateIOInterrupt();
+    }
   }
   /** The lines of each I²C bus as the last step left them. */
   private readonly i2cLines = [0, 1].map(() => ({ sda: 1, scl: 1 }));

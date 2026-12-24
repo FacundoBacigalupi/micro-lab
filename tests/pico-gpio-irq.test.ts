@@ -30,7 +30,7 @@ function words(halves: number[]): number[] {
  * GPIO2 is an input whose interrupt `mask` (PROC0_INTE0 bits) is enabled; the main loop toggles GPIO25 for ever. The handler counts
  * in RAM 0x300 and, for an edge, clears it; for a level (which cannot be cleared) it switches the interrupt off.
  */
-function program(mask: number, level: boolean): number[] {
+function program(mask: number, level: boolean, pad = true): number[] {
   const code: number[] = new Array(0x100).fill(t.nop());
   const lit = (n: number) => 0xc0 + n * 2;
   let s = 0;
@@ -42,7 +42,7 @@ function program(mask: number, level: boolean): number[] {
   const L = [0xe000ed08, at(0x80), 0x40014000, 0x4001c00c, 0x56, 0x40014100, mask, 0xe000e100, 1 << 13, 0xd0000000, 1 << 25, 0x400140f0, RAM + 0x300, 0x400140cc];
   load(0, 0); load(1, 1); put(t.memImm(0x6000, 1, 0, 0)); // VTOR
   load(0, 2); put(t.movs(1, 5)); put(t.memImm(0x6000, 1, 0, 0x14 / 4)); load(0, 13); put(t.memImm(0x6000, 1, 0, 0)); // GPIO2 and GPIO25: SIO
-  load(0, 3); load(1, 4); put(t.memImm(0x6000, 1, 0, 0)); // pad 2: input enabled
+  if (pad) { load(0, 3); load(1, 4); put(t.memImm(0x6000, 1, 0, 0)); } // pad 2: input enabled
   load(0, 5); load(1, 6); put(t.memImm(0x6000, 1, 0, 0)); // PROC0_INTE0
   load(0, 7); load(1, 8); put(t.memImm(0x6000, 1, 0, 0)); // NVIC: IO_IRQ_BANK0
   load(6, 9); load(1, 10); put(t.memImm(0x6000, 1, 6, 0x24 / 4)); // OE set on GPIO25
@@ -81,8 +81,8 @@ beforeAll(async () => {
 const count = (chip: Inner) => chip.chip.sram[0x300] | (chip.chip.sram[0x301] << 8);
 
 /** Runs with the pin driven to each level in `levels`, 1 ms apart, re-driving the latest level on every change of the LED. */
-function interrupts(mask: number, level: boolean, levels: number[], redrive: boolean, fast: boolean): number {
-  const chip = createPico(program(mask, level), 0) as Inner & { fast: boolean };
+function interrupts(mask: number, level: boolean, levels: number[], redrive: boolean, fast: boolean, pad = true): number {
+  const chip = createPico(program(mask, level, pad), 0) as Inner & { fast: boolean };
   chip.fast = fast;
   chip.run(0.05);
   let current = levels[0];
@@ -117,5 +117,11 @@ describe.each([true, false])('GPIO interrupts of the Pico (fast path: %s)', (fas
   it('the level interrupts still fire, with the pin driven or left at the level it starts with', () => {
     expect(interrupts(0x200, true, [1], true, fast)).toBe(1); // high
     expect(interrupts(0x100, true, [0], true, fast)).toBe(1); // low: the first drive of an input at 0 counts
+  });
+
+  it('a pin whose pad the program never touched still gets its level interrupts from the first level it is given, and no phantom edge', () => {
+    expect(interrupts(0x100, true, [0], true, fast, false)).toBe(1); // low level: nothing else set the level bits
+    expect(interrupts(0x400, false, [0], true, fast, false)).toBe(0); // held at 0: not a falling edge
+    expect(interrupts(0x800, false, [0], true, fast, false)).toBe(0);
   });
 });
