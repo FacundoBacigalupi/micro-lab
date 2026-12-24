@@ -5,11 +5,13 @@ vi.stubGlobal('localStorage', { getItem: (k: string) => data.get(k) ?? null, set
 vi.stubGlobal('navigator', { language: 'en' });
 
 let drawPart: typeof import('../src/ui/draw').drawPart;
+let BUILTINS: typeof import('../src/ui/draw').BUILTINS;
+let escapeHtml: typeof import('../src/ui/draw').escapeHtml;
 let num: typeof import('../src/ui/draw').num;
 let cleanChip: typeof import('../src/ui/sanitize').cleanChip;
 let cleanPart: typeof import('../src/ui/sanitize').cleanPart;
 beforeAll(async () => {
-  ({ drawPart, num } = await import('../src/ui/draw'));
+  ({ drawPart, num, BUILTINS, escapeHtml } = await import('../src/ui/draw'));
   ({ cleanChip, cleanPart } = await import('../src/ui/sanitize'));
 });
 
@@ -46,5 +48,22 @@ describe('data from files is made safe before it is drawn', () => {
     expect(() => store.importLibrary(JSON.stringify({ format: 'logic-lab', chips: [{ id: 'x' }] }))).toThrow();
     const ext = store.installExtension(JSON.stringify({ format: 'micro-lab-extension', version: 1, id: 'evil', name: 'Pack', groups: [{ id: '0', title: 'List', chips: [chip] }] }));
     expect(ext.groups[0].chips[0].circuit.parts[0]).toEqual({ id: 'c', type: 'clock', x: 0, y: 0 });
+  });
+  it('escapes every text field of every part when it is drawn', () => {
+    const text = '"/><img src=x onerror=alert(1)><script>alert(1)</script>';
+    const fields = { label: text, program: text, source: text, target: text, codeRef: text };
+    // Built-in parts, an unknown type and a chip whose name is the text: none may put a tag or an attribute of its own on the board.
+    for (const type of [...BUILTINS, text, `chip:${text}`]) {
+      for (const lines of [undefined, text]) {
+        const svg = drawPart({ id: text, type, x: 0, y: 0, ...fields, ...(lines ? { label: lines } : {}) } as unknown as Parameters<typeof drawPart>[0], () => 0, {});
+        expect(svg, type).not.toContain('<img');
+        expect(svg, type).not.toContain('<script');
+        expect(svg, type).not.toContain('onerror=alert(1)>');
+      }
+    }
+  });
+
+  it('escapes the characters that end an attribute or open a tag', () => {
+    expect(escapeHtml(`<a href="x" onclick='y'>&`)).toBe('&#60;a href=&#34;x&#34; onclick=&#39;y&#39;&#62;&#38;');
   });
 });
