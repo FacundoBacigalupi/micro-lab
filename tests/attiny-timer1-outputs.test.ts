@@ -173,3 +173,57 @@ describe('ATtiny85 timer 1 forced output compare (section 12.3.2)', () => {
     expect(chip.drive(1, null)).toBe(before);
   });
 });
+
+describe('ATtiny85 timer 1 latching of OCR1A and OCR1B in PWM mode (section 12.2.2)', () => {
+  const start = (extra = 0) => {
+    const made = make();
+    made.cpu.writeData(DDRB, 0x12);
+    made.cpu.writeData(OCR1C, 99);
+    made.cpu.writeData(OCR1A, 10);
+    made.cpu.writeData(OCR1B, 10);
+    made.cpu.writeData(GTCCR, 0x40 | 0x20);
+    made.cpu.writeData(TCCR1, 0x40 | 0x20 | 1 | extra);
+    return made;
+  };
+
+  it('a new OCR1A written mid-period reads back at once but takes effect when the count goes back to zero', () => {
+    const { chip, cpu } = start();
+    chip.run(chip.time + 50 * CYCLE); // count 50, past the compare value 10: low
+    expect(chip.drive(1, null)).toBe(0);
+    cpu.writeData(OCR1A, 80);
+    expect(cpu.readData(OCR1A)).toBe(80);
+    expect(chip.drive(1, null)).toBe(0); // an immediate write would raise the pin here
+    chip.run(chip.time + 20 * CYCLE); // count 70
+    expect(chip.drive(1, null)).toBe(0);
+    chip.run(chip.time + 40 * CYCLE); // count 10 of the next period: the new value 80 is high until 80
+    expect(chip.drive(1, null)).toBe(1);
+    chip.run(chip.time + 60 * CYCLE); // count 70
+    expect(chip.drive(1, null)).toBe(1);
+    chip.run(chip.time + 20 * CYCLE); // count 90
+    expect(chip.drive(1, null)).toBe(0);
+  });
+
+  it('OCR1B is latched the same way, and the last write before the top wins', () => {
+    const { chip, cpu } = start();
+    chip.run(chip.time + 50 * CYCLE);
+    cpu.writeData(OCR1B, 60);
+    cpu.writeData(OCR1B, 90);
+    expect(chip.drive(4, null)).toBe(0);
+    chip.run(chip.time + 50 * CYCLE); // count 0 of the next period (cycle 100) plus nothing; run to count 80
+    chip.run(chip.time + 80 * CYCLE);
+    expect(chip.drive(4, null)).toBe(1);
+    chip.run(chip.time + 15 * CYCLE);
+    expect(chip.drive(4, null)).toBe(0);
+  });
+
+  it('a write while the clock is stopped, or without PWM, is used at once', () => {
+    const { chip, cpu } = make();
+    cpu.writeData(DDRB, 0x02);
+    cpu.writeData(OCR1C, 99);
+    cpu.writeData(TCCR1, 0x40 | 0x20); // PWM on, clock stopped
+    cpu.writeData(OCR1A, 80);
+    cpu.writeData(TCCR1, 0x40 | 0x20 | 1);
+    chip.run(chip.time + 50 * CYCLE);
+    expect(chip.drive(1, null)).toBe(1);
+  });
+});

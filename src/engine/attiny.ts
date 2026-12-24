@@ -771,6 +771,25 @@ export class Attiny85 implements Mcu {
   /** For a compare unit in normal mode (no PWM): the number of compare matches counted so far, to tell the ones that came meanwhile (null: not counting). */
   private applied: (number | null)[] = [null, null];
   private origin = 0;
+  /** For each channel in PWM mode with a compare value written but not latched yet: the value still in use, and the cycle of the write (null: none waiting). */
+  private pendingOcr: (number | null)[] = [null, null];
+  private pendingSince = [0, 0];
+
+  /** The compare value a channel uses now: the latched one, which is not the one a program reads while a write waits for the top of the count. */
+  private compare(channel: number): number {
+    return this.pendingOcr[channel] ?? this.cpu.data[CHANNELS[channel].ocr];
+  }
+
+  /** Latches the compare values written since the count last went back to zero (the count reaching OCR1C, in PWM mode). */
+  private latchOcr(): void {
+    const { cpu } = this;
+    const code = cpu.data[T1.TCCR1] & 15;
+    this.pendingOcr.forEach((value, channel) => {
+      if (value === null) return;
+      const period = (this.top() + 1) * (code ? 1 << (code - 1) : 1);
+      if (!code || Math.floor((cpu.cycles - this.origin) / period) > Math.floor((this.pendingSince[channel] - this.origin) / period)) this.pendingOcr[channel] = null;
+    });
+  }
   private pwmEvent: ReturnType<CPU['addClockEvent']> | null = null;
 
   private startTimer1(): void {
@@ -779,14 +798,19 @@ export class Attiny85 implements Mcu {
     cpu.data[T1.OCR1C] = 0xff;
     const prescale = () => (cpu.data[T1.TCCR1] & 15 ? 1 << ((cpu.data[T1.TCCR1] & 15) - 1) : 0);
     // A register write keeps the count where it was, even if the prescaler or the top changes with it.
-    const watch = (address: number, after?: (value: number) => void) => {
+    const watch = (address: number, after?: (value: number) => void, pre?: (value: number) => void) => {
       cpu.writeHooks[address] = (value) => {
         // The compare matches that came before this write are settled with the registers they came with.
         this.settle();
         const before = this.count();
         const driven = this.driven();
+        pre?.(value);
         cpu.data[address] = value;
         after?.(value);
+        // A compare value written while the timer ran in PWM mode waits for the top of the count; a stopped timer or no PWM takes it at once.
+        this.pendingOcr.forEach((_, channel) => {
+          if (!(cpu.data[CHANNELS[channel].control] & 0x40) || !prescale()) this.pendingOcr[channel] = null;
+        });
         this.applied.fill(null);
         // A stopped timer keeps the count it had when it stopped.
         if (prescale()) this.align(before, prescale());
@@ -797,7 +821,17 @@ export class Attiny85 implements Mcu {
         return true;
       };
     };
-    for (const address of [T1.TCCR1, T1.OCR1A, T1.OCR1B, T1.OCR1C]) watch(address);
+    for (const address of [T1.TCCR1, T1.OCR1C]) watch(address);
+    // In PWM mode a write to OCR1A or OCR1B goes to a temporary location and is latched when the count reaches OCR1C (section 12.2.2);
+    // a read gives the temporary value. `pendingOcr` keeps the value still in use until then.
+    CHANNELS.forEach(({ control, ocr }, channel) => {
+      watch(ocr, undefined, () => {
+        if (this.pendingOcr[channel] === null && cpu.data[control] & 0x40 && prescale()) {
+          this.pendingOcr[channel] = cpu.data[ocr];
+          this.pendingSince[channel] = cpu.cycles;
+        }
+      });
+    });
     // FOC1A (bit 2) and FOC1B (bit 3) of GTCCR are strobes (section 12.3.2): they read as zero and force the compare action of
     // their channel, as if a compare match had occurred but with no flag or interrupt, unless that channel is in PWM mode.
     watch(T1.GTCCR, (value) => {
@@ -856,13 +890,14 @@ export class Attiny85 implements Mcu {
     const { data } = cpu;
     const code = data[T1.TCCR1] & 15;
     if (!code) return;
+    this.latchOcr();
     const prescale = 1 << (code - 1);
     const top = this.top();
     const period = (top + 1) * prescale;
     const events: [AVRInterruptConfig, number | null][] = [
       [T1_INTERRUPTS.OVF, 0],
-      [T1_INTERRUPTS.A, data[T1.OCR1A] <= top ? data[T1.OCR1A] * prescale : null],
-      [T1_INTERRUPTS.B, data[T1.OCR1B] <= top ? data[T1.OCR1B] * prescale : null],
+      [T1_INTERRUPTS.A, this.compare(0) <= top ? this.compare(0) * prescale : null],
+      [T1_INTERRUPTS.B, this.compare(1) <= top ? this.compare(1) * prescale : null],
     ];
     for (const [interrupt, offset] of events) {
       if (offset === null || data[interrupt.flagRegister] & interrupt.flagMask) continue;
@@ -952,10 +987,11 @@ export class Attiny85 implements Mcu {
   private settle(): void {
     const { cpu } = this;
     const { data } = cpu;
+    this.latchOcr();
     const code = data[T1.TCCR1] & 15;
     const top = this.top();
-    CHANNELS.forEach(({ control, ocr }, channel) => {
-      const compare = data[ocr];
+    CHANNELS.forEach(({ control }, channel) => {
+      const compare = this.compare(channel);
       if (!code || data[control] & 0x40 || !(data[control] & 0x30) || compare > top) {
         this.applied[channel] = null;
         return;
@@ -994,11 +1030,13 @@ export class Attiny85 implements Mcu {
       wait = Math.min(wait, delta);
     };
     if (watched(T1_INTERRUPTS.OVF)) ahead(T1_INTERRUPTS.OVF, period);
-    if (watched(T1_INTERRUPTS.A) && data[T1.OCR1A] <= top) ahead(T1_INTERRUPTS.A, data[T1.OCR1A] * prescale);
-    if (watched(T1_INTERRUPTS.B) && data[T1.OCR1B] <= top) ahead(T1_INTERRUPTS.B, data[T1.OCR1B] * prescale);
-    CHANNELS.forEach(({ control, ocr }, channel) => {
+    if (watched(T1_INTERRUPTS.A) && this.compare(0) <= top) ahead(T1_INTERRUPTS.A, this.compare(0) * prescale);
+    if (watched(T1_INTERRUPTS.B) && this.compare(1) <= top) ahead(T1_INTERRUPTS.B, this.compare(1) * prescale);
+    // A compare value waiting to be latched: wake up when the count goes back to zero.
+    if (this.pendingOcr.some((value) => value !== null)) wait = Math.min(wait, period - phase);
+    CHANNELS.forEach(({ control }, channel) => {
       if (!this.connected(channel)) return;
-      const compare = data[ocr];
+      const compare = this.compare(channel);
       if (!(data[control] & 0x40)) {
         // Normal mode: the next match flips the output, so wake up for it.
         if (this.pwmOn(channel) && compare <= top) wait = Math.min(wait, this.origin + compare * prescale + (this.applied[channel]! + 1) * period - cpu.cycles);
