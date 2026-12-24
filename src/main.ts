@@ -1126,7 +1126,7 @@ function renderBoardOptions(): void {
   );
   select.value = part.program ?? model.defaultProgram;
   // Inside a chip the code can only be read.
-  for (const selector of ['#program-label', '#load-hex']) $(selector).hidden = readOnly();
+  for (const selector of ['#program-label', '#load-hex', '#reset-board']) $(selector).hidden = readOnly();
 }
 
 const codingPart = () => shownCircuit().parts.find((p) => p.id === coding && modelOf(p.type) !== undefined);
@@ -2439,6 +2439,16 @@ $<HTMLTextAreaElement>('#source').addEventListener('keydown', (event) => {
   }
 });
 
+$('#reset-board').addEventListener('click', () => {
+  const part = selectedBoard();
+  if (!part || readOnly()) return;
+  // The chip starts again with the program it has and its EEPROM goes back to FF (the simulator does it, not an edit of the board).
+  if (sim.resetBoard(pathOf(part.id))) {
+    glow.clear();
+    render();
+    notify(t('boardReset'));
+  }
+});
 $('#load-hex').addEventListener('click', () => $<HTMLInputElement>('#hex-file').click());
 $<HTMLInputElement>('#hex-file').addEventListener('change', async (event) => {
   const input = event.target as HTMLInputElement;
