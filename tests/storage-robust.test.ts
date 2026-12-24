@@ -62,6 +62,21 @@ describe('damaged values in the storage', () => {
     full = false;
   });
 
+  it('reads damaged recent and favourite lists as empty or keeps the texts, and resets them', async () => {
+    for (const bad of ['{}', 'null', '[1,null]', '"x"', '[null]', 'not json']) {
+      data.set('micro-lab.recent', bad);
+      data.set('micro-lab.favourites', bad);
+      const { recent, favourites, pushRecent, toggleFavourite, resetBoard } = await fresh();
+      expect(Array.isArray(recent) && recent.every((x) => typeof x === 'string')).toBe(true);
+      expect(Array.isArray(favourites) && favourites.every((x) => typeof x === 'string')).toBe(true);
+      pushRecent('and');
+      toggleFavourite('or');
+      resetBoard();
+      expect(data.has('micro-lab.recent')).toBe(false);
+      expect(data.has('micro-lab.favourites')).toBe(false);
+    }
+  });
+
   it('resets the boards but never the library', async () => {
     data.set('micro-lab.library', '[]');
     data.set('micro-lab.tabs', 'x');

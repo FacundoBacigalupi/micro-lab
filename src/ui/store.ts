@@ -114,8 +114,8 @@ export function newId(prefix: string): string {
 const RECENT_KEY = 'micro-lab.recent';
 const FAVOURITES_KEY = 'micro-lab.favourites';
 /** Part types (or `chip:id`) used last, newest first, and the ones the user pinned. */
-export const recent = read<string[]>(RECENT_KEY, []);
-export const favourites = read<string[]>(FAVOURITES_KEY, []);
+export const recent = readStrings(RECENT_KEY);
+export const favourites = readStrings(FAVOURITES_KEY);
 
 export function pushRecent(type: string): void {
   const rest = recent.filter((it) => it !== type);
@@ -469,7 +469,7 @@ export function readStrings(key: string): string[] {
 
 /** Removes what the app keeps about the open boards and the panel, never the library. Used to start over after a failure. */
 export function resetBoard(): void {
-  for (const key of [TABS_KEY, DRAFT_KEY, 'micro-lab.closed-groups', 'micro-lab.extensions-off']) {
+  for (const key of [TABS_KEY, DRAFT_KEY, RECENT_KEY, FAVOURITES_KEY, 'micro-lab.closed-groups', 'micro-lab.extensions-off']) {
     try {
       localStorage.removeItem(key);
     } catch {
