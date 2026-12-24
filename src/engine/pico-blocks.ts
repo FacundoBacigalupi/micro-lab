@@ -489,8 +489,14 @@ export function compileBlock(env: BlockEnv, start: number): Block | null {
           code = `core.PM = (${rd(b)} & 1) !== 0; core.interruptsUpdated = true; ${leave(String(ins.pc + 4), `u + ${prefix + 3}`, true)}`;
           break;
         case Op.MemLit:
-          // The literal is part of the program: it goes into the code as a number.
-          code = imm >= RAM_START ? `${wr(a)} = ram32[${(imm - RAM_START) >> 2}] | 0;` : `${wr(a)} = ${env.flash32[(imm - FLASH_START) >> 2] | 0};`;
+          // A literal inside the image is part of the program (a write there drops the block): it goes into the code as a number. One past the end
+          // of the image, or in the RAM, can change without the block noticing, so it is read when the block runs.
+          code =
+            imm >= RAM_START
+              ? `${wr(a)} = ram32[${(imm - RAM_START) >> 2}] | 0;`
+              : imm - FLASH_START + 4 <= env.split * 2
+                ? `${wr(a)} = ${env.flash32[(imm - FLASH_START) >> 2] | 0};`
+                : `${wr(a)} = flash32[${(imm - FLASH_START) >> 2}] | 0;`;
           break;
         case Op.MemI:
           code = memory(ins, `(${rd(b)} + ${imm}) | 0`, ins.d, exit, `u + ${prefix}`);

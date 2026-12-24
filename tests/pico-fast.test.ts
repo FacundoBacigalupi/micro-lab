@@ -1009,4 +1009,18 @@ describe('Pico fast path: cases the audit found', () => {
     expect(results[0].registers[0] & 1).toBe(0);
     expect(results[0].registers[15] & 1).toBe(0);
   });
+  it('reads a literal from the flash past the end of the image when the block runs, not when it is compiled', { timeout: 60_000 }, () => {
+    // A loop loads a word from far past the end of the image (the tables do not cover it, so a write there is not noticed), and after 100 turns
+    // stores a 5 over it. The block made from the loop must read the word each time, as the full decoder does.
+    const target = ((at(3) + 4) & ~3) + 0x200;
+    const code = [
+      t.ldrLit(4, (at(12) - ((at(0) + 4) & ~3)) >> 2), t.movs(2, 5), t.movs(3, 0),
+      t.ldrLit(0, 0x80), t.addi8(3, 1), t.cmpi(3, 100), t.bcc(1, at(6), at(8)), t.memImm(0x6000, 2, 4, 0), t.b(at(8), at(3)),
+      t.nop(), t.nop(), t.nop(), target & 0xffff, target >>> 16,
+    ];
+    const results = threeWays(words(code), [0.2]);
+    expect(target - FLASH).toBeGreaterThan(words(code).length * 4);
+    expect(results[0].registers[0]).toBe(5);
+    expect(results[2].blocks).toBeGreaterThan(0);
+  });
 });
