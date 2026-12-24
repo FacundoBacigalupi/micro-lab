@@ -790,8 +790,10 @@ export class Simulator {
         device.step(inputs.map((signal) => (this.released(signal) ? 1 : this.values[signal])));
         continue;
       }
-      // The sensor reads a voltage, not a level: a knob wired to its pin T gives it the whole range.
-      if (device instanceof Thermometer) device.level = this.levels.get(inputs[2]) ?? this.values[inputs[2]] * 1023;
+      // The sensor reads a voltage, not a level: a knob wired to its pin T gives it the whole range; with nothing wired it keeps its own (512).
+      if (device instanceof Thermometer) {
+        if (inputs[2]) device.level = this.levels.get(inputs[2]) ?? this.values[inputs[2]] * 1023;
+      }
       // The same for the distance of an ultrasonic sensor; with nothing wired the object stays where it was put (100 cm).
       else if (device instanceof Ranger && inputs[1]) device.level = this.levels.get(inputs[1]) ?? this.values[inputs[1]] * 1023;
       // The reset pin of an SPI screen is active low: with no wire on it the screen is not in reset.
