@@ -282,6 +282,20 @@ export class Simulator {
     const driven = new Set<number>();
     for (const board of this.boards) for (const s of [...board.outputs, ...board.analogOut, ...board.lateOut]) if (s !== undefined) driven.add(s);
     for (const gate of this.gates) driven.add(gate.output);
+    // A part fed by what the board drives (a 74HC595 between the board and TRIG) is set by the board for less than a slice too.
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (const { inputs, outputs } of this.devices.values()) {
+        if (!inputs.some((s) => driven.has(this.rootOf(s)!))) continue;
+        for (const s of outputs) {
+          const root = this.rootOf(s);
+          if (root !== undefined && !driven.has(root)) {
+            driven.add(root);
+            grew = true;
+          }
+        }
+      }
+    }
     for (const { device, inputs } of this.devices.values()) {
       if (device instanceof Ranger) {
         device.triggered = this.boards.length > 0 && driven.has(this.rootOf(inputs[0])!);
