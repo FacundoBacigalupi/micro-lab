@@ -76,10 +76,14 @@ const T1_INTERRUPTS: Record<'A' | 'B' | 'OVF', AVRInterruptConfig> = {
   OVF: { address: 4, flagRegister: 0x58, flagMask: 1 << 2, enableRegister: 0x59, enableMask: 1 << 2 },
 };
 
-/** The two PWM outputs of timer 1: where their mode bits are, their compare register and their pin. */
+/**
+ * The two output compare units of timer 1: where their mode bits are, their compare register, their pin (OC1A is PB1, OC1B is PB4)
+ * and the pin of the complementary output (/OC1A is PB0, /OC1B is PB3), which exists in PWM mode with COM1x1:0 = 01 only (datasheet
+ * DS40002196, section 12.2.2 and Table 12-1). The dead time generator is not emulated: the two outputs never overlap or leave a gap.
+ */
 const CHANNELS = [
-  { control: T1.TCCR1, ocr: T1.OCR1A, pin: 1 },
-  { control: T1.GTCCR, ocr: T1.OCR1B, pin: 4 },
+  { control: T1.TCCR1, ocr: T1.OCR1A, pin: 1, inverse: 0 },
+  { control: T1.GTCCR, ocr: T1.OCR1B, pin: 4, inverse: 3 },
 ];
 
 /**
@@ -176,7 +180,7 @@ export class Attiny85 implements Mcu {
       const told = this.refreshLines();
       this.watchSerial();
       // The pin may have just become an output: the PWM of timer 1 starts driving it then.
-      if (!this.pwmEvent && CHANNELS.some((channel) => this.cpu.data[channel.control] & 0x40)) this.plan();
+      if (!this.pwmEvent && CHANNELS.some((channel) => this.cpu.data[channel.control] & 0x30)) this.plan();
       if (!told) this.onChange(this.time);
     });
   }
@@ -453,7 +457,12 @@ export class Attiny85 implements Mcu {
     };
     // In the two-wire mode a program reads the lines, not what the chip drives: an output that something else holds down reads low.
     cpu.readHooks[portB.PIN] = () => {
-      const pins = cpu.data[portB.PIN];
+      let pins = cpu.data[portB.PIN];
+      // What timer 1 drives on its pins is what PINB shows there.
+      for (let pin = 0; pin < 5; pin++) {
+        const level = this.outputLevel(pin);
+        if (level >= 0) pins = level ? pins | (1 << pin) : pins & ~(1 << pin);
+      }
       return this.usiOn() ? (pins & ~(SDA | SCL)) | (this.sda ? SDA : 0) | (this.scl ? SCL : 0) : pins;
     };
     // USIBR is read only: it takes a copy of USIDR when the counter overflows.
@@ -759,6 +768,8 @@ export class Attiny85 implements Mcu {
 
   /** The level timer 1 puts on each of its pins while its PWM is on, and the cycle at which its count was last at zero. */
   private pwm = [0, 0];
+  /** For a compare unit in normal mode (no PWM): the number of compare matches counted so far, to tell the ones that came meanwhile (null: not counting). */
+  private applied: (number | null)[] = [null, null];
   private origin = 0;
   private pwmEvent: ReturnType<CPU['addClockEvent']> | null = null;
 
@@ -770,10 +781,13 @@ export class Attiny85 implements Mcu {
     // A register write keeps the count where it was, even if the prescaler or the top changes with it.
     const watch = (address: number, after?: (value: number) => void) => {
       cpu.writeHooks[address] = (value) => {
+        // The compare matches that came before this write are settled with the registers they came with.
+        this.settle();
         const before = this.count();
         const driven = this.driven();
         cpu.data[address] = value;
         after?.(value);
+        this.applied.fill(null);
         // A stopped timer keeps the count it had when it stopped.
         if (prescale()) this.align(before, prescale());
         else cpu.data[T1.TCNT1] = before;
@@ -785,6 +799,8 @@ export class Attiny85 implements Mcu {
     };
     for (const address of [T1.TCCR1, T1.GTCCR, T1.OCR1A, T1.OCR1B, T1.OCR1C]) watch(address);
     cpu.writeHooks[T1.TCNT1] = (value) => {
+      this.settle();
+      this.applied.fill(null);
       cpu.data[T1.TCNT1] = value;
       this.align(value, prescale() || 1);
       this.plan();
@@ -876,16 +892,72 @@ export class Attiny85 implements Mcu {
     return Math.floor((this.cpu.cycles - this.origin) / (1 << (code - 1))) % (this.top() + 1);
   }
 
-  /** Whether a channel of timer 1 drives its pin: PWM on, a compare mode chosen and the pin an output. */
-  private pwmOn(channel: number): boolean {
+  /** Whether a compare unit of timer 1 is connected to its output (COM1x1:0 is not 00) while the clock runs. */
+  private connected(channel: number): boolean {
     const { data } = this.cpu;
-    const { control, pin } = CHANNELS[channel];
-    return (data[control] & 0x40) !== 0 && (data[control] & 0x30) !== 0 && (data[portB.DDR] & (1 << pin)) !== 0 && (data[T1.TCCR1] & 15) !== 0;
+    return (data[CHANNELS[channel].control] & 0x30) !== 0 && (data[T1.TCCR1] & 15) !== 0;
   }
 
-  /** What each channel drives on its pin now: its level while its PWM is on, -1 while the port has the pin. */
+  /** Whether a channel of timer 1 drives its pin: a compare mode chosen and the pin an output (in PWM or in normal mode). */
+  private pwmOn(channel: number): boolean {
+    return this.connected(channel) && (this.cpu.data[portB.DDR] & (1 << CHANNELS[channel].pin)) !== 0;
+  }
+
+  /** Whether a channel drives its complementary pin (PB0 or PB3): PWM on, COM1x1:0 = 01 and the pin an output. */
+  private inverseOn(channel: number): boolean {
+    const { data } = this.cpu;
+    const { control, inverse } = CHANNELS[channel];
+    return this.connected(channel) && (data[control] & 0x70) === 0x50 && (data[portB.DDR] & (1 << inverse)) !== 0;
+  }
+
+  /** What each channel drives on its pin and then on its complementary pin now: its level while it does, -1 while the port has the pin. */
   private driven(): number[] {
-    return CHANNELS.map((_, channel) => (this.pwmOn(channel) ? this.pwm[channel] : -1));
+    return [...CHANNELS.map((_, channel) => (this.pwmOn(channel) ? this.pwm[channel] : -1)), ...CHANNELS.map((_, channel) => (this.inverseOn(channel) ? 1 - this.pwm[channel] : -1))];
+  }
+
+  /** What timer 1 puts on a pin of port B (0 to 4), or -1 if it leaves the pin to the port. */
+  private outputLevel(pin: number): number {
+    const channel = CHANNELS.findIndex((c) => c.pin === pin);
+    if (channel >= 0 && this.pwmOn(channel)) return this.pwm[channel];
+    const inverse = CHANNELS.findIndex((c) => c.inverse === pin);
+    return inverse >= 0 && this.inverseOn(inverse) ? 1 - this.pwm[inverse] : -1;
+  }
+
+  /** Changes the level of a channel and tells the circuit, and the pin-change interrupt, if that moves a pin. */
+  private setLevel(channel: number, level: number): void {
+    if (this.pwm[channel] === level) return;
+    this.pwm[channel] = level;
+    const { pin, inverse } = CHANNELS[channel];
+    const own = this.pwmOn(channel);
+    const other = this.inverseOn(channel);
+    if (own || other) this.onChange(this.time);
+    if (own) this.pinEdge(pin, level === 1);
+    if (other) this.pinEdge(inverse, level === 0);
+  }
+
+  /**
+   * The compare units without PWM (normal mode, Table 12-4): each match of the count with OCR1x toggles, clears or sets the output
+   * (COM1x1:0 = 01, 10, 11). The matches that came since the last look are applied now; a toggle does it once for each of them.
+   */
+  private settle(): void {
+    const { cpu } = this;
+    const { data } = cpu;
+    const code = data[T1.TCCR1] & 15;
+    const top = this.top();
+    CHANNELS.forEach(({ control, ocr }, channel) => {
+      const compare = data[ocr];
+      if (!code || data[control] & 0x40 || !(data[control] & 0x30) || compare > top) {
+        this.applied[channel] = null;
+        return;
+      }
+      const prescale = 1 << (code - 1);
+      const matches = Math.floor((cpu.cycles - this.origin - compare * prescale) / ((top + 1) * prescale));
+      const done = this.applied[channel];
+      this.applied[channel] = matches;
+      if (done === null || matches <= done) return;
+      const mode = (data[control] >> 4) & 3;
+      this.setLevel(channel, mode === 1 ? (this.pwm[channel] + matches - done) % 2 : mode === 2 ? 0 : 1);
+    });
   }
 
   /** Works out the level of each channel now and schedules the next time one changes or a flag is raised. */
@@ -893,6 +965,7 @@ export class Attiny85 implements Mcu {
     const { cpu } = this;
     if (this.pwmEvent) cpu.clearClockEvent(this.pwmEvent);
     this.pwmEvent = null;
+    this.settle();
     const { data } = cpu;
     const code = data[T1.TCCR1] & 15;
     if (!code) return;
@@ -914,18 +987,21 @@ export class Attiny85 implements Mcu {
     if (watched(T1_INTERRUPTS.A) && data[T1.OCR1A] <= top) ahead(T1_INTERRUPTS.A, data[T1.OCR1A] * prescale);
     if (watched(T1_INTERRUPTS.B) && data[T1.OCR1B] <= top) ahead(T1_INTERRUPTS.B, data[T1.OCR1B] * prescale);
     CHANNELS.forEach(({ control, ocr }, channel) => {
-      if (!this.pwmOn(channel)) return;
+      if (!this.connected(channel)) return;
       const compare = data[ocr];
-      // Non-inverting (COM1x1:0 = 10): set at zero, cleared when the count reaches OCR1x. Inverting (11) is the opposite.
-      const inverted = (data[control] & 0x30) === 0x30;
-      const high = counter < compare;
-      const level = high !== inverted ? 1 : 0;
-      if (level !== this.pwm[channel]) {
-        this.pwm[channel] = level;
-        this.onChange(this.time);
+      if (!(data[control] & 0x40)) {
+        // Normal mode: the next match flips the output, so wake up for it.
+        if (this.pwmOn(channel) && compare <= top) wait = Math.min(wait, this.origin + compare * prescale + (this.applied[channel]! + 1) * period - cpu.cycles);
+        return;
       }
-      // A compare value of 0 or above the top never changes the output within the period.
-      if (compare === 0 || compare > top) return;
+      if (!this.pwmOn(channel) && !this.inverseOn(channel)) return;
+      // Non-inverting (COM1x1:0 = 10, or 01 with its complement): set at zero, cleared when the count reaches OCR1x, and held high when
+      // OCR1x is the top (Table 12-2). Inverting (11) is the opposite.
+      const inverted = (data[control] & 0x30) === 0x30;
+      const high = counter < compare || compare === top;
+      this.setLevel(channel, high !== inverted ? 1 : 0);
+      // A compare value of 0 or at or above the top never changes the output within the period.
+      if (compare === 0 || compare >= top) return;
       wait = Math.min(wait, (high ? compare * prescale : period) - phase);
     });
     if (wait === Infinity) return;
@@ -1000,8 +1076,8 @@ export class Attiny85 implements Mcu {
     // In the three-wire mode DO (PB1) shows the top bit of the shift register while the pin is an output.
     if (pin === 1 && this.spiOn() && this.cpu.data[portB.DDR] & 2) return this.latch;
     // While the PWM of timer 1 is on, it drives PB1 or PB4 whatever the port says.
-    const channel = CHANNELS.findIndex((c) => c.pin === pin);
-    if (channel >= 0 && this.pwmOn(channel)) return this.pwm[channel];
+    const timer = this.outputLevel(pin);
+    if (timer >= 0) return timer;
     const state = this.port.pinState(pin);
     // With nothing wired, the internal pull-up holds the pin high.
     const typed = this.rxActive && (state === PinState.Input || state === PinState.InputPullUp) ? this.rxLevel : undefined;

@@ -28,4 +28,4 @@ Everyone hosts it on their own machine, so it has to be easy to install and open
 ## Known limitations to fix
 
 Left over from the last round of work: each one can be fixed without a design decision.
-
+- [ ] ATtiny85 timer 1 gaps left: the dead time generator (`DTPS1`, `DT1A`, `DT1B`), the forced compare `FOC1A` and `FOC1B`, the latching of `OCR1A` and `OCR1B` at the top of the count in PWM mode (the datasheet says a write takes effect when the count reaches `OCR1C`; the emulation uses it at once), and the asynchronous clock from the PLL (`PLLCSR`, `PCKE`); the compare output in normal mode starts low, which the datasheet does not say.
