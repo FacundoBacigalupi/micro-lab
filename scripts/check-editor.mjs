@@ -1317,6 +1317,59 @@ await section('Another page changes a chip this board uses', async () => {
   log((await wires()) === 2, 'nor does redo (' + (await wires()) + ')');
 });
 
+await section('Reset board', async () => {
+  const board = (id, type, x, y) => ({ id, type, x, y });
+  const chip = { id: 'rb', name: 'RB', circuit: { parts: [board('inner', 'arduino', 0, 0), { id: 'o', type: 'led', x: 300, y: 0 }], wires: [] } };
+  const circuit = { parts: [board('arduino', 'arduino', 0, 0), board('attiny85', 'attiny85', 300, 0), board('pico', 'pico', 520, 0), { id: 'c', type: 'chip:rb', x: 300, y: 260 }], wires: [] };
+  const tabs = { docs: [{ chipId: null, name: 'r', dirty: true, tabId: 't0', circuit }], active: 0 };
+  for (const [language, label, said, enter] of [['en', 'Reset board', 'The board was reset', 'Enter the chip'], ['es', 'Reiniciar placa', 'La placa se reinició', 'Entrar al chip']]) {
+    await send('Page.navigate', { url: 'about:blank' });
+    await wait(400);
+    await send('Storage.clearDataForOrigin', { origin: new globalThis.URL(PAGE).origin, storageTypes: 'all' });
+    // From a file of the site that is no app, so that leaving it saves nothing over what is set here.
+    await send('Page.navigate', { url: new globalThis.URL('icon.png', PAGE).href });
+    await wait(400);
+    await ev(`localStorage.setItem('micro-lab.language', '${language}'); localStorage.setItem('micro-lab.library', ${JSON.stringify(JSON.stringify([chip]))}); localStorage.setItem('micro-lab.tabs', ${JSON.stringify(JSON.stringify(tabs))}); 1`);
+    await send('Page.navigate', { url: PAGE });
+    await ready();
+    // The Pico loads its emulator apart from the page: there is nothing to reset before it is there.
+    await wait(2000);
+    const button = () => ev(`(()=>{const b=document.querySelector('#reset-board');return b.getBoundingClientRect().width>0?b.textContent:null})()`);
+    // Near the top edge of the board: the middle may hold a control of the part.
+    const pick = async (id) => {
+      const [x, y, , h] = await centre(`#scene [data-part="${id}"]`);
+      await click(x, y - h / 2 + 8);
+      await wait(200);
+    };
+    for (const type of ['arduino', 'attiny85', 'pico']) {
+      await ev(`document.querySelectorAll('.toast').forEach(e=>e.remove()); 1`);
+      await pick(type);
+      log((await button()) === label, `${language}: a selected ${type} board shows «${label}» (${await button()})`);
+      const at = await centre('#reset-board');
+      if (!at) continue;
+      await click(at[0], at[1]);
+      await wait(300);
+      const toasts = await ev(`[...document.querySelectorAll('.toast')].map(e=>e.textContent).join()`);
+      log(toasts.includes(said), `${language}: clicking it on the ${type} says the board was reset (${toasts})`);
+    }
+    // Inside a chip nothing is edited, so the button is not offered.
+    const [cx, cy] = await centre('#scene [data-part="c"]');
+    await click(cx, cy, 'right');
+    await wait(250);
+    const item = await textPos(enter);
+    log(!!item, `${language}: the chip offers «${enter}»`);
+    if (!item) continue;
+    await click(item[0], item[1]);
+    await wait(800);
+    const inner = await ev(`document.querySelector('#scene [data-part="inner"]') ? 'inner' : null`);
+    log(!!inner, `${language}: the board inside the chip is drawn`);
+    if (inner) {
+      await pick(inner);
+      log((await button()) === null, `${language}: inside a chip the reset button is hidden (${await button()})`);
+    }
+  }
+});
+
 // A filter that matches no section ran nothing: that is not a pass.
 if (process.env.CHECK_ONLY && !ran) log(false, 'CHECK_ONLY=' + process.env.CHECK_ONLY + ' matched no section, so nothing was checked');
 const shot = await send('Page.captureScreenshot', { format: 'png' });
