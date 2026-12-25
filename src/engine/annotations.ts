@@ -213,7 +213,7 @@ export const CALLOUTS: Record<string, Callout[]> = {
     c('u:PB1', 'PB1 es DO (data out): por aquí el ATtiny le manda bytes a la memoria. Es el MOSI.', 'PB1 is DO (data out): the ATtiny sends bytes to the memory here. It is the MOSI.', 'right'),
     c('u:PB2', 'PB2 es USCK: el reloj, que el programa mueve a mano con el USI.', 'PB2 is USCK: the clock, which the sketch moves by hand with the USI.', 'right'),
     c('u:PB3', 'PB3 es CS: el programa lo baja para hablarle a la memoria. No es parte del USI, es un pin común.', 'PB3 is CS: the sketch pulls it low to talk to the memory. It is not part of the USI, just a plain pin.', 'left'),
-    c('m', 'Memoria EEPROM de 32 kB: guarda «MICRO LAB» en los primeros bytes.', '32 kB EEPROM: it keeps "MICRO LAB" in its first bytes.', 'bottom'),
+    c('m', 'Memoria EEPROM de 32 kB: acá se ven sus primeros bytes, que cambian cada segundo.', '32 kB EEPROM: these are its first bytes, which change every second.', 'bottom'),
     c('PB4', 'Se prende si lo que el programa leyó de vuelta es igual a lo que escribió.', 'It turns on if what the sketch read back is the same as what it wrote.', 'top'),
   ],
   'ex-tiny-spi-link': [

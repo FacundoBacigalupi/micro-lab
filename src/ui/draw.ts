@@ -338,7 +338,7 @@ export function drawPart(part: Part, level: (side: 'i' | 'o', index: number) => 
     pins.inputs.forEach((name, i) => (svg += `<text class="pin-name" x="9" y="${44 + i * GRID}">${name}</text>`));
     // The grille of the sensor, with the two readings on it.
     for (let row = 0; row < 5; row++) svg += `<rect class="unlit" x="72" y="${24 + row * 8}" width="92" height="5" rx="2"/>`;
-    svg += `<text class="value" x="72" y="82">${extra.temp ?? 0} °C</text><text class="value" x="164" y="82" text-anchor="end">${extra.humidity ?? 0} %</text><text class="value" x="${w - 8}" y="${h - 8}" text-anchor="end" style="font-size:9px">DHT11</text>`;
+    svg += `<text class="value" x="72" y="82" text-anchor="start">${extra.temp ?? 0} °C</text><text class="value" x="164" y="82" text-anchor="end">${extra.humidity ?? 0} %</text><text class="value" x="${w - 8}" y="${h - 8}" text-anchor="end" style="font-size:9px">DHT11</text>`;
   } else if (part.type === 'keypad') {
     svg += `<rect class="body" width="${w}" height="${h}" rx="6"/>`;
     pins.inputs.forEach((name, i) => (svg += `<text class="pin-name" x="9" y="${44 + i * GRID}">${name}</text>`));

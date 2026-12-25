@@ -247,7 +247,8 @@ button.danger { background: #c0392b; border-color: #c0392b; color: #fff; }
 #monitor { display: flex; flex-direction: column; flex: none; }
 #serial-input { flex: 1; min-width: 0; }
 #compile-output { max-height: 25%; color: var(--warning); }
-#serial { height: var(--serial-height, 22%); flex: none; background: var(--bg); border-top: 1px solid var(--line); }
+#serial:empty::before { content: attr(data-hint); color: var(--muted); font-family: system-ui, sans-serif; white-space: normal; }
+#serial { height: var(--serial-height, max(110px, 22vh)); box-sizing: border-box; flex: none; background: var(--bg); border-top: 1px solid var(--line); }
 .arduino ~ text, .arduino ~ text.pin-name { fill: #fff; }
 #inspector input { width: 130px; margin-left: 6px; }
 
@@ -258,8 +259,9 @@ button.danger { background: #c0392b; border-color: #c0392b; color: #fff; }
 svg text { fill: var(--text); font-size: 12px; text-anchor: middle; pointer-events: none; }
 svg text.title { font-weight: 600; }
 svg text.pin-name { font-size: 11px; fill: var(--muted); text-anchor: start; }
-svg text.pin-name:is(.end, [text-anchor=end]) { text-anchor: end; }
-svg text.pin-name[text-anchor=middle] { text-anchor: middle; }
+svg text:is(.pin-name.end, [text-anchor=end]) { text-anchor: end; }
+svg text[text-anchor=middle] { text-anchor: middle; }
+svg text[text-anchor=start] { text-anchor: start; }
 svg text.key-face { font-size: 13px; font-weight: 600; pointer-events: none; }
 svg text.key-face:not(.panel) { fill: var(--text); }
 svg text.key-face.small { font-size: 12px; }

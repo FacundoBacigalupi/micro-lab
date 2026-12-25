@@ -25,7 +25,7 @@ describe('buses keep working with wire delay on', () => {
     const sim = new Simulator(structuredClone(example.circuit), resolve);
     sim.advance(1500);
     const memory = example.circuit.parts.find((p) => p.type === 'eeprom')!;
-    expect(String.fromCharCode(...sim.eeprom(memory.id)!.slice(0, 9))).toBe('MICRO LAB');
+    expect(String.fromCharCode(...sim.eeprom(memory.id)!.slice(0, 9))).toMatch(/^(MICRO LAB|HELLO SPI)$/);
   }, 120000);
 
   it('delays the digital pins D4 and D5 of an Uno, which are not its I2C lines', () => {

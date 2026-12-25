@@ -1386,7 +1386,15 @@ describe('ATtiny85 SPI through the USI', () => {
       if (sim.pin('miso', 'i', 0)) answers++;
     });
     expect(new TextDecoder().decode(sim.eeprom('m')!.slice(0, 9))).toBe('MICRO LAB');
-    // The light says that what came back is what went out; each byte is eight clock pulses.
+    // Off while it works, then the light says that what came back is what went out; each byte is eight clock pulses.
+    expect(sim.pin('PB4', 'i', 0)).toBe(0);
+    sim.advance(200);
+    expect(sim.pin('PB4', 'i', 0)).toBe(1);
+    // A second later it stores the other text, and the light goes off again meanwhile.
+    sim.advance(800);
+    expect(new TextDecoder().decode(sim.eeprom('m')!.slice(0, 9))).toBe('HELLO SPI');
+    expect(sim.pin('PB4', 'i', 0)).toBe(0);
+    sim.advance(200);
     expect(sim.pin('PB4', 'i', 0)).toBe(1);
     expect(pulses).toBeGreaterThan(100);
     expect(answers).toBeGreaterThan(0);
@@ -2485,6 +2493,26 @@ describe('empty I²C writes on the Pico', () => {
     expect(text).toContain('Found 0x68');
     expect(text).toContain('Done, 3 found');
   });
+  it('writes what it found on the screen, one line for each device', { timeout: 120_000 }, () => {
+    const example = EXAMPLES.find((e) => e.id === 'ex-pico-scan')!;
+    /** The characters of 6 dots of a line of the screen that are not blank. */
+    const letters = (sim: Simulator, page: number) => {
+      const bits = sim.screen('d')!.bits!;
+      const dark = (column: number) => Array.from({ length: 8 }, (_, y) => bits[(page * 8 + y) * 16 + (column >> 3)] & (0x80 >> (column & 7))).every((dot) => !dot);
+      return Array.from({ length: 21 }, (_, i) => ([0, 1, 2, 3, 4].every((c) => dark(2 + i * 6 + c)) ? ' ' : '#')).join('').trimEnd();
+    };
+    const sim = new Simulator(example.circuit, () => undefined);
+    sim.advance(5000);
+    expect([0, 1, 2, 3, 4, 5].map((page) => letters(sim, page))).toEqual(['# #####', '', '#### ####', '#### ####', '#### ######', '']);
+    // Without the clock there is one line less, and without the screen it goes on by the serial line.
+    const without = (id: string) => ({ parts: example.circuit.parts.filter((p) => p.id !== id), wires: example.circuit.wires.filter((w) => w.to.part !== id && w.from.part !== id) });
+    const two = new Simulator(without('c'), () => undefined);
+    two.advance(5000);
+    expect(letters(two, 4)).toBe('');
+    const blind = new Simulator(without('d'), () => undefined);
+    blind.advance(5000);
+    expect(blind.serial('u')).toContain('Done, 2 found');
+  });
   it('lets the Adafruit SSD1327 library start: begin() finds the screen and the picture is drawn', { timeout: 120_000 }, () => {
     const example = EXAMPLES.find((e) => e.id === 'ex-pico-oled-gray')!;
     const sim = new Simulator(example.circuit, () => undefined);
@@ -2759,13 +2787,20 @@ describe('SPI EEPROM 25LC256', () => {
     const text = new TextDecoder().decode(sim.eeprom('m')!.slice(0, 9));
     expect(text).toBe('MICRO LAB');
     expect(sim.serial('u')).toContain('read back: MICRO LAB');
+    sim.advance(1000);
+    expect(new TextDecoder().decode(sim.eeprom('m')!.slice(0, 9))).toBe('HELLO SPI');
   }, 60000);
   it('is reached by the SPI of the Pico', () => {
     const example = EXAMPLES.find((e) => e.id === 'ex-pico-eeprom')!;
     const sim = new Simulator(example.circuit, () => undefined);
-    sim.advance(3000);
-    expect(new TextDecoder().decode(sim.eeprom('m')!.slice(0, 9))).toBe('MICRO LAB');
+    const seen = new Set<string>();
+    for (let i = 0; i < 10; i++) {
+      sim.advance(500);
+      seen.add(new TextDecoder().decode(sim.eeprom('m')!.slice(0, 9)));
+    }
+    expect([...seen]).toEqual(expect.arrayContaining(['MICRO LAB', 'HELLO SPI']));
     expect(sim.serial('u')).toContain('read back: MICRO LAB');
+    expect(sim.serial('u')).toContain('read back: HELLO SPI');
   }, 60000);
   it('draws the lines of a transfer: one clock pulse per bit, the data before each one', () => {
     const edges = waveform(0b10100000, 0b01, 8, 0, false);
@@ -2823,7 +2858,7 @@ describe('SPI EEPROM 25LC256', () => {
       before = sck;
     });
     expect(pulses).toBeGreaterThan(100);
-    expect(new TextDecoder().decode(sim.eeprom('m')!.slice(0, 9))).toBe('MICRO LAB');
+    expect(new TextDecoder().decode(sim.eeprom('m')!.slice(0, 9))).toMatch(/^(MICRO LAB|HELLO SPI)$/);
   }, 60000);
 });
 

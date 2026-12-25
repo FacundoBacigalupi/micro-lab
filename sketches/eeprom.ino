@@ -1,5 +1,5 @@
 // A 25LC256 SPI EEPROM: CS on pin 10, SCK on 13, MOSI (SI) on 11 and MISO (SO) on 12.
-// It stores a text, reads it back and counts how many times the board has started.
+// Once a second it stores another text and reads it back to the serial monitor.
 #include <SPI.h>
 
 const int CS = 10;
@@ -44,13 +44,18 @@ void setup() {
   digitalWrite(CS, HIGH);
   SPI.begin();
 
-  const char text[] = "MICRO LAB";
-  writeBytes(0, (const byte*)text, sizeof(text));
-
-  char back[sizeof(text)];
-  readBytes(0, (byte*)back, sizeof(text));
-  Serial.print("read back: ");
-  Serial.println(back);
 }
 
-void loop() {}
+const char TEXTS[2][10] = {"MICRO LAB", "HELLO SPI"};
+
+void loop() {
+  for (int turn = 0; turn < 2; turn++) {
+    writeBytes(0, (const byte*)TEXTS[turn], 10);
+
+    char back[10];
+    readBytes(0, (byte*)back, 10);
+    Serial.print("read back: ");
+    Serial.println(back);
+    delay(1000);
+  }
+}

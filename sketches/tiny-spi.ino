@@ -1,6 +1,7 @@
 // An ATtiny85 talking to a 25LC256 SPI EEPROM through the USI in three-wire mode, which is its SPI master.
 // DI (PB0) is MISO, DO (PB1) is MOSI and USCK (PB2) is the clock; CS is PB3 and the light is on PB4.
-// The sketch stores a text, reads it back and lights PB4 if what came back is what it wrote.
+// Once a second the sketch stores another text and reads it back: PB4 goes off while it works and lights if what came back is
+// what it wrote.
 const byte CS_PIN = 3;
 const byte LIGHT = 4;
 
@@ -52,14 +53,19 @@ void setup() {
   pinMode(0, INPUT);   // DI
   pinMode(LIGHT, OUTPUT);
 
-  const char text[] = "MICRO LAB";
-  writeBytes(0, (const byte*)text, sizeof(text));
-
-  char back[sizeof(text)];
-  readBytes(0, (byte*)back, sizeof(text));
-  bool same = true;
-  for (unsigned int i = 0; i < sizeof(text); i++) same = same && back[i] == text[i];
-  digitalWrite(LIGHT, same);
 }
 
-void loop() {}
+const char TEXTS[2][10] = {"MICRO LAB", "HELLO SPI"};
+
+void loop() {
+  for (byte turn = 0; turn < 2; turn++) {
+    digitalWrite(LIGHT, LOW);
+    writeBytes(0, (const byte*)TEXTS[turn], 10);
+
+    char back[10];
+    readBytes(0, (byte*)back, 10);
+    delay(200);  // long enough to see the light go off
+    digitalWrite(LIGHT, memcmp(back, TEXTS[turn], 10) == 0);
+    delay(800);
+  }
+}

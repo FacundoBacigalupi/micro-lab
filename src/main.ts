@@ -14,7 +14,7 @@ import type { BuiltinType, ChipDef, Circuit, Part, PinRef, Wire } from './engine
 import { arrowPath, BUILTINS, drawPart, encoderZone, escapeHtml, keypadKey, GRID, num, partName, pinLabel, pinPosition, size, wirePath, type Extra, type Point } from './ui/draw';
 import { language, programErrorText, setLanguage, t, type Key } from './ui/i18n';
 import { elbow, netJunctions, route } from './ui/router';
-import { compileSketch, findAll, highlight, installCore, issuesOf, lineOf, shiftLines, type CompileIssue } from './ui/code';
+import { compileSketch, findAll, highlight, installCore, issuesOf, lineOf, printsText, shiftLines, type CompileIssue } from './ui/code';
 import * as store from './ui/store';
 import { drawWaves, namesWidth, snapToEdge, timeAt } from './ui/waves';
 import { icon, type IconName } from './ui/icons';
@@ -1212,23 +1212,33 @@ function renderCodePanel(): void {
 }
 
 /** How much of each board's serial text was cleared from the monitor (the board keeps sending; only the view starts later). */
-const serialFrom = new Map<string, number>();
+const clearedIn = new WeakMap<Tab, Map<string, number>>();
+/** The one of the shown tab: boards of different tabs share their ids (the board of every example is `u`). */
+function serialCleared(): Map<string, number> {
+  const tab = tabs[active];
+  if (!clearedIn.has(tab)) clearedIn.set(tab, new Map());
+  return clearedIn.get(tab)!;
+}
 
 function renderSerial(): void {
   if (!coding) return;
   const serial = $('#serial');
   const all = sim.serial(pathOf(coding));
   // A shorter text means the board was reset: what was cleared no longer applies.
-  const from = Math.min(serialFrom.get(pathOf(coding)) ?? 0, all.length);
-  serialFrom.set(pathOf(coding), from);
-  if (serialOf !== coding) {
-    serialOf = coding;
+  const from = Math.min(serialCleared().get(pathOf(coding)) ?? 0, all.length);
+  serialCleared().set(pathOf(coding), from);
+  if (serialOf?.tab !== tabs[active] || serialOf.path !== pathOf(coding)) {
+    serialOf = { tab: tabs[active], path: pathOf(coding) };
     serialFrozen = null;
   }
   const baud = sim.baud(pathOf(coding));
-  $('#serial-baud').textContent = baud ? t('serialBaud', { baud }) : '';
+  $('#serial-baud').textContent = [baud ? t('serialBaud', { baud }) : '', serialFrozen === null ? '' : t('serialPaused')].filter(Boolean).join(' · ');
   setIcon($('#pause-serial'), serialFrozen === null ? 'pause' : 'play', t(serialFrozen === null ? 'pauseSerial' : 'resumeSerial'));
   const text = serialFrozen ?? all.slice(from);
+  // An empty monitor says why: most sketches print nothing, and the ATtiny85 has no serial port.
+  const part = codingPart();
+  const prints = !!part && printsText(part.source ?? modelOf(part.type)!.defaultSketch);
+  serial.dataset.hint = t(serialFrozen !== null ? 'serialHintPaused' : prints ? 'serialHintWaiting' : part?.type === 'attiny85' ? 'serialHintTiny' : 'serialHintSilent');
   if (serial.textContent !== text) {
     serial.textContent = text;
     serial.scrollTop = serial.scrollHeight;
@@ -1237,7 +1247,7 @@ function renderSerial(): void {
 
 /** The text the monitor holds still while it is paused (the board keeps sending), and the board it belongs to. */
 let serialFrozen: string | null = null;
-let serialOf: string | null = null;
+let serialOf: { tab: Tab; path: string } | null = null;
 
 /** The serial monitor can be closed (code in a tab) or minimized (code beside the board). */
 let serialHidden = localStorage.getItem('micro-lab.serial-hidden') === '1';
@@ -1249,7 +1259,7 @@ function setSerialHidden(hidden: boolean): void {
 }
 $('#hide-serial').addEventListener('click', () => setSerialHidden(true));
 $('#clear-serial').addEventListener('click', () => {
-  if (coding) serialFrom.set(pathOf(coding), sim.serial(pathOf(coding)).length);
+  if (coding) serialCleared().set(pathOf(coding), sim.serial(pathOf(coding)).length);
   if (serialFrozen !== null) serialFrozen = '';
   renderSerial();
 });

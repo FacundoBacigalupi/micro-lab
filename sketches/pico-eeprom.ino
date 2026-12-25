@@ -1,5 +1,5 @@
 // A 25LC256 SPI EEPROM on a Raspberry Pi Pico: CS on GP17, SCK on GP18, MOSI (SI) on GP19 and MISO (SO) on GP16.
-// It stores a text, reads it back and counts how many times the board has started.
+// Once a second it stores another text and reads it back to the serial monitor.
 #include <SPI.h>
 
 const int CS = 17;
@@ -44,16 +44,18 @@ void setup() {
   digitalWrite(CS, HIGH);
   SPI.begin();
 
-  const char text[] = "MICRO LAB";
-  writeBytes(0, (const byte*)text, sizeof(text));
-
 }
 
-// The USB serial port is only open some time after the start, so the text is read back again and again.
+const char TEXTS[2][10] = {"MICRO LAB", "HELLO SPI"};
+
 void loop() {
-  char back[10];
-  readBytes(0, (byte*)back, sizeof(back));
-  Serial.print("read back: ");
-  Serial.println(back);
-  delay(1000);
+  for (int turn = 0; turn < 2; turn++) {
+    writeBytes(0, (const byte*)TEXTS[turn], 10);
+
+    char back[10];
+    readBytes(0, (byte*)back, 10);
+    Serial.print("read back: ");
+    Serial.println(back);
+    delay(1000);
+  }
 }

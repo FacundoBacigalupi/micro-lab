@@ -40,7 +40,7 @@ describe('ATtiny85 USI as a slave', () => {
         { id: '3', from: { part: 's', pin: 1 }, to: { part: 'm', pin: 0 } },
       ],
     }, () => undefined);
-    sim.advance(400);
+    sim.advance(700);
     // The slave got 0x5A, and the master got the 0x5B that the slave prepared in its interrupt.
     expect(sim.pin('s', 'o', 4)).toBe(1);
     expect(sim.pin('m', 'o', 4)).toBe(1);
@@ -163,7 +163,8 @@ describe.skipIf(!hasCompiler('attiny85'))('ATtiny85 SPI mode through the USI', (
         { id: '5', from: { part: 'u', pin: 4 }, to: { part: 'l', pin: 0 } },
       ],
     }, () => undefined);
-    sim.advance(100);
+    // The light is off for the first 200 ms, while it works.
+    sim.advance(400);
     return { text: new TextDecoder().decode(sim.eeprom('m')!.slice(0, 9)), light: sim.pin('l', 'i', 0) };
   }
 
@@ -272,6 +273,11 @@ describe('ATtiny85 examples with two chips', () => {
     sim.advance(600);
     expect(sim.pin('M4', 'i', 0)).toBe(1);
     expect(sim.pin('S4', 'i', 0)).toBe(1);
+  }, 120000);
+  it('ex-tiny-spi-link: the two lights blink together', () => {
+    const sim = new Simulator(EXAMPLES.find((e) => e.id === 'ex-tiny-spi-link')!.circuit, () => undefined);
+    const seen = [600, 500, 500, 500].map((ms) => (sim.advance(ms), [sim.pin('M4', 'i', 0), sim.pin('S4', 'i', 0)]));
+    expect(seen).toEqual([[1, 1], [0, 0], [1, 1], [0, 0]]);
   }, 120000);
 });
 

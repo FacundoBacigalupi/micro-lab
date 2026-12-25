@@ -119,3 +119,8 @@ export function shiftLines(text: string, from: number, to: number, outdent: bool
   });
   return { text: text.slice(0, first) + lines.join('\n') + text.slice(last), from: Math.max(first, start), to: Math.max(first, stop) };
 }
+
+/** Whether a sketch seems to write to a serial port, its own or one made in software. The comments do not count. */
+export function printsText(source: string): boolean {
+  return /\bserial\d?\s*\.|SoftwareSerial|\bTX\b/i.test(source.replace(/\/\/.*|\/\*[\s\S]*?\*\//g, ''));
+}

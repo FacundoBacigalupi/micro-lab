@@ -1145,6 +1145,26 @@ await section('Keys of the keyboard on buttons', async () => {
   await press('keyUp', '3', 'Digit3');
 });
 
+await section('Serial monitor from one example to another', async () => {
+  const text = () => ev(`document.querySelector('#serial').textContent`);
+  const until = async (word) => { for (let i = 0; i < 60 && !(await text()).includes(word); i++) await sleep(250); return (await text()).includes(word); };
+  if (!(await openExample('ex-serial'))) return;
+  await ev(`document.querySelector('#pause-serial').click(); 1`); await wait(300);
+  const still = await text(); await wait(1000);
+  log((await text()) === still && (await ev(`document.querySelector('#serial-baud').textContent`)).includes('paused'), 'a paused monitor holds still, and says so');
+  await openExample('ex-pico-scan');
+  log(await until('Done, 3 found'), 'the monitor of another example is not paused by it (' + (await text()).slice(-20).trim() + ')');
+  log(await ev(`document.querySelector('#scene [data-part="d"]').innerHTML.includes('oled-on')`), 'and the scanner shows what it found on its screen');
+  await ev(`document.querySelector('#clear-serial').click(); 1`);
+  log((await text()).length < 60, 'the monitor is cleared');
+  log(await until('Done, 3 found'), 'and goes on with what comes next');
+  const hint = () => ev(`getComputedStyle(document.querySelector('#serial'), '::before').content`);
+  await openExample('ex-tiny-spi'); await wait(500);
+  log((await text()) === '' && (await hint()).includes('has no serial port'), 'an empty monitor says that the ATtiny85 has no serial port');
+  await openExample('ex-fade'); await wait(500);
+  log((await hint()).includes('This sketch prints nothing') && (await ev(`document.querySelector('#serial').getBoundingClientRect().height > 40`)), 'and that a sketch prints nothing');
+});
+
 await section('Playing inside a chip', async () => {
   const circuit = { parts: [{ id: 'g', type: 'chip:ex-breakout', x: 0, y: 0 }], wires: [] };
   await ev(`localStorage.setItem('micro-lab.tabs', ${JSON.stringify(JSON.stringify({ docs: [{ chipId: null, name: 'g', dirty: true, tabId: 't0', circuit }], active: 0 }))}); 1`);
