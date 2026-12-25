@@ -1,4 +1,5 @@
-import { AVRADC, AVREEPROM, AVRIOPort, EEPROMMemoryBackend, eepromConfig, AVRTimer, ADCMuxInputType, ADCReference, avrInstruction, CPU, PinState, timer0Config, type ADCConfig, type AVRPortConfig, type AVRTimerConfig } from 'avr8js';
+import { AVRADC, AVREEPROM, AVRIOPort, EEPROMMemoryBackend, eepromConfig, AVRTimer, ADCMuxInputType, ADCReference, CPU, PinState, timer0Config, type ADCConfig, type AVRPortConfig, type AVRTimerConfig } from 'avr8js';
+import { AvrFast } from './avr-fast';
 import { I2cBus, type I2cDevice } from './i2c';
 import { SpiBus, type SpiDevice } from './spi';
 import type { Mcu, McuModel } from './mcu';
@@ -133,6 +134,7 @@ const SCL = 1 << 2;
 /** An emulated ATtiny85: pins PB0 to PB4, timers 0 and 1 (PWM only), an analog converter and no serial port. */
 export class Attiny85 implements Mcu {
   private cpu: CPU;
+  private readonly fast: AvrFast;
   private port: AVRIOPort;
   private adc: AVRADC;
   readonly eeprom: Uint8Array;
@@ -157,6 +159,7 @@ export class Attiny85 implements Mcu {
     flash.set(program.slice(0, flash.length));
     // 512 bytes of RAM, which start at 0x60 in the data space.
     this.cpu = new CPU(flash, 512);
+    this.fast = new AvrFast(this.cpu);
     this.port = new AVRIOPort(this.cpu, portB);
     new AVRTimer(this.cpu, timer0);
     // The compare match of timer 0 can clock the USI: the timer raises its flag through the processor, so look there.
@@ -1190,10 +1193,7 @@ export class Attiny85 implements Mcu {
 
   run(until: number): void {
     const cycles = (until - this.start) * CYCLES_PER_MS;
-    while (this.cpu.cycles < cycles) {
-      avrInstruction(this.cpu);
-      this.cpu.tick();
-    }
+    this.fast.run(cycles);
   }
 
   send(text: string): void {

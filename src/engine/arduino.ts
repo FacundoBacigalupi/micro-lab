@@ -7,7 +7,6 @@ import {
   AVRTimer,
   AVRTWI,
   AVRUSART,
-  avrInstruction,
   CPU,
   EEPROMMemoryBackend,
   PinState,
@@ -21,6 +20,7 @@ import {
   twiConfig,
   usart0Config,
 } from 'avr8js';
+import { AvrFast } from './avr-fast';
 import { I2cBus, i2cBits, i2cWaveform, type I2cDevice, type I2cStep } from './i2c';
 import { standardBaud, type Mcu, type McuModel } from './mcu';
 import { SpiBus, waveform, type SpiDevice } from './spi';
@@ -81,6 +81,7 @@ void loop() {
 /** An emulated Arduino Uno (ATmega328P at 16 MHz). */
 export class Arduino implements Mcu {
   private cpu: CPU;
+  private readonly fast: AvrFast;
   private portB: AVRIOPort;
   private portD: AVRIOPort;
   private usart: AVRUSART;
@@ -112,6 +113,7 @@ export class Arduino implements Mcu {
     const flash = new Uint16Array(0x4000);
     flash.set(program);
     this.cpu = new CPU(flash);
+    this.fast = new AvrFast(this.cpu);
     this.portB = new AVRIOPort(this.cpu, portBConfig);
     this.portD = new AVRIOPort(this.cpu, portDConfig);
     this.portC = new AVRIOPort(this.cpu, portCConfig);
@@ -201,10 +203,7 @@ export class Arduino implements Mcu {
     // One character per slice; the port refuses it while the previous one is arriving.
     if (this.incoming.length && this.usart.writeByte(this.incoming[0])) this.incoming.shift();
     const cycles = (until - this.start) * CYCLES_PER_MS;
-    while (this.cpu.cycles < cycles) {
-      avrInstruction(this.cpu);
-      this.cpu.tick();
-    }
+    this.fast.run(cycles);
   }
 
   /** The divisor of the baud rate generator. */
