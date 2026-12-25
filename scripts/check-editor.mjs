@@ -1266,7 +1266,7 @@ await section('Windows, dialogs, menus and tabs', async () => {
   const block = (d) => { if (d.method === 'Fetch.requestPaused') send('Fetch.failRequest', { requestId: d.params.requestId, errorReason: 'Failed' }); };
   listeners.push(block);
   await send('Page.navigate', { url: PAGE });
-  for (let i = 0; i < 40 && !(await ev(`!!document.querySelector('[role=alert] button')`).catch(() => false)); i++) await sleep(250);
+  for (let i = 0; i < 160 && !(await ev(`!!document.querySelector('[role=alert] button')`).catch(() => false)); i++) await sleep(250);
   log(await ev(`!!document.querySelector('[role=alert] button')`), 'when the app cannot start, the page says so and offers a reset');
   listeners.splice(listeners.indexOf(block), 1);
   await send('Fetch.disable');

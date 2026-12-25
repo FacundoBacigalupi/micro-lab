@@ -86,7 +86,7 @@ describe('pins of a part, kept for drawing', () => {
       expect(pinsFor(part), type).toEqual(pinsOf(part, resolve));
       if (type !== 'chip:missing') expect(pinsFor(part)).toBe(pinsFor(part));
     }
-  });
+  }, 30_000); // loads every example again: several seconds when the whole suite is running
 
   it('follow a chip that is saved again with another number of pins', async () => {
     vi.resetModules();
