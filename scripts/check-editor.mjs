@@ -888,6 +888,37 @@ await section('Delays and the clock of an example', async () => {
   await wait(300);
   log((await status()) === '', 'and it goes back to its own frequency');
 });
+await section('Partial drawing of the board', async () => {
+  // Random lists of elements (new, gone, changed and moved ones, and repeated names): drawing only what changed must leave the same as
+  // drawing everything, and must keep the elements that did not change.
+  if (!(await ev(`fetch('/src/ui/scene.ts').then((r) => r.ok && /javascript/.test(r.headers.get('content-type')))`))) return skip('partial drawing', 'the page is a built copy, whose modules cannot be loaded apart');
+  const result = await ev(`(async () => {
+    const { Scene } = await import('/src/ui/scene.ts');
+    const make = () => document.createElementNS('http://www.w3.org/2000/svg', 'g');
+    const [root, whole] = [make(), make()];
+    const scene = new Scene(root);
+    let state = 7;
+    const next = (n) => (state = (state * 48271) % 2147483647) % n;
+    let items = [];
+    let kept = 0;
+    for (let round = 0; round < 2000; round++) {
+      items = items.filter(() => next(12) > 0).map(([name, markup]) => (next(6) ? [name, markup] : [name, '<g data-v="' + next(5) + '"><path d="M0 ' + next(9) + '"/></g>']));
+      for (let i = next(4); i > 0; i--) items.splice(next(items.length + 1), 0, ['n' + next(30), '<circle r="' + next(9) + '"/>']);
+      if (items.length > 1 && !next(3)) items.push(items.splice(next(items.length), 1)[0]);
+      const before = new Set(root.children);
+      scene.draw(items);
+      kept += [...root.children].filter((node) => before.has(node)).length;
+      whole.innerHTML = items.map((item) => item[1]).join('');
+      if (root.innerHTML !== whole.innerHTML) return 'round ' + round + ': ' + root.innerHTML + ' / ' + whole.innerHTML;
+    }
+    const drawn = root.firstChild;
+    scene.draw(items);
+    scene.clear();
+    return root.firstChild === null && drawn && kept > 1000 ? 'same' : 'kept ' + kept;
+  })()`);
+  log(result === 'same', 'drawing only what changed gives the same board (' + result + ')');
+});
+
 await section('Rotary encoder', async () => {
   await fresh();
   if (!(await openExample('ex-encoder'))) return;

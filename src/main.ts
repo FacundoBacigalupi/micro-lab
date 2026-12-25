@@ -26,6 +26,7 @@ import * as sound from './ui/sound';
 import { openChallenges } from './ui/challenges';
 import { active as activeExtensions, exampleOffered, extName, groupTitle, openExtensions, partOffered } from './ui/extensions';
 import { openQuick, type Entry } from './ui/quick';
+import { Scene, type Item } from './ui/scene';
 import { Split } from './ui/split';
 import { setTheme, theme, THEMES, type Theme } from './ui/theme';
 import './themes.css';
@@ -851,8 +852,8 @@ function extraOf(part: Part, s: Simulator = sim, path: string = pathOf(part.id),
   return {};
 }
 
-/** What `scene` holds, as the text it was made from. */
-let sceneMarkup = '';
+/** What `scene` holds: only what changed is drawn again. */
+const drawing = new Scene(scene);
 
 function render(): void {
   drawingFresh = sim.edges !== drawnEdges;
@@ -921,14 +922,12 @@ function render(): void {
     if (list) list.push(w);
     else nets.set(net, [w]);
   }
-  const dots = [...nets]
-    .flatMap(([net, wires]) => {
-      const high = sim.pin(pathOf(wires[0].from.part), 'o', wires[0].from.pin);
-      return netJunctions(paths, net, wires.map((w) => w.id)).map(
-        (p) => `<circle class="junction ${high ? 'high' : ''}" cx="${p.x}" cy="${p.y}" r="3.5"/>`,
-      );
-    })
-    .join('');
+  const dots = [...nets].flatMap(([net, wires]) => {
+    const high = sim.pin(pathOf(wires[0].from.part), 'o', wires[0].from.pin);
+    return netJunctions(paths, net, wires.map((w) => w.id)).map(
+      (p, i): Item => [`dot ${net} ${i}`, `<circle class="junction ${high ? 'high' : ''}" cx="${p.x}" cy="${p.y}" r="3.5"/>`],
+    );
+  });
 
   // Live wires are drawn last so that they stay visible where paths meet.
   const level = (w: Wire) => sim.pin(pathOf(w.from.part), 'o', w.from.pin);
@@ -937,22 +936,20 @@ function render(): void {
   const arrows = circuit.parts
     .map((p) => arrowPath(p, circuit.parts))
     .filter((d): d is string => d !== null)
-    .map((d) => `<path class="callout-arrow" d="${d}"/>`)
-    .join('');
-  const markup =
-    circuit.parts.filter(behind).map(part).join('') +
-    [...circuit.wires].sort((a, b) => level(a) - level(b)).map(wire).join('') +
-    [...buses.values()].map(bus).join('') +
-    '<g id="pulse-layer" class="pulse-layer"></g>' +
-    dots +
-    circuit.parts.filter((p) => !behind(p)).map(part).join('') +
-    arrows +
-    overlay;
-  // The same drawing as the last time (nothing flipped, moved or was selected): the browser need not parse it again.
-  if (markup !== sceneMarkup || !scene.firstChild) {
-    scene.innerHTML = markup;
-    sceneMarkup = markup;
-  }
+    .map((d, i): Item => [`arrow ${i}`, `<path class="callout-arrow" d="${d}"/>`]);
+  const parts = (list: Part[]) => list.map((p): Item => [`part ${p.id}`, part(p)]);
+  drawing.draw([
+    ...parts(circuit.parts.filter(behind)),
+    // The level is in the name, because a wire that flips changes its place in the order.
+    ...circuit.wires.filter((w) => !level(w)).map((w): Item => [`low ${w.id}`, wire(w)]),
+    ...circuit.wires.filter(level).map((w): Item => [`high ${w.id}`, wire(w)]),
+    ...[...buses].map(([key, wires]): Item => [`bus ${key}`, bus(wires)]),
+    ['pulses', '<g id="pulse-layer" class="pulse-layer"></g>'],
+    ...dots,
+    ...parts(circuit.parts.filter((p) => !behind(p))),
+    ...arrows,
+    ...(overlay ? [['overlay', overlay] satisfies Item] : []),
+  ]);
   drawPulses();
 
   const crumbs = [(docName() || t('untitled')) + (doc.dirty ? ' •' : ''), ...inside.map((level) => store.chipName(level.chip) ?? '?')];
@@ -1043,6 +1040,18 @@ function formatTime(ms: number): string {
 /** When the waves were last drawn, in the time of the animation frames. */
 let lastWaves = -Infinity;
 
+/**
+ * The width of the chart, told by the browser when it changes (0 while it is hidden): asking for it on every frame would make
+ * it lay out the board, just drawn, once more.
+ */
+let wavesWidth = 0;
+new ResizeObserver(([entry]) => {
+  const width = Math.round(entry.contentRect.width);
+  if (width === wavesWidth) return;
+  wavesWidth = width;
+  if (width) renderAnalyzer();
+}).observe($('#waves'));
+
 function renderAnalyzer(): void {
   lastWaves = performance.now();
   const channels = probeChannels();
@@ -1055,7 +1064,7 @@ function renderAnalyzer(): void {
     channels.map(({ path, name }) => ({ name, changes: analyzer.trace(path) })),
     sim.time,
     Number($<HTMLSelectElement>('#span').value),
-    chart.clientWidth,
+    wavesWidth || chart.clientWidth,
     cursors,
   );
   chart.setAttribute('height', String(height));
@@ -2838,8 +2847,8 @@ const WAVES_EVERY = 33;
 let lastDraw = 0;
 
 function frame(now: number): void {
-  // A background tab gets no frames: do not replay the gap when it returns.
-  const elapsed = Math.min(50, Math.max(0, now - last));
+  // A background tab gets no frames: do not replay the gap when it returns. A slow frame is made up for, up to a tenth of a second.
+  const elapsed = Math.min(100, Math.max(0, now - last));
   last = now;
   if (running) {
     // A busy board may not keep up at high speeds: advance in pieces and stop when the frame has used its share of

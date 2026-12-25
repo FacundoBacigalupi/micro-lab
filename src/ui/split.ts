@@ -6,6 +6,7 @@ import { routeCircuit } from './layout';
 import { junctions } from './router';
 import { Pulses, crossing, type Track } from './pulses';
 import type { Doc } from './store';
+import { Scene, type Item } from './scene';
 
 /** What the second pane needs from the page: the open tabs, and a way to make one of them the one being edited. */
 export interface SplitHost {
@@ -48,6 +49,7 @@ export class Split {
   private routed = { key: '', paths: new Map<string, Point[]>() };
   private readonly svg = document.querySelector<SVGSVGElement>('#board2')!;
   private readonly scene = document.querySelector<SVGGElement>('#scene2')!;
+  private readonly drawing = new Scene(this.scene);
   private readonly bar = document.querySelector<HTMLElement>('#pane2-bar')!;
   private panning: { x: number; y: number; origin: Point; moved: boolean } | null = null;
   /** The pane is on the left of the main board (it was the main one before it was made so). */
@@ -192,7 +194,7 @@ export class Split {
     const circuit = this.circuit();
     const sim = this.sim;
     if (!this.on || !circuit || !sim) {
-      this.scene.innerHTML = '';
+      this.drawing.clear();
       return;
     }
     this.drawnEdges = sim.edges;
@@ -206,8 +208,7 @@ export class Split {
     const { paths } = this.routed;
     const level = (part: string, pin: number) => sim.pin(part, 'o', pin);
     const wire = (w: Circuit['wires'][number]) => {
-      const points = paths.get(w.id);
-      if (!points) return '';
+      const points = paths.get(w.id)!;
       const d = 'M' + points.map((p) => `${p.x} ${p.y}`).join(' L');
       return `<g data-pane-wire="${escapeHtml(w.id)}" class="wire ${level(w.from.part, w.from.pin) ? 'high' : ''}"><path class="grab" d="${d}"/><path class="line" d="${d}"/></g>`;
     };
@@ -216,30 +217,33 @@ export class Split {
     const behind = (p: Part) => p.type === 'frame' || (p.type === 'note' && !!p.target);
     const nets = new Map<string, Circuit['wires']>();
     for (const w of circuit.wires) nets.set(`${w.from.part}:${w.from.pin}`, [...(nets.get(`${w.from.part}:${w.from.pin}`) ?? []), w]);
-    const dots = [...nets.values()]
-      .flatMap((wires) =>
-        junctions(wires.map((w) => paths.get(w.id)).filter((path): path is Point[] => !!path)).map(
-          (p) => `<circle class="junction ${level(wires[0].from.part, wires[0].from.pin) ? 'high' : ''}" cx="${p.x}" cy="${p.y}" r="3.5"/>`,
-        ),
-      )
-      .join('');
+    const dots = [...nets].flatMap(([net, wires]) =>
+      junctions(wires.map((w) => paths.get(w.id)).filter((path): path is Point[] => !!path)).map(
+        (p, i): Item => [`dot ${net} ${i}`, `<circle class="junction ${level(wires[0].from.part, wires[0].from.pin) ? 'high' : ''}" cx="${p.x}" cy="${p.y}" r="3.5"/>`],
+      ),
+    );
     const arrows = circuit.parts
       .map((p) => arrowPath(p, circuit.parts))
       .filter((d): d is string => d !== null)
-      .map((d) => `<path class="callout-arrow" d="${d}"/>`)
-      .join('');
+      .map((d, i): Item => [`arrow ${i}`, `<path class="callout-arrow" d="${d}"/>`]);
+    const parts = (list: Part[]) => list.map((p): Item => [`part ${p.id}`, part(p)]);
+    const wires = circuit.wires.filter((w) => paths.has(w.id));
+    const live = (w: Circuit['wires'][number]) => level(w.from.part, w.from.pin);
     const at = (id: string) => circuit.parts.find((p) => p.id === id);
     this.tracks = circuit.wires.flatMap((w) => {
       const points = paths.get(w.id);
       return points ? [{ id: w.id, d: 'M' + points.map((p) => `${p.x} ${p.y}`).join(' L'), duration: crossing(at(w.from.part), at(w.to.part), getWireDelay()), wires: [w] }] : [];
     });
-    this.scene.innerHTML =
-      circuit.parts.filter(behind).map(part).join('') +
-      [...circuit.wires].sort((a, b) => level(a.from.part, a.from.pin) - level(b.from.part, b.from.pin)).map(wire).join('') +
-      '<g class="pulse-layer"></g>' +
-      dots +
-      circuit.parts.filter((p) => !behind(p)).map(part).join('') +
-      arrows;
+    this.drawing.draw([
+      ...parts(circuit.parts.filter(behind)),
+      // The level is in the name, because a wire that flips changes its place in the order.
+      ...wires.filter((w) => !live(w)).map((w): Item => [`low ${w.id}`, wire(w)]),
+      ...wires.filter(live).map((w): Item => [`high ${w.id}`, wire(w)]),
+      ['pulses', '<g class="pulse-layer"></g>'],
+      ...dots,
+      ...parts(circuit.parts.filter((p) => !behind(p))),
+      ...arrows,
+    ]);
     this.drawPulses();
   }
 
