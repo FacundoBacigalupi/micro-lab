@@ -94,6 +94,6 @@ Compiling is the only thing that needs a server: `server/compile.ts` answers `PO
 The order that keeps every step testable: part or chip first (with tests and an example that uses a program that needs no compiler), then the compiler. Before sharing it:
 
 1. `npm test` and `npm run build` pass, and you tried the change in a browser (`npm run dev`; `npm run check:editor` drives the editor in headless Edge).
-2. Every text is in both languages, the example explains itself (`NOTES`, `CALLOUTS`) and the docs and `TODO.md` say what it does and what it does not.
+2. Every text is in both languages, the example explains itself (`NOTES`, `CALLOUTS`) and the docs say what it does and what it does not ([limitations](limitations.md)).
 3. Circuits saved by other people still load: do not reorder pins or rename types.
 4. Share it as a branch or a fork of the repository, or as a patch (`git format-patch`). Whoever wants it pulls the changes into their own copy, runs `npm start` and finds the part or chip under «View → Extensions».

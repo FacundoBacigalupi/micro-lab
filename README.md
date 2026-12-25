@@ -28,10 +28,6 @@ Circuits, signals and an Arduino in the browser: write the code, compile it and 
 - A comfortable editor: tabs you can reorder, folders, right-click menus, quick search (Ctrl+K), recents and favourites, copy and paste, redo, notes, resizable panels, and the code in a tab of its own
 - Microcontrollers wired to the circuit: an emulated Arduino Uno, an ATtiny85 and, as a first step, a Raspberry Pi Pico. The Uno runs built-in programs, your own `.hex` or code written and compiled in the page, and a serial monitor you can write to
 
-## Planned
-
-More components. See the [TODO](TODO.md).
-
 ## Running it
 
 You host it on your own machine. It needs [Node.js](https://nodejs.org) 22.12 or later (22, 24 or 26 and up) and nothing else.
@@ -48,7 +44,7 @@ For development: `npm run dev`, `npm test` (engine, examples and router) and `np
 
 ## Documentation
 
-[Usage](Docs/usage.md) · [Extensions](Docs/extensions.md) · [Architecture](Docs/architecture.md) · [Development](Docs/development.md) · [TODO](TODO.md)
+[Usage](Docs/usage.md) · [Extensions](Docs/extensions.md) · [Architecture](Docs/architecture.md) · [Development](Docs/development.md) · [Limitations](Docs/limitations.md)
 
 ## License
 

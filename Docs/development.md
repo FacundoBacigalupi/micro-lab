@@ -36,7 +36,7 @@ A part that only listens to its pins (a screen, a servo, a motor) is a class in 
 
 ## Adding a microcontroller
 
-See «Adding a microcontroller» in [architecture](architecture.md). `src/engine/attiny.ts` is a short worked case: the model, an emulator on top of `avr8js` with its own port and timer addresses, and hand-assembled programs. Check a new chip with such programs first (a test in `tests/engine.test.ts` per behaviour), and say in the [TODO](../TODO.md) what a real compiler has not confirmed. If compiling for it needs another `arduino-cli` core, add it to `CORES` (and the chip to `BOARDS`) in `scripts/cores.mjs`, which `npm run core` (`scripts/install-core.mjs`), `start.mjs` and the server share and which must show what it downloads and ask first; the page asks the same through `/api/core` when compiling finds the core missing.
+See «Adding a microcontroller» in [architecture](architecture.md). `src/engine/attiny.ts` is a short worked case: the model, an emulator on top of `avr8js` with its own port and timer addresses, and hand-assembled programs. Check a new chip with such programs first (a test in `tests/engine.test.ts` per behaviour), and say in [limitations](limitations.md) what a real compiler has not confirmed. If compiling for it needs another `arduino-cli` core, add it to `CORES` (and the chip to `BOARDS`) in `scripts/cores.mjs`, which `npm run core` (`scripts/install-core.mjs`), `start.mjs` and the server share and which must show what it downloads and ask first; the page asks the same through `/api/core` when compiling finds the core missing.
 
 ## The Pico fast path
 

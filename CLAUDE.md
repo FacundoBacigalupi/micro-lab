@@ -1,6 +1,6 @@
 # Micro Lab
 
-Extends Logic Lab (`../logic-lab`, kept simple and separate): a web logic circuit simulator where saved circuits are reused as chips, with a wave analyzer. The next stages add a simulated microcontroller (Arduino) that compiles and runs code with components connected to it.
+Extends Logic Lab (`../logic-lab`, kept simple and separate): a web logic circuit simulator where saved circuits are reused as chips, with a wave analyzer and simulated microcontrollers (Arduino Uno, ATtiny85, Raspberry Pi Pico) that compile and run code with components connected to them. The project is finished.
 
 ## Project rules
 
@@ -20,7 +20,7 @@ Extends Logic Lab (`../logic-lab`, kept simple and separate): a web logic circui
 | [Docs/extensions.md](Docs/extensions.md) | How to make and share extensions (circuit packs) |
 | [Docs/architecture.md](Docs/architecture.md) | Modules, simulation, chips, routing and storage |
 | [Docs/development.md](Docs/development.md) | Commands, tests and how to add parts or examples |
-| [TODO.md](TODO.md) | Pending work and what has not been verified |
+| [Docs/limitations.md](Docs/limitations.md) | What it does not do and what was not checked |
 
 ## Commands
 
@@ -37,5 +37,5 @@ npm run check:editor  # drives the editor in headless Edge (needs npm run dev ru
 - Run `npm test` and `npm run build`; try interface changes in a browser.
 - Pins of the built-in examples are wired by index, also in circuits users have saved: do not reorder or remove them.
 - Saved libraries live in users' browsers: keep old data loading when the model changes.
-- Update the matching document and `TODO.md`.
+- Update the matching document, and [Docs/limitations.md](Docs/limitations.md) if a limitation changes.
 - Small commits, one per topic.
