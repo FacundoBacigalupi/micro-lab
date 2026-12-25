@@ -26,28 +26,57 @@ export function chipId(type: Part['type']): string | undefined {
   return type.startsWith('chip:') ? type.slice(5) : undefined;
 }
 
-/** What `ports` holds in the place of a pin that was deleted from a saved chip. */
+/** What `ports` holds in the place of a pin that was deleted from a saved chip, when the pin's id is not known. */
 export const GAP = '';
+/** A pin deleted from a chip keeps its place as `~` and its id, so that it can come back to the same place. */
+const GONE = '~';
+
+type Slot = { part: Part | null; name: string };
 
 /**
- * The pins of a chip by number. Switches and buttons are inputs, LEDs are outputs. The order is the one the chip
- * fixes in `ports` (a pin that was deleted keeps its place as `null`), then the parts the order does not name, top
+ * The places of one side of a chip, in order: a part, or the empty place of a deleted pin (`part` is null and `name`
+ * is what `ports` holds there). The order is the one the chip fixes in `ports`, then the parts it does not name, top
  * to bottom. A chip without `ports` is ordered by position alone.
  */
-export function chipSlots(chip: ChipDef): { inputs: (Part | null)[]; outputs: (Part | null)[] } {
-  const byPosition = (a: Part, b: Part) => a.y - b.y || a.x - b.x;
+function placesOf(list: Part[], order?: string[]): Slot[] {
+  list.sort((a, b) => a.y - b.y || a.x - b.x);
+  if (!order) return list.map((part) => ({ part, name: part.id }));
+  const find = (id: string) => list.find((p) => p.id === id);
+  const used = new Set<Part>();
+  const named: Slot[] = [];
+  for (const name of order) {
+    if (name === GAP) {
+      named.push({ part: null, name });
+      continue;
+    }
+    // A part named exactly, or a deleted pin (`~id`) whose part is back; `~id` with no such part is an empty place.
+    const part = find(name) ?? (name.startsWith(GONE) ? find(name.slice(GONE.length)) : undefined);
+    if (part) {
+      if (!used.has(part)) {
+        used.add(part);
+        named.push({ part, name: part.id });
+      }
+    } else if (name.startsWith(GONE)) named.push({ part: null, name });
+    // Other names that no part has (parts removed before gaps were kept) take no place.
+  }
+  return [...named, ...list.filter((p) => !used.has(p)).map((part) => ({ part, name: part.id }))];
+}
+
+function sides(chip: ChipDef): { inputs: Slot[]; outputs: Slot[] } {
   const { parts } = chip.circuit;
-  const slots = (list: Part[], order?: string[]): (Part | null)[] => {
-    list.sort(byPosition);
-    if (!order) return list;
-    // Names in the order that no part has (parts removed before gaps were kept) take no place.
-    const named = order.flatMap((id) => (id === GAP ? [null] : list.filter((p) => p.id === id).slice(0, 1)));
-    return [...named, ...list.filter((p) => !order.includes(p.id))];
-  };
   return {
-    inputs: slots(parts.filter((p) => p.type === 'switch' || p.type === 'button'), chip.ports?.inputs),
-    outputs: slots(parts.filter((p) => p.type === 'led'), chip.ports?.outputs),
+    inputs: placesOf(parts.filter((p) => p.type === 'switch' || p.type === 'button'), chip.ports?.inputs),
+    outputs: placesOf(parts.filter((p) => p.type === 'led'), chip.ports?.outputs),
   };
+}
+
+/**
+ * The pins of a chip by number. Switches and buttons are inputs, LEDs are outputs. A pin that was deleted keeps its
+ * place as `null`.
+ */
+export function chipSlots(chip: ChipDef): { inputs: (Part | null)[]; outputs: (Part | null)[] } {
+  const { inputs, outputs } = sides(chip);
+  return { inputs: inputs.map((s) => s.part), outputs: outputs.map((s) => s.part) };
 }
 
 /** The parts inside a chip that act as its pins, in pin order, without the places left empty. */
@@ -57,17 +86,22 @@ export function chipPorts(chip: ChipDef): { inputs: Part[]; outputs: Part[] } {
 }
 
 /**
- * The pin order to store when a chip is saved again. A pin that was deleted keeps its place as an empty one, so the
- * pins after it keep their number and the wires on them (in the circuits that use the chip) stay in place; new pins go last.
+ * The pin order to store when a chip is saved again. A pin that was deleted keeps its place as an empty one that
+ * remembers its id (`~id`), so the pins after it keep their number and the wires on them (in the circuits that use the
+ * chip) stay in place, and the pin takes its place again if it comes back; new pins go last.
  */
 export function pinOrderAfterSave(old: ChipDef | undefined, circuit: Circuit): ChipDef['ports'] {
   if (!old) return undefined;
   const now = chipPorts({ id: old.id, name: '', circuit });
-  const order = (before: (Part | null)[], after: Part[]) => {
-    const kept = before.map((p) => (p && after.some((q) => q.id === p.id) ? p.id : GAP));
+  const order = (before: Slot[], after: Part[]) => {
+    const kept = before.map(({ part, name }) => {
+      // An empty place whose pin is in the circuit again gets it back.
+      if (!part) return name.startsWith(GONE) && after.some((q) => q.id === name.slice(GONE.length)) ? name.slice(GONE.length) : name;
+      return after.some((q) => q.id === part.id) ? part.id : GONE + part.id;
+    });
     return [...kept, ...after.filter((p) => !kept.includes(p.id)).map((p) => p.id)];
   };
-  const was = chipSlots(old);
+  const was = sides(old);
   return { inputs: order(was.inputs, now.inputs), outputs: order(was.outputs, now.outputs) };
 }
 

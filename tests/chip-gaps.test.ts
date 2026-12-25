@@ -47,12 +47,25 @@ describe('a deleted pin of a saved chip keeps its place', () => {
     const old = inner();
     const without = { parts: old.circuit.parts.filter((p) => p.id !== 'b' && p.id !== 'ob'), wires: [] };
     const first = pinOrderAfterSave(old, without)!;
-    expect(first).toEqual({ inputs: ['a', '', 'c'], outputs: ['oa', '', 'oc'] });
+    expect(first).toEqual({ inputs: ['a', '~b', 'c'], outputs: ['oa', '~ob', 'oc'] });
     // Saved, then a new switch is added and 'a' deleted: the gap stays, 'a' leaves one too, the new pin is last.
     const saved: ChipDef = { ...old, circuit: without, ports: first };
     const next = { parts: [...without.parts.filter((p) => p.id !== 'a'), { id: 'd', type: 'switch' as const, x: 0, y: -50 }], wires: [] };
-    expect(pinOrderAfterSave(saved, next)!.inputs).toEqual(['', '', 'c', 'd']);
+    expect(pinOrderAfterSave(saved, next)!.inputs).toEqual(['~a', '~b', 'c', 'd']);
     expect(pinOrderAfterSave(undefined, next)).toBeUndefined();
+  });
+
+  it('puts a pin back in its old place when it comes back (delete, save, undo, save)', () => {
+    const old = inner();
+    const without = { parts: old.circuit.parts.filter((p) => p.id !== 'b' && p.id !== 'ob'), wires: [] };
+    const saved: ChipDef = { ...old, circuit: without, ports: pinOrderAfterSave(old, without) };
+    // The deletion is undone: the same parts are back, at other places on the board.
+    const back = { parts: [...without.parts, { id: 'b', type: 'switch' as const, x: 0, y: 500 }, { id: 'ob', type: 'led' as const, x: 100, y: 500 }], wires: [] };
+    expect(chipPorts({ ...saved, circuit: back }).inputs.map((p) => p.id)).toEqual(['a', 'b', 'c']);
+    expect(pinOrderAfterSave(saved, back)).toEqual({ inputs: ['a', 'b', 'c'], outputs: ['oa', 'ob', 'oc'] });
+    // A chip saved before ids were kept (an empty name) still loads, and a gap that nobody fills stays a gap.
+    expect(chipSlots(inner({ ports: { inputs: ['a', '', 'c'], outputs: [] } })).inputs.map((p) => p?.id ?? null)).toEqual(['a', null, 'c', 'b']);
+    expect(chipSlots(inner({ ports: { inputs: ['a', '~zz', 'c'], outputs: [] } })).inputs.map((p) => p?.id ?? null)).toEqual(['a', null, 'c', 'b']);
   });
 });
 

@@ -48,7 +48,7 @@ The chip's own EEPROM outlives a change of program on the same board, as it does
 
 ## Chips
 
-A chip is a saved circuit referenced as `chip:<id>`, not a copy. Its pins come from its switches, buttons (inputs) and lights (outputs), ordered by position; examples fix the order with `ports` so their layout can change. Wires refer to pins by index.
+A chip is a saved circuit referenced as `chip:<id>`, not a copy. Its pins come from its switches, buttons (inputs) and lights (outputs), ordered by position; examples fix the order with `ports` so their layout can change. Wires refer to pins by index. A pin deleted from a saved chip stays in `ports` as `~<id>` (an old chip may hold `''`, an empty place with no id), so the later pins keep their number and the pin returns to the same place if it comes back (`chipSlots`, `pinOrderAfterSave`).
 
 ## Wire routing
 
