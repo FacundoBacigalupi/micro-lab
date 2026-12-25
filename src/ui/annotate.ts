@@ -15,8 +15,11 @@ interface Point {
   y: number;
 }
 
-/** Examples with more wires than this are annotated when they are opened, not when the page loads. */
+/** Examples with more wires than this are spread out less: they already have room between their parts. */
 const HEAVY = 120;
+
+/** What was annotated already: a second pass could move the notes that the first one placed. */
+const done = new WeakSet<ChipDef>();
 
 /** The room a part takes, with the name it shows under it. */
 const boxOf = (part: Part): Box => {
@@ -33,14 +36,15 @@ const stretch = (extent: number, most: number, budget: number, least: number) =>
 /**
  * Puts the frames and the notes that point on the examples that have them (`GROUPS` and `CALLOUTS`): a frame
  * is drawn around its parts, and each note goes to a free spot beside the part it explains, so that nothing
- * needs a position written by hand. Run once, after the examples are built.
+ * needs a position written by hand. It routes the wires, which takes up to a few tenths of a second for a big example,
+ * so the page asks for it when an example is shown and not when it loads. It never changes the pins of the chip.
  */
-export function annotate(defs: ChipDef[], includeHeavy = false): void {
+export function annotate(defs: ChipDef[]): void {
   for (const def of defs) {
+    if (done.has(def)) continue;
+    done.add(def);
     if (def.circuit.parts.some((p) => p.type === 'frame' || p.target)) continue;
-    // Routing every wire of a big example takes seconds: it is left for when the example is opened.
     const heavy = def.circuit.wires.length > HEAVY;
-    if (heavy && !includeHeavy) continue;
     const parts = def.circuit.parts;
     // Room for the notes: the parts of an example that has notes are spread apart from the top left corner.
     if (CALLOUTS[def.id]?.length) {

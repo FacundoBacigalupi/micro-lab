@@ -15,13 +15,19 @@ beforeAll(async () => {
   ({ CALLOUTS, GROUPS } = await import('../src/engine/annotations'));
   draw = await import('../src/ui/draw');
   const { annotate } = await import('../src/ui/annotate');
-  annotate(EXAMPLES, true);
+  annotate(EXAMPLES);
 }, 120000);
 
 const box = (part: Part) => ({ x: part.x, y: part.y, ...draw.size(part) });
 const overlap = (a: ReturnType<typeof box>, b: ReturnType<typeof box>) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 
 describe('annotated examples', () => {
+  it('are left as they are by a second pass', async () => {
+    const { annotate } = await import('../src/ui/annotate');
+    const before = JSON.stringify(EXAMPLES);
+    annotate(EXAMPLES);
+    expect(JSON.stringify(EXAMPLES) === before).toBe(true);
+  });
   it('only mention examples, parts and pins that exist', () => {
     for (const id of new Set([...Object.keys(CALLOUTS), ...Object.keys(GROUPS)])) {
       const def = EXAMPLES.find((e) => e.id === id);

@@ -31,9 +31,6 @@ import { setTheme, theme, THEMES, type Theme } from './ui/theme';
 import './themes.css';
 import './styles.css';
 
-// The examples carry frames and notes that point; they need the sizes of the parts to be placed.
-annotate(EXAMPLES);
-
 const $ = <T extends Element = HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 const board = $<SVGSVGElement>('#board');
 const scene = $<SVGGElement>('#scene');
@@ -602,8 +599,8 @@ function duplicateTab(index: number): void {
 function openChip(id: string): void {
   const chip = store.resolve(id);
   if (!chip) return;
-  // The biggest examples get their notes now, not when the page loaded.
-  if (!store.isOwn(id)) annotate([chip], true);
+  // Examples get their frames and notes the first time they are shown, not when the page loads.
+  if (!store.isOwn(id)) annotate([chip]);
   const isNewTab = !tabs.some((tab, i) => (i === active ? doc : tab.doc).chipId === id);
   open({ chipId: id, name: chip.name, circuit: structuredClone(chip.circuit), dirty: false, preview: true });
   // Examples written as sketches open with their code and serial monitor in view.
@@ -1633,16 +1630,24 @@ function release(event: PointerEvent): void {
 board.addEventListener('pointerup', release);
 board.addEventListener('pointercancel', release);
 
+/** Shows the inside of a chip of the board, live and read-only. */
+function enterChip(part: string, chip: string): void {
+  const def = store.resolve(chip);
+  // The inside of an example has its frames and notes too, when it was never opened in a tab.
+  if (def && EXAMPLES.includes(def)) annotate([def]);
+  inside.push({ part, chip });
+  coding = null;
+  selected.clear();
+  fit();
+}
+
 function click(part: Part, at?: Point): void {
   const now = performance.now();
   const double = lastClick.part === part.id && now - lastClick.time < 350;
   lastClick = { part: part.id, time: now };
   const inner = chipId(part.type);
   if (inner && double && store.resolve(inner)) {
-    inside.push({ part: part.id, chip: inner });
-    coding = null;
-    selected.clear();
-    fit();
+    enterChip(part.id, inner);
   } else if (part.type === 'note' && double && !readOnly()) {
     selected = new Set([part.id]);
     render();
@@ -1823,10 +1828,7 @@ function boardMenu(x: number, y: number, hit?: string): void {
   if (part) {
     const inner = chipId(part.type);
     if (inner && store.resolve(inner)) items.push({ label: t('enterChip'), run: () => {
-      inside.push({ part: part.id, chip: inner });
-      coding = null;
-      selected.clear();
-      fit();
+      enterChip(part.id, inner);
       render();
     } });
     if (modelOf(part.type)) {

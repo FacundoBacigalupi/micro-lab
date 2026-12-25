@@ -82,9 +82,9 @@ describe('data from files is made safe before it is drawn', () => {
         const copy = JSON.parse(JSON.stringify(example));
         expect(clean(copy), example.id).toEqual(copy);
       }
-      if (pass === 0) annotate(EXAMPLES, true);
+      if (pass === 0) annotate(EXAMPLES);
     }
-  });
+  }, 60000);
 
   it('keeps out what would stop or hang the page', () => {
     const sw = { id: 's', type: 'switch', x: 0, y: 0 };

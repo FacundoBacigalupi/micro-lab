@@ -509,6 +509,17 @@ await section('Opening chips', async () => {
     await ev(`document.activeElement && document.activeElement.blur()`);
     await key('Escape', 'Escape');
   }
+  // An example that was never opened in a tab shows its frames and notes when it is entered.
+  await menuPath('file', 'New circuit');
+  await ev(`document.querySelector('#palette [data-type="chip:ex-cpu-ram"]').click(); 1`); await wait(500);
+  const [bx, by] = await centre('#scene .part[data-part]', true);
+  await click(bx, by, 'right'); await wait(250);
+  const enterBig = await textPos('Enter the chip');
+  if (enterBig) { await click(enterBig[0], enterBig[1]); await wait(800); }
+  const notes = await ev(`document.querySelectorAll('#scene [data-part^="callout-"], #scene [data-part^="frame-"]').length`);
+  log(notes > 0, 'a big example entered without opening it first shows its frames and notes (' + notes + ')');
+  await ev(`document.activeElement && document.activeElement.blur()`);
+  await key('Escape', 'Escape');
 });
 
 await section('Touch', async () => {
