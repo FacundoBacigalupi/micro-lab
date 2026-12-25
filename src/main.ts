@@ -16,8 +16,9 @@ import { language, programErrorText, setLanguage, t, type Key } from './ui/i18n'
 import { elbow, netJunctions, route } from './ui/router';
 import { compileSketch, findAll, highlight, installCore, issuesOf, lineOf, shiftLines, type CompileIssue } from './ui/code';
 import * as store from './ui/store';
-import { drawWaves, snapToEdge, timeAt } from './ui/waves';
+import { drawWaves, namesWidth, snapToEdge, timeAt } from './ui/waves';
 import { icon, type IconName } from './ui/icons';
+import { cleanKeys, heldBy, keyFace, keyName, keysOf, keysText } from './ui/keys';
 import { closeMenu, showMenu, type MenuItem } from './ui/menu';
 import { ask, notify, promptText } from './ui/notify';
 import { busGroups, busKey, busWires, canGroup, trunkOf } from './engine/bus';
@@ -107,6 +108,10 @@ let lastClick = { part: '', time: 0 };
 const readOnly = () => inside.length > 0;
 /** A part is being held down with the pointer (the cap of an encoder): the board keeps being drawn meanwhile. */
 let held = false;
+/** What the pointer holds down on the part it is over: a bit for each key, as in `Simulator.press`. */
+let pointed = 0;
+/** The keys of the keyboard that are down and what each one holds, by its place: with Shift the letter it sends on release may be another. */
+const heldKeys = new Map<string, Map<string, number>>();
 
 function shownCircuit(): Circuit {
   const deepest = inside.at(-1);
@@ -504,6 +509,7 @@ function stash(): void {
 }
 
 function show(index: number): void {
+  releaseKeys();
   active = index;
   const tab = tabs[index];
   ({ doc, history, analyzer, coding, codeTab, codeFull } = tab);
@@ -1088,7 +1094,14 @@ function renderInspector(): void {
   const nameable = only && NAMEABLE.includes(only.type) && !readOnly();
   const gates = selectedGates();
   const screen = only && (only.type === 'oled' || only.type === 'oledspi') && !readOnly() ? only : undefined;
-  inspector.hidden = !nameable && !gates.length && !screen;
+  const keypad = only?.type === 'keypad' && !readOnly() ? only : undefined;
+  inspector.hidden = !nameable && !gates.length && !screen && !keypad;
+  $('#key-label').hidden = !(nameable && only.type === 'button');
+  if (only?.type === 'button') showKey(only);
+  $('#keys-label').hidden = !keypad;
+  const keys = $<HTMLInputElement>('#keys');
+  keys.title = t('keysTip');
+  if (keypad && document.activeElement !== keys) keys.value = keysText(keypad.keys);
   $('#rows-label').hidden = !screen;
   if (screen) $<HTMLSelectElement>('#rows').value = screen.controller ?? String(oledRows(screen.rows));
   // Only the I²C screen has an address: the SPI one is picked by its CS pin.
@@ -1110,7 +1123,7 @@ function renderInspector(): void {
     return;
   }
   if (!nameable) {
-    if (screen) $('#knob').hidden = true;
+    if (screen || keypad) $('#knob').hidden = true;
     return;
   }
   const knob = $<HTMLInputElement>('#knob');
@@ -1123,6 +1136,15 @@ function renderInspector(): void {
     input.dataset.of = only.id;
     input.value = only.type === 'note' || only.type === 'frame' ? noteText(only.label, language) : (only.label ?? '');
   }
+}
+
+/** The key of a button in its field, which waits for one while it has the focus. */
+function showKey(button: Part): void {
+  const input = $<HTMLInputElement>('#key');
+  const key = button.keys?.[0];
+  input.title = t('keyTip');
+  input.placeholder = document.activeElement === input ? t('keyPress') : t('keyNone');
+  input.value = key === undefined ? '' : key === ' ' ? t('keySpace') : keyFace(key);
 }
 
 /** The selected part, if it is an Arduino. */
@@ -1473,23 +1495,26 @@ board.addEventListener('pointerdown', (event) => {
     } else if (!selected.has(partId)) selected = new Set([partId]);
     const origins = new Map(shownCircuit().parts.filter((p) => selected.has(p.id)).map((p) => [p.id, { x: p.x, y: p.y }]));
     drag = { kind: 'move', start: at, origins, part: partId, moved: false, before: JSON.stringify(doc.circuit) };
-    if (findPart(partId)?.type === 'button' && !readOnly()) {
-      sim.setSource(partId, true);
-      record();
+    pointed = 0;
+    // The controls work inside an open chip too, where nothing is edited.
+    if (findPart(partId)?.type === 'button') {
+      pointed = 1;
+      held = true;
+      press(partId);
     }
     // A key of a keypad is held down while the pointer is.
     const keypad = findPart(partId);
-    const key = keypad?.type === 'keypad' && !readOnly() ? keypadKey(at.x - keypad.x, at.y - keypad.y) : null;
+    const key = keypad?.type === 'keypad' ? keypadKey(at.x - keypad.x, at.y - keypad.y, keypad.look) : null;
     if (key !== null) {
-      sim.press(partId, 1 << key);
+      pointed = 1 << key;
       held = true;
-      record();
+      press(partId);
     }
     // The cap of an encoder is held down while the pointer is.
-    if (findPart(partId)?.type === 'encoder' && !readOnly() && encoderZone(at.x - findPart(partId)!.x, at.y - findPart(partId)!.y) === 'push') {
-      sim.press(partId, 1);
+    if (findPart(partId)?.type === 'encoder' && encoderZone(at.x - findPart(partId)!.x, at.y - findPart(partId)!.y) === 'push') {
+      pointed = 1;
       held = true;
-      record();
+      press(partId);
     }
   } else if (wireId) {
     // A bus is picked whole.
@@ -1576,6 +1601,13 @@ board.addEventListener('pointermove', (event) => {
     drag.moved = true;
     view.x = drag.origin.x + event.clientX - drag.start.x;
     view.y = drag.origin.y + event.clientY - drag.start.y;
+  } else if (drag.kind === 'move' && pointed && findPart(drag.part)?.look === 'piano') {
+    // On a piano the pointer slides from key to key; it is moved by its edge.
+    const piano = findPart(drag.part)!;
+    const key = keypadKey(at.x - piano.x, at.y - piano.y, piano.look);
+    if (key === null || pointed === 1 << key) return;
+    pointed = 1 << key;
+    press(piano.id);
   } else if (drag.kind === 'move') {
     const dx = at.x - drag.start.x;
     const dy = at.y - drag.start.y;
@@ -1634,15 +1666,9 @@ function release(event: PointerEvent): void {
     }
   } else if (done?.kind === 'move') {
     const part = findPart(done.part);
-    if (part?.type === 'button') {
-      sim.setSource(part.id, false);
-      record();
-    }
-    if (part?.type === 'encoder' || part?.type === 'keypad') {
-      sim.press(part.id, 0);
-      held = false;
-      record();
-    }
+    pointed = 0;
+    held = false;
+    if (part?.type === 'button' || part?.type === 'encoder' || part?.type === 'keypad') press(part.id);
     if (done.moved) {
       remember(done.before);
       doc.dirty = true;
@@ -1656,8 +1682,30 @@ function release(event: PointerEvent): void {
 board.addEventListener('pointerup', release);
 board.addEventListener('pointercancel', release);
 
+/** Holds down on a part what the pointer and the keyboard hold together. */
+function press(id: string): void {
+  let mask = drag?.kind === 'move' && drag.part === id ? pointed : 0;
+  for (const parts of heldKeys.values()) mask |= parts.get(id) ?? 0;
+  if (findPart(id)?.type === 'button') sim.setSource(pathOf(id), mask !== 0);
+  else sim.press(pathOf(id), mask);
+  record();
+}
+
+/** Lets go of a key of the keyboard (by its place, `KeyboardEvent.code`), or of all of them. */
+function releaseKeys(code?: string): boolean {
+  const freed = new Set<string>();
+  for (const [held, parts] of [...heldKeys]) {
+    if (code !== undefined && held !== code) continue;
+    heldKeys.delete(held);
+    for (const id of parts.keys()) freed.add(id);
+  }
+  for (const id of freed) press(id);
+  return freed.size > 0;
+}
+
 /** Shows the inside of a chip of the board, live and read-only. */
 function enterChip(part: string, chip: string): void {
+  releaseKeys();
   const def = store.resolve(chip);
   // The inside of an example has its frames and notes too, when it was never opened in a tab.
   if (def && EXAMPLES.includes(def)) annotate([def]);
@@ -1679,11 +1727,14 @@ function click(part: Part, at?: Point): void {
     render();
     $<HTMLInputElement>('#label').focus();
     $<HTMLInputElement>('#label').select();
-  } else if (part.type === 'encoder' && at && !readOnly()) {
+  } else if (part.type === 'encoder' && at) {
     // A click on a half of the ring turns the knob one detent that way.
     const zone = encoderZone(at.x - part.x, at.y - part.y);
-    if (zone === 'left' || zone === 'right') sim.turn(part.id, zone === 'left' ? -1 : 1);
-  } else if (part.type === 'switch' && !readOnly()) {
+    if (zone === 'left' || zone === 'right') sim.turn(pathOf(part.id), zone === 'left' ? -1 : 1);
+  } else if (part.type === 'switch' && readOnly()) {
+    // Only this copy of the chip changes: the circuit it is made of is not edited.
+    sim.setSource(pathOf(part.id), !sim.pin(pathOf(part.id), 'o', 0));
+  } else if (part.type === 'switch') {
     part.on = !part.on;
     sim.setSource(part.id, part.on);
     saveDraft();
@@ -2163,12 +2214,41 @@ board.addEventListener('drop', (event) => {
 $('#crumbs').addEventListener('click', (event) => {
   const depth = (event.target as HTMLElement).dataset.depth;
   if (depth === undefined) return;
+  releaseKeys();
   inside = inside.slice(0, Number(depth));
   coding = null;
   selected.clear();
   fit();
   render();
 });
+
+// The field of a button takes the next key that is pressed as its key.
+const keyInput = $<HTMLInputElement>('#key');
+keyInput.addEventListener('keydown', (event) => {
+  const part = selected.size === 1 ? findPart([...selected][0]) : undefined;
+  if (part?.type !== 'button' || readOnly() || event.ctrlKey || event.metaKey || event.altKey) return;
+  if (event.key === 'Escape') return keyInput.blur();
+  const removes = event.key === 'Delete' || event.key === 'Backspace';
+  const name = keyName(event.key);
+  if (!removes && name === null) return;
+  event.preventDefault();
+  setKeys(part, removes ? [] : [name]);
+  keyInput.blur();
+});
+for (const type of ['focus', 'blur']) keyInput.addEventListener(type, () => renderInspector());
+$<HTMLInputElement>('#keys').addEventListener('change', (event) => {
+  const part = selected.size === 1 ? findPart([...selected][0]) : undefined;
+  if (part?.type === 'keypad' && !readOnly()) setKeys(part, keysOf((event.target as HTMLInputElement).value));
+});
+$<HTMLInputElement>('#keys').addEventListener('keydown', (event) => {
+  if (event.key === 'Enter' || event.key === 'Escape') (event.target as HTMLInputElement).blur();
+});
+function setKeys(part: Part, keys: unknown[]): void {
+  releaseKeys();
+  remember();
+  part.keys = cleanKeys(keys, part.type);
+  changed();
+}
 
 $<HTMLInputElement>('#delay').addEventListener('change', (event) => {
   const gates = selectedGates();
@@ -2782,7 +2862,36 @@ $<HTMLInputElement>('#file').addEventListener('change', async (event) => {
   input.value = '';
 });
 
+/**
+ * The focus was put where it is with the pointer. A click on an example of the panel or on a button of the bar leaves the focus there,
+ * and the keys of the board that opens must work all the same; someone who moves with the keyboard keeps its keys.
+ */
+let focusByPointer = false;
+window.addEventListener('pointerdown', () => (focusByPointer = true), true);
+
+/** Whether letters play something on this board: a key pressed next to one of them must not add a part. */
+const lettersTaken = () => shownCircuit().parts.some((part) => part.keys?.some((key) => /^\p{L}$/u.test(key)));
+
+/** Holds down the buttons that have this key; false when no part of the board takes it. */
+function pressKey(event: KeyboardEvent): boolean {
+  if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing || codeFull) return false;
+  if (document.querySelector('dialog[open], .quick, [role=dialog], [role=alertdialog], [role=menu]')) return false;
+  if (!focusByPointer && event.target instanceof HTMLElement && event.target.closest('#palette, button, summary, a[href], [role=button]')) return false;
+  if (heldKeys.has(event.code)) return true;
+  const parts = heldBy(shownCircuit().parts, event.key);
+  if (!parts.size) return false;
+  // Held down since before the board could take it: it is not a new press, nor a shortcut.
+  if (event.repeat) return true;
+  heldKeys.set(event.code, parts);
+  for (const id of parts.keys()) press(id);
+  render();
+  return true;
+}
+
 window.addEventListener('keydown', (event) => {
+  const typing = event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.matches('input, textarea, select'));
+  if (!typing && pressKey(event)) return event.preventDefault();
+  if (event.key !== 'Shift') focusByPointer = false;
   if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement || event.target instanceof HTMLSelectElement) return;
   const command = event.ctrlKey || event.metaKey;
   const key = event.key.toLowerCase();
@@ -2804,10 +2913,10 @@ window.addEventListener('keydown', (event) => {
   else if (command && event.shiftKey && key === 'x') showExtensions();
   else if (command && key === 'k') quickSearch();
   else if (command && event.shiftKey && key === 'p') quickSearch();
-  else if (!command && !event.altKey && HOTKEYS[key] && partOffered(HOTKEYS[key]) && !readOnly()) {
+  else if (!command && !event.altKey && HOTKEYS[key] && partOffered(HOTKEYS[key]) && !readOnly() && !lettersTaken()) {
     lastAdded = HOTKEYS[key];
     addPart(lastAdded, pointerAt ?? toWorld({ clientX: board.getBoundingClientRect().left + 300, clientY: board.getBoundingClientRect().top + 200 }));
-  } else if (!command && key === 'r' && lastAdded && !readOnly()) addPart(lastAdded, pointerAt ?? { x: 0, y: 0 });
+  } else if (!command && key === 'r' && lastAdded && !readOnly() && !lettersTaken()) addPart(lastAdded, pointerAt ?? { x: 0, y: 0 });
   else if (command && key === 'z' && event.shiftKey) redo();
   else if (command && key === 'z') undo();
   else if (command && key === 'y') redo();
@@ -2828,6 +2937,15 @@ window.addEventListener('keydown', (event) => {
 });
 window.addEventListener('keyup', (event) => {
   if (event.key === ' ') spaceHeld = false;
+  if (!releaseKeys(event.code)) return;
+  // A button that has the focus would take the release of the space bar as a click.
+  event.preventDefault();
+  render();
+});
+// The release of a key goes to the window that is in front by then.
+window.addEventListener('blur', () => {
+  spaceHeld = false;
+  if (releaseKeys()) render();
 });
 window.addEventListener('resize', () => render());
 
@@ -2974,7 +3092,7 @@ $('#waves').addEventListener('click', (event) => {
   const span = Number($<HTMLSelectElement>('#span').value);
   const channels = probeChannels().map(({ path, name }) => ({ name, changes: analyzer.trace(path) }));
   // Nothing has happened to the right of "now".
-  const raw = Math.min(sim.time, timeAt(event.clientX - chart.getBoundingClientRect().left, sim.time, span, chart.clientWidth));
+  const raw = Math.min(sim.time, timeAt(event.clientX - chart.getBoundingClientRect().left, sim.time, span, chart.clientWidth, namesWidth(channels)));
   // Near an edge, the cursor sticks to it.
   const time = snapToEdge(channels, raw, (span / chart.clientWidth) * 8);
   cursors = cursors.length === 1 ? [cursors[0], time] : [time];
@@ -3059,6 +3177,7 @@ store.onTabsChangedElsewhere(
       Object.assign(tab.doc, { chipId: theirs.chipId, name: theirs.name, circuit: theirs.circuit, dirty: theirs.dirty });
       const shown = tab === tabs[active];
       if (shown) {
+        heldKeys.clear();
         history = [];
         future = [];
         inside = [];

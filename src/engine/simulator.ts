@@ -263,8 +263,10 @@ export class Simulator {
     this.coupled = this.findCoupled();
     this.openDrains();
     for (const source of this.sources) {
-      if (source.part.type === 'switch') this.values[source.signal] = source.part.on ? 1 : 0;
-      else if (source.part.type === 'clock') this.values[source.signal] = this.clocks.find((c) => c.signal === source.signal)?.level ?? 0;
+      // A switch inside a chip starts off, however it was saved, and keeps where it was put.
+      if (source.part.type === 'switch') {
+        if (!source.path.includes('/')) this.values[source.signal] = source.part.on ? 1 : 0;
+      } else if (source.part.type === 'clock') this.values[source.signal] = this.clocks.find((c) => c.signal === source.signal)?.level ?? 0;
       else if (source.part.type === 'high') this.values[source.signal] = 1;
       else if (source.part.type === 'pot') {
         const level = source.part.value ?? 512;
@@ -419,7 +421,8 @@ export class Simulator {
         if (!chip || stack.has(id)) continue;
         const slots = chipSlots(chip);
         // Outer input pin drives the inner switch; inner LED drives the outer output pin. A deleted pin (a null) has nothing inside.
-        slots.inputs.forEach((inner, i) => inner && this.alias.set(`${path}/${inner.id}:o0`, `${path}:i${i}`));
+        // With nothing wired outside, the inner switch or button is a source of its own: it can be used by looking inside the chip.
+        slots.inputs.forEach((inner, i) => inner && this.alias.has(`${path}:i${i}`) && this.alias.set(`${path}/${inner.id}:o0`, `${path}:i${i}`));
         slots.outputs.forEach((inner, i) => {
           if (!inner) return;
           this.alias.set(`${path}:o${i}`, `${path}/${inner.id}:i0`);

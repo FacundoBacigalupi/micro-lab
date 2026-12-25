@@ -6,6 +6,7 @@ import { chipId, isGate, pinsOf, type Pins } from '../engine/parts';
 import type { BuiltinType, GateType, Part } from '../engine/types';
 import { CALLOUT_WIDTH, noteHeight, noteText, NOTE_WIDTH, wrapText } from '../engine/notes';
 import { language, t } from './i18n';
+import { keyFace } from './keys';
 import { chipName, resolve } from './store';
 
 export const GRID = 20;
@@ -86,6 +87,7 @@ export function size(part: Part): { w: number; h: number } {
   if (part.type === 'stepper') return { w: 200, h: 130 };
   if (part.type === 'ranger') return { w: 200, h: 110 };
   if (part.type === 'encoder') return { w: 160, h: 120 };
+  if (part.type === 'keypad' && part.look === 'piano') return { w: 340, h: 170 };
   if (part.type === 'keypad') return { w: 200, h: 150 };
   if (part.type === 'dht11') return { w: 180, h: 110 };
   if (part.type === 'oled1327') return { w: 300, h: 310 };
@@ -196,8 +198,23 @@ export function encoderZone(x: number, y: number): 'push' | 'left' | 'right' | n
 /** Where the keys of a keypad are on the part: the corner of the first one, the distance between two and the size of each. */
 export const KEYPAD_GRID = { x: 44, y: 24, pitch: 31, key: 26 };
 
+/** The keys of a keypad drawn as a piano, side by side: the white ones, and the black ones over them, which come last. */
+export const PIANO_KEYS = (() => {
+  const WHITE = 28;
+  const BLACK = 18;
+  const keys: { key: number; black: boolean; x: number; y: number; w: number; h: number }[] = [];
+  let x = 44;
+  for (let key = 0; key < 16; key++) {
+    const black = [1, 3, 6, 8, 10].includes(key % 12);
+    keys.push(black ? { key, black, x: x - BLACK / 2, y: 14, w: BLACK, h: 84 } : { key, black, x, y: 14, w: WHITE, h: 142 });
+    if (!black) x += WHITE;
+  }
+  return keys.sort((a, b) => Number(a.black) - Number(b.black));
+})();
+
 /** The key (0 to 15, by row) of a keypad that a point of the part (from its top-left corner) is on, if any. */
-export function keypadKey(x: number, y: number): number | null {
+export function keypadKey(x: number, y: number, look?: Part['look']): number | null {
+  if (look === 'piano') return PIANO_KEYS.filter((k) => x >= k.x && x < k.x + k.w && y >= k.y && y <= k.y + k.h).at(-1)?.key ?? null;
   const column = Math.floor((x - KEYPAD_GRID.x) / KEYPAD_GRID.pitch);
   const row = Math.floor((y - KEYPAD_GRID.y) / KEYPAD_GRID.pitch);
   if (column < 0 || column > 3 || row < 0 || row > 3) return null;
@@ -245,6 +262,7 @@ export function drawPart(part: Part, level: (side: 'i' | 'o', index: number) => 
   } else if (part.type === 'button') {
     svg += `<rect class="body" width="40" height="40" rx="6"/>`;
     svg += `<circle class="${level('o', 0) ? 'lit' : 'unlit'}" cx="20" cy="20" r="11"/>`;
+    if (part.keys?.[0]) svg += `<text class="key-face" x="20" y="24.5" text-anchor="middle">${escapeHtml(keyFace(part.keys[0]))}</text>`;
   } else if (part.type === 'clock') {
     svg += `<rect class="body" width="40" height="40" rx="6"/>`;
     svg += `<path class="${level('o', 0) ? 'wave lit-stroke' : 'wave'}" d="M8 27 V13 H20 V27 H32 V13"/>`;
@@ -328,10 +346,19 @@ export function drawPart(part: Part, level: (side: 'i' | 'o', index: number) => 
     svg += `<rect class="body" width="${w}" height="${h}" rx="6"/>`;
     pins.inputs.forEach((name, i) => (svg += `<text class="pin-name" x="9" y="${44 + i * GRID}">${name}</text>`));
     pins.outputs.forEach((name, i) => (svg += `<text class="pin-name" x="${w - 9}" y="${44 + i * GRID}" text-anchor="end">${name}</text>`));
-    KEYS.forEach((label, key) => {
+    if (part.look === 'piano') {
+      for (const { key, black, x, y, w: wide, h: tall } of PIANO_KEYS) {
+        const down = (extra.keys ?? 0) >> key & 1;
+        svg += `<rect data-key="${key}" class="piano ${black ? 'black' : 'white'}${down ? ' lit' : ''}" x="${x}" y="${y}" width="${wide}" height="${tall}" rx="3"/>`;
+        if (part.keys?.[key]) svg += `<text class="key-face piano ${black ? 'black' : 'white'}" x="${x + wide / 2}" y="${y + tall - 10}" text-anchor="middle">${escapeHtml(keyFace(part.keys[key]))}</text>`;
+      }
+    } else KEYS.forEach((label, key) => {
+      // The key of the keyboard that holds it, if any, leaves the corner to the label.
+      const own = part.keys?.[key];
       const x = KEYPAD_GRID.x + (key % 4) * KEYPAD_GRID.pitch;
       const y = KEYPAD_GRID.y + Math.floor(key / 4) * KEYPAD_GRID.pitch;
-      svg += `<rect class="${(extra.keys ?? 0) >> key & 1 ? 'lit' : 'unlit'}" x="${x}" y="${y}" width="${KEYPAD_GRID.key}" height="${KEYPAD_GRID.key}" rx="4"/><text class="pin-name" x="${x + KEYPAD_GRID.key / 2}" y="${y + KEYPAD_GRID.key / 2 + 4}" text-anchor="middle">${label}</text>`;
+      svg += `<rect class="${(extra.keys ?? 0) >> key & 1 ? 'lit' : 'unlit'}" x="${x}" y="${y}" width="${KEYPAD_GRID.key}" height="${KEYPAD_GRID.key}" rx="4"/><text class="pin-name" x="${x + (own ? 7 : KEYPAD_GRID.key / 2)}" y="${y + (own ? 11 : KEYPAD_GRID.key / 2 + 4)}" text-anchor="middle">${label}</text>`;
+      if (own) svg += `<text class="key-face small" x="${x + KEYPAD_GRID.key - 3}" y="${y + KEYPAD_GRID.key - 4}" text-anchor="end">${escapeHtml(keyFace(own))}</text>`;
     });
   } else if (part.type === 'encoder') {
     svg += `<rect class="body" width="${w}" height="${h}" rx="6"/>`;

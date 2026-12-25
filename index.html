@@ -48,6 +48,8 @@
           <nav id="crumbs"></nav>
           <div id="inspector" hidden>
             <label id="name-label"><span data-text="name"></span> <input id="label" maxlength="12" /></label>
+            <label id="key-label"><span data-text="keyLabel"></span> <input id="key" readonly autocomplete="off" /></label>
+            <label id="keys-label"><span data-text="keysLabel"></span> <input id="keys" maxlength="16" autocomplete="off" spellcheck="false" /></label>
             <label id="delay-label"><span data-text="gateDelayLabel"></span> <input id="delay" type="number" min="0" step="1" /></label>
             <label id="rows-label"><span data-text="screenSize"></span> <select id="rows"><option value="64">128×64</option><option value="32">128×32</option><option value="48">64×48</option><option value="sh1106">128×64 SH1106</option><option value="ssd1309">128×64 SSD1309</option><option value="ssd1305">128×64 SSD1305</option></select></label>
             <label id="address-label"><span data-text="oledAddress"></span> <select id="address"><option value="60">0x3C</option><option value="61">0x3D</option></select></label>

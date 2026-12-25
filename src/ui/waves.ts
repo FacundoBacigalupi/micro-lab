@@ -7,14 +7,31 @@ export interface Channel {
 }
 
 const ROW = 34;
+/** The room for the names: as much as the longest one needs, between these two. */
 const NAMES_WIDTH = 70;
+const NAMES_MOST = 190;
+/** About how wide a letter of a name is, and the space around the name. */
+const LETTER = 7.5;
+const AROUND = 18;
 const AXIS = 16;
 
+/** How much of the chart, from its left edge, the names of the channels take. */
+export const namesWidth = (channels: Channel[]): number => Math.min(NAMES_MOST, Math.max(NAMES_WIDTH, ...channels.map(({ name }) => [...name].length * LETTER + AROUND)));
+
+/** A name that fits in `width`: the middle goes, since the probe is at the end and the chip it is in at the start. */
+export function shortName(name: string, width: number): string {
+  const letters = [...name];
+  const most = Math.floor((width - AROUND) / LETTER);
+  if (letters.length <= most) return name;
+  const end = Math.min(letters.length - name.lastIndexOf('.'), most >> 1);
+  return `${letters.slice(0, most - 1 - end).join('').trimEnd()}…${letters.slice(-end).join('')}`;
+}
+
 /** Simulated time under the horizontal position `x` of the chart. */
-export function timeAt(x: number, now: number, span: number, width: number): number {
+export function timeAt(x: number, now: number, span: number, width: number, names = NAMES_WIDTH): number {
   const start = Math.max(0, now - span);
-  const plot = Math.max(10, width - NAMES_WIDTH - 10);
-  return start + ((x - NAMES_WIDTH) / plot) * span;
+  const plot = Math.max(10, width - names - 10);
+  return start + ((x - names) / plot) * span;
 }
 
 /** The edge of any channel nearest to `time`, if it is within `reach` milliseconds. */
@@ -35,8 +52,9 @@ export function snapToEdge(channels: Channel[], time: number, reach: number): nu
 /** SVG contents of the analyzer: one square wave per channel, newest on the right; `cursors` are drawn as vertical lines. */
 export function drawWaves(channels: Channel[], now: number, span: number, width: number, cursors: number[] = []): { svg: string; height: number } {
   const start = Math.max(0, now - span);
-  const plot = Math.max(10, width - NAMES_WIDTH - 10);
-  const x = (time: number) => NAMES_WIDTH + ((time - start) / span) * plot;
+  const names = namesWidth(channels);
+  const plot = Math.max(10, width - names - 10);
+  const x = (time: number) => names + ((time - start) / span) * plot;
   const height = channels.length * ROW + AXIS;
   let svg = '';
 
@@ -84,7 +102,7 @@ export function drawWaves(channels: Channel[], now: number, span: number, width:
     }
     flush();
     if (path) path += ` H${x(now)}`;
-    svg += `<text class="channel" x="8" y="${row * ROW + 22}">${escapeHtml(name)}</text><path class="wave-line" d="${path}"/>`;
+    svg += `<text class="channel" x="8" y="${row * ROW + 22}">${escapeHtml(shortName(name, names))}<title>${escapeHtml(name)}</title></text><path class="wave-line" d="${path}"/>`;
   });
   cursors.forEach((time, i) => {
     if (time < start || time > start + span) return;

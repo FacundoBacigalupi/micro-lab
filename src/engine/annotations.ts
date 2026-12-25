@@ -172,6 +172,18 @@ export const CALLOUTS: Record<string, Callout[]> = {
     c('ro2', 'Multiplexores: cada uno elige, según el contador de programa, el bit de la palabra que se lee entre los ocho de su columna.', 'Multiplexers: each one picks, from the program counter, the bit of the word being read among the eight of its column.', 'right'),
     c('ram0', 'Palabra 0 de la RAM: un registro de 4 bits que toma el acumulador al guardar.', 'Word 0 of the RAM: a 4-bit register that takes the accumulator when storing.', 'right'),
   ],
+  'ex-fibonacci': [
+    c('ON', 'El único que hay que tocar: deja pasar el reloj.', 'The only one to touch: it lets the clock through.', 'top'),
+    c('acc', 'Acumulador: el número de ahora.', 'Accumulator: the number of the moment.', 'top'),
+    c('ram0', 'RAM: los dos últimos números de la serie.', 'RAM: the last two numbers of the series.', 'top'),
+    c('b', 'Una nota por número: cuanto más grande, más aguda.', 'A note for each number: the bigger, the higher.', 'bottom'),
+  ],
+  'ex-piano': [
+    c('SONG', 'Prendido: toca la canción. Apagado: tocás vos.', 'On: it plays the song. Off: you play.', 'left'),
+    c('k', 'El piano: tocá con el mouse (también deslizando) o con la letra escrita en cada tecla.', 'The piano: play with the mouse (sliding works too) or with the letter written on each key.', 'top'),
+    c('l', 'La nota que suena y su frecuencia.', 'The note that sounds and its frequency.', 'top'),
+    c('b', 'Zumbador: suena al tono de los pulsos de D10.', 'Buzzer: it sounds at the pitch of the pulses of D10.', 'bottom'),
+  ],
   'ex-blink': [
     c('u', 'Arduino Uno: un microcontrolador, una computadora chica que corre un programa y maneja sus pines. Clic derecho → Editar código.', 'Arduino Uno: a microcontroller, a small computer that runs a program and drives its pins. Right click → Edit code.', 'left'),
     c('u:D13', 'Pin 13: el programa lo prende y lo apaga. Es una salida.', 'Pin 13: the program turns it on and off. It is an output.', 'right'),
@@ -354,9 +366,9 @@ export const CALLOUTS: Record<string, Callout[]> = {
     c('u:A4,A5', 'A4 es SDA y A5 es SCL, el bus I²C del Arduino.', 'A4 is SDA and A5 is SCL, the I²C bus of the Arduino.', 'left'),
   ],
   'ex-breakout': [
-    c('LEFT', 'Botón IZQUIERDA (D2): mientras lo mantenés apretado la paleta va hacia la izquierda.', 'LEFT button (D2): while you hold it the paddle moves to the left.', 'top'),
-    c('RIGHT', 'Botón DERECHA (D3): mueve la paleta hacia la derecha.', 'RIGHT button (D3): it moves the paddle to the right.', 'left'),
-    c('LAUNCH', 'Botón LANZAR (D4): suelta la pelota, que espera sobre la paleta.', 'LAUNCH button (D4): it releases the ball, which waits on the paddle.', 'bottom'),
+    c('LEFT', 'Botón IZQUIERDA (D2, tecla ←): mientras lo mantenés apretado la paleta va hacia la izquierda.', 'LEFT button (D2, key ←): while you hold it the paddle moves to the left.', 'top'),
+    c('RIGHT', 'Botón DERECHA (D3, tecla →): mueve la paleta hacia la derecha.', 'RIGHT button (D3, key →): it moves the paddle to the right.', 'left'),
+    c('LAUNCH', 'Botón LANZAR (D4, barra espaciadora): suelta la pelota, que espera sobre la paleta.', 'LAUNCH button (D4, space bar): it releases the ball, which waits on the paddle.', 'bottom'),
     c('d', 'La pantalla OLED de 128×64: 80 ladrillos, la paleta y la pelota. Se dibuja con puntos sueltos, como en el ejemplo de los puntos.', 'The 128×64 OLED: 80 bricks, the paddle and the ball. It is drawn with single dots, as in the dots example.', 'top'),
     c('buzz', 'El buzzer (D8): un tono corto en cada rebote y uno grave cuando se pierde una vida.', 'The buzzer (D8): a short tone at every bounce and a low one when a life is lost.', 'bottom'),
     c('lvl', 'El nivel, en binario, en D9 a D12. Al romper todos los ladrillos sube y la pelota va más rápido.', 'The level, in binary, on D9 to D12. When every brick is gone it goes up and the ball gets faster.', 'top'),

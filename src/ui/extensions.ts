@@ -38,8 +38,8 @@ const BUILT_IN: Extension[] = [
     parts: ['not', 'and', 'or', 'nand', 'nor', 'xor', 'xnor'],
     examples: [
       { id: 'math', title: 'arithmetic', ids: ['half-adder', 'full-adder', 'adder-4', 'mux-4', 'mux-8', 'decoder-2', 'alu-bit', 'alu-4'] },
-      { id: 'memory', title: 'memory', ids: ['sr-latch', 'd-latch', 'd-flip-flop', 'register-4', 'shift-4', 'ram-4', 'counter-4', 'waves'] },
-      { id: 'computer', title: 'computer', ids: ['rom-8', 'cpu', 'cpu-jump', 'cpu-ram', 'cpu-pc', 'cpu-control', 'cpu-operands'] },
+      { id: 'memory', title: 'memory', ids: ['sr-latch', 'd-latch', 'd-flip-flop', 'register-4', 'register-8', 'shift-4', 'ram-4', 'counter-4', 'waves'] },
+      { id: 'computer', title: 'computer', ids: ['rom-8', 'cpu', 'cpu-jump', 'cpu-ram', 'cpu-pc', 'cpu-control', 'cpu-operands', 'rom-fibonacci', 'cpu-sum-8', 'cpu-carry'] },
       { id: 'timing', title: 'timing', ids: ['ring'] },
     ],
   },
@@ -50,7 +50,7 @@ const BUILT_IN: Extension[] = [
     name: 'extArduino',
     description: 'extArduinoText',
     parts: ['arduino'],
-    examples: [{ id: 'arduino', title: 'arduinoExamples', ids: ['blink', 'binary', 'echo', 'knob', 'serial', 'fade', 'servo', 'matrix', 'lcd', 'buzzer', 'oled', 'oled-spi', 'oled-pixels', 'oled-scroll', 'oled-small', 'oled-64x48', 'oled-sh1106', 'thermo', 'rtc', 'eeprom', 'shift', 'stepper', 'ranger', 'encoder', 'keypad', 'dht11', 'oled-gray', 'breakout'] }],
+    examples: [{ id: 'arduino', title: 'arduinoExamples', ids: ['blink', 'binary', 'echo', 'knob', 'serial', 'fade', 'servo', 'matrix', 'lcd', 'buzzer', 'piano', 'fibonacci', 'oled', 'oled-spi', 'oled-pixels', 'oled-scroll', 'oled-small', 'oled-64x48', 'oled-sh1106', 'thermo', 'rtc', 'eeprom', 'shift', 'stepper', 'ranger', 'encoder', 'keypad', 'dht11', 'oled-gray', 'breakout'] }],
   },
   { id: 'analyzer', name: 'extAnalyzer', description: 'extAnalyzerText', parts: ['probe'], examples: [] },
   {

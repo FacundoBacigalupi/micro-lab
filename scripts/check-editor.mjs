@@ -771,7 +771,8 @@ await section('Code editor and serial monitor', async () => {
   let accept = true;
   listeners.push((d) => {
     if (d.method === 'Page.javascriptDialogOpening') { dialogs.push(d.params.message); send('Page.handleJavaScriptDialog', { accept }); }
-    if (d.method === 'Fetch.requestPaused') {
+    // Only the compiler's: a later section stops requests of its own, and this would let them through.
+    if (d.method === 'Fetch.requestPaused' && d.params.request.url.includes('/api/')) {
       const url = d.params.request.url;
       const reply = answers.shift();
       if (reply && /\/api\/(compile|core)/.test(url)) send('Fetch.fulfillRequest', { requestId: d.params.requestId, responseCode: 200, responseHeaders: [{ name: 'Content-Type', value: 'application/json' }], body: Buffer.from(JSON.stringify(reply)).toString('base64') });
@@ -1070,6 +1071,111 @@ await section('Matrix keypad', async () => {
   await mouse('mouseReleased', gap[0] - 40, gap[1], 'left', 0);
 });
 
+await section('Keys of the keyboard on buttons', async () => {
+  await openExample('ex-breakout');
+  await wait(600);
+  const press = (type, k, code) => send('Input.dispatchKeyEvent', { type, key: k, code, ...(type === 'keyDown' && k.length === 1 ? { text: k } : {}) });
+  const lit = (id) => ev(`!!document.querySelector('#scene [data-part="${id}"] circle.lit')`);
+  const parts = () => ev(`document.querySelectorAll('#scene [data-part]').length`);
+  const view = () => ev(`document.querySelector('#scene').getBoundingClientRect().x`);
+  // The focus is left where a click on the example leaves it: on a button of the panel.
+  await ev(`document.querySelector('#palette button.item').dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); document.querySelector('#palette button.item').focus(); 1`);
+  const count = await parts();
+  await press('keyDown', 'ArrowLeft', 'ArrowLeft'); await press('keyDown', ' ', 'Space'); await wait(200);
+  log((await lit('LEFT')) && (await lit('LAUNCH')) && !(await lit('RIGHT')), 'the left arrow and space hold LEFT and LAUNCH together');
+  await press('keyUp', 'ArrowLeft', 'ArrowLeft'); await wait(150);
+  log(!(await lit('LEFT')) && (await lit('LAUNCH')), 'letting go of the arrow lets go of LEFT only');
+  await ev(`window.dispatchEvent(new Event('blur')); 1`); await wait(150);
+  log(!(await lit('LAUNCH')), 'leaving the window lets go of the keys');
+  await press('keyUp', ' ', 'Space'); await wait(100);
+  log((await parts()) === count, 'and no key opened or added anything (' + (await parts()) + ')');
+  // Giving another key, one that is a shortcut, to the button.
+  const [x, y] = await centre('#scene [data-part="LEFT"]');
+  await click(x, y);
+  log((await ev(`document.querySelector('#key-label').hidden`)) === false && (await ev(`document.querySelector('#key').value`)) === '←', 'the selected button shows its key');
+  let field = await centre('#key');
+  await click(field[0], field[1]);
+  await key('a', 'KeyA'); await wait(200);
+  log((await ev(`document.querySelector('#key').value`)) === 'A', 'the field takes the key that is pressed');
+  await press('keyDown', 'a', 'KeyA'); await wait(150);
+  log((await lit('LEFT')) && (await parts()) === count, 'the new key holds the button, and its shortcut adds no part');
+  await press('keyUp', 'a', 'KeyA'); await wait(150);
+  await press('keyDown', 'ArrowLeft', 'ArrowLeft'); await wait(150);
+  log(!(await lit('LEFT')), 'the old key does nothing');
+  await press('keyUp', 'ArrowLeft', 'ArrowLeft');
+  await key('z', 'KeyZ', 2); await wait(200);
+  await press('keyDown', 'ArrowLeft', 'ArrowLeft'); await wait(150);
+  log(await lit('LEFT'), 'undo brings the old key back');
+  await press('keyUp', 'ArrowLeft', 'ArrowLeft');
+  // Typing in a field presses nothing.
+  await click(x, y);
+  await ev(`document.querySelector('#label').focus(); 1`);
+  log((await ev(`document.activeElement.id`)) === 'label', 'the field of the name has the focus');
+  await press('keyDown', 'ArrowRight', 'ArrowRight'); await wait(150);
+  log(!(await lit('RIGHT')), 'a key typed in a field does not press a button');
+  await press('keyUp', 'ArrowRight', 'ArrowRight');
+  await ev(`document.activeElement.blur(); 1`);
+
+  await openExample('ex-piano');
+  await wait(1500);
+  const on = () => ev(`[...document.querySelectorAll('#scene [data-part="k"] rect.piano.lit')].map((r) => r.dataset.key).join()`);
+  await press('keyDown', 'k', 'KeyK'); await wait(700);
+  log((await on()) === '12', 'K holds the thirteenth key of the piano (' + (await on()) + ')');
+  const said = await ev(`document.querySelector('#scene [data-part="l"]').textContent`);
+  log(/523/.test(said), 'and the screen shows the C of the second octave (' + said + ')');
+  await press('keyUp', 'k', 'KeyK'); await wait(200);
+  log((await on()) === '', 'letting go of it lets go of the key');
+  const pianoParts = await parts();
+  await key('n', 'KeyN'); await wait(150);
+  log((await parts()) === pianoParts, 'a letter next to the ones that play adds no part');
+  const [ax, ay] = await centre('#scene [data-key="0"]'); const [bx] = await centre('#scene [data-key="4"]');
+  const place0 = await ev(`document.querySelector('#scene [data-part="k"]').getAttribute('transform')`);
+  await mouse('mousePressed', ax, ay + 20, 'left', 1); await wait(200);
+  const firstKey = await on();
+  await mouse('mouseMoved', bx, ay + 20, 'left', 1); await wait(200);
+  log(firstKey === '0' && (await on()) === '4', 'the mouse plays, and slides from key to key (' + firstKey + ' to ' + (await on()) + ')');
+  await mouse('mouseReleased', bx, ay + 20, 'left', 0); await wait(200);
+  log((await on()) === '' && (await ev(`document.querySelector('#scene [data-part="k"]').getAttribute('transform')`)) === place0, 'and the piano stays where it was');
+  const [kx, ky, , kh] = await centre('#scene [data-part="k"]');
+  await click(kx, ky - kh / 2 + 6);
+  log((await ev(`document.querySelector('#keys').value`)) === 'AWSEDFTGYHUJKOLP', 'the selected keypad shows its sixteen keys');
+  await ev(`(()=>{const e=document.querySelector('#keys');e.value='1 3';e.dispatchEvent(new Event('change'));})()`); await wait(200);
+  await press('keyDown', '3', 'Digit3'); await wait(200);
+  log((await on()) === '2', 'other keys can be written for it, with a space for none (' + (await on()) + ')');
+  await press('keyUp', '3', 'Digit3');
+});
+
+await section('Playing inside a chip', async () => {
+  const circuit = { parts: [{ id: 'g', type: 'chip:ex-breakout', x: 0, y: 0 }], wires: [] };
+  await ev(`localStorage.setItem('micro-lab.tabs', ${JSON.stringify(JSON.stringify({ docs: [{ chipId: null, name: 'g', dirty: true, tabId: 't0', circuit }], active: 0 }))}); 1`);
+  await send('Page.navigate', { url: new globalThis.URL('icon.png', PAGE).href }); await wait(300);
+  await ev(`localStorage.setItem('micro-lab.tabs', ${JSON.stringify(JSON.stringify({ docs: [{ chipId: null, name: 'g', dirty: true, tabId: 't0', circuit }], active: 0 }))}); 1`);
+  await send('Page.navigate', { url: PAGE }); await ready(); await wait(500);
+  const [x, y] = await centre('#scene [data-part="g"]');
+  await mouse('mousePressed', x, y, 'left', 1); await mouse('mouseReleased', x, y, 'left', 0);
+  await mouse('mousePressed', x, y, 'left', 1); await mouse('mouseReleased', x, y, 'left', 0); await wait(900);
+  const lit = (id) => ev(`!!document.querySelector('#scene [data-part="${id}"] circle.lit')`);
+  const picture = () => ev(`document.querySelector('#scene [data-part="d"]')?.innerHTML`);
+  const before = await picture();
+  log(!!before, 'a double click enters the game placed as a chip');
+  const down = (type, k, code) => send('Input.dispatchKeyEvent', { type, key: k, code });
+  await down('keyDown', 'ArrowLeft', 'ArrowLeft'); await wait(500);
+  log(await lit('LEFT'), 'the left arrow holds LEFT inside the chip');
+  await down('keyUp', 'ArrowLeft', 'ArrowLeft'); await wait(200);
+  log(!(await lit('LEFT')) && (await picture()) !== before, 'and the paddle moved');
+  const [rx, ry] = await centre('#scene [data-part="RIGHT"]');
+  await mouse('mousePressed', rx, ry, 'left', 1);
+  // The paddle gets to the edge in less than a second: several pictures on the way.
+  const seen = new Set();
+  for (let i = 0; i < 12; i++) { seen.add(await picture()); await sleep(50); }
+  const held = await lit('RIGHT');
+  log(held && seen.size > 3, 'the mouse holds RIGHT too, and the screen goes on while it is held (' + held + ', ' + seen.size + ' pictures)');
+  await mouse('mouseReleased', rx, ry, 'left', 0); await wait(200);
+  log(!(await lit('RIGHT')), 'and lets go of it');
+  const names = await ev(`(()=>{const line=document.querySelector('#waves .wave-line').getBBox().x;return [...document.querySelectorAll('#waves text.channel')].map(e=>[e.firstChild.data,e.getBBox().x+e.getBBox().width<=line])})()`);
+  log(names?.length === 2 && names.every(([, fits]) => fits), 'the long names of the channels do not run over the waves (' + names?.map(([n]) => n).join(', ') + ')');
+});
+
 await section('DHT11 sensor', async () => {
   await fresh();
   if (!(await openExample('ex-dht11'))) return;
@@ -1316,11 +1422,12 @@ await section('Windows, dialogs, menus and tabs', async () => {
 
   // When the app cannot start the page says so and offers to reset the board; the button brings it back.
   await send('Fetch.enable', { patterns: [{ urlPattern: '*main*', resourceType: 'Script' }] });
-  const block = (d) => { if (d.method === 'Fetch.requestPaused') send('Fetch.failRequest', { requestId: d.params.requestId, errorReason: 'Failed' }); };
+  let blocked = 0;
+  const block = (d) => { if (d.method === 'Fetch.requestPaused' && ++blocked) send('Fetch.failRequest', { requestId: d.params.requestId, errorReason: 'Failed' }); };
   listeners.push(block);
   await send('Page.navigate', { url: PAGE });
   for (let i = 0; i < 160 && !(await ev(`!!document.querySelector('[role=alert] button')`).catch(() => false)); i++) await sleep(250);
-  log(await ev(`!!document.querySelector('[role=alert] button')`), 'when the app cannot start, the page says so and offers a reset');
+  log(await ev(`!!document.querySelector('[role=alert] button')`), 'when the app cannot start, the page says so and offers a reset (' + blocked + ' requests blocked)');
   listeners.splice(listeners.indexOf(block), 1);
   await send('Fetch.disable');
   await ev(`document.querySelector('[role=alert] button')?.click(); 1`).catch(() => {});

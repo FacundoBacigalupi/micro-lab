@@ -100,6 +100,26 @@ export const NOTES: Record<string, Text[]> = {
     { es: 'Computador con memoria: 8 palabras de programa (los 56 interruptores de la izquierda, cambialos mientras corre: cada columna es un bit de las ocho palabras), 4 palabras de RAM y un acumulador. Es el más grande de la serie.', en: 'Computer with memory: 8 words of program (the 56 switches on the left, change them while it runs: each column is one bit of the eight words), 4 words of RAM and an accumulator. It is the biggest of the series.' },
     { es: 'Una palabra tiene 7 bits: tres de operación y cuatro de número. 000 carga, 001 suma, 010 guarda el acumulador en la RAM, 011 suma una palabra de la RAM, 100 salta y 101 salta si no es cero. El de fábrica guarda 3 y 7 en la RAM, los suma, guarda el resultado y vuelve a empezar. El reloj es lento a propósito: con retardo en las compuertas, bajá la frecuencia si el número sale cualquiera.', en: 'A word has 7 bits: three of operation and four of number. 000 loads, 001 adds, 010 stores the accumulator in the RAM, 011 adds a word of the RAM, 100 jumps and 101 jumps if it is not zero. The built-in one stores 3 and 7 in the RAM, adds them, stores the result and starts over. The clock is slow on purpose: with gate delay, lower the frequency if the number comes out wrong.' },
   ],
+  'ex-fibonacci': [
+    { es: 'Prendé el interruptor ON y mirá: una computadora de 8 bits hecha solo con compuertas calcula la serie de Fibonacci (cada número es la suma de los dos anteriores) y un Arduino la muestra y la toca.', en: 'Turn on the ON switch and watch: an 8-bit computer made only of gates works out the Fibonacci series (each number is the sum of the two before it) and an Arduino shows it and plays it.' },
+    { es: 'El programa (doble clic en su chip para verlo): 0 carga 1 · 1 guarda en RAM 1 · 2 guarda en RAM 0 · 3 suma RAM 1 · 4 guarda en RAM 1 · 5 suma RAM 0 · 6 si no se pasó, salta a 2 · 7 salta a 0.', en: 'The program (double click its chip to see it): 0 load 1 · 1 store in RAM 1 · 2 store in RAM 0 · 3 add RAM 1 · 4 store in RAM 1 · 5 add RAM 0 · 6 if it did fit, jump to 2 · 7 jump to 0.' },
+    { es: 'Con 8 bits se llega hasta 255: después del 233 la suma se pasa, se prende OVER y la serie vuelve a empezar desde 1.', en: '8 bits reach 255: after 233 the sum goes over, OVER turns on and the series starts again from 1.' },
+  ],
+  'ex-rom-fibonacci': [
+    { es: 'Una memoria de solo lectura de 8 palabras de 7 bits: la dirección A2 A1 A0 prende una de ocho líneas, y cada salida junta con OR las líneas de las palabras que tienen ese bit en 1.', en: 'A read-only memory of 8 words of 7 bits: the address A2 A1 A0 turns on one of eight lines, and each output joins with ORs the lines of the words that have that bit set.' },
+    { es: 'o2 a o0 son la operación y d3 a d0 el número. Contá con A0, A1 y A2 para leer el programa entero.', en: 'o2 to o0 are the operation and d3 to d0 the number. Count with A0, A1 and A2 to read the whole program.' },
+  ],
+  'ex-cpu-sum-8': [
+    { es: 'Suma dos números de 8 bits: el acumulador (A, solo si keep es 1) y otro, que puede ser el número del programa (d, con imm) o una palabra de la RAM (con mem).', en: 'Adds two 8-bit numbers: the accumulator (A, only if keep is 1) and another one, which can be the number in the program (d, with imm) or a word of the RAM (with mem).' },
+    { es: 'd0 elige la palabra: M (RAM 0) o N (RAM 1). C es el acarreo: se prende si el resultado pasa de 255.', en: 'd0 picks the word: M (RAM 0) or N (RAM 1). C is the carry: it turns on if the result goes over 255.' },
+  ],
+  'ex-cpu-carry': [
+    { es: 'Recuerda si la última suma se pasó de 255. Solo mira cuando se suma algo (imm o mem) y el reloj sube.', en: 'Remembers whether the last sum went over 255. It only looks when something is added (imm or mem) and the clock rises.' },
+    { es: 'over es 1 si se pasó y fits es 1 si entró: el salto condicional del programa usa fits.', en: 'over is 1 if it did and fits is 1 if it did not: the conditional jump of the program uses fits.' },
+  ],
+  'ex-register-8': [
+    { es: 'Dos registros de 4 bits con el mismo reloj: cuando CLK sube, los ocho bits de D pasan a Q.', en: 'Two 4-bit registers with the same clock: when CLK rises, the eight bits of D go to Q.' },
+  ],
   'ex-mux-8': [
     { es: 'Multiplexor 8 a 1: elige cuál de las ocho entradas I0 a I7 sale por Y.', en: '8-to-1 multiplexer: picks which of the eight inputs I0 to I7 comes out of Y.' },
     { es: 'Son dos multiplexores de 4 a 1 (uno para I0 a I3 y otro para I4 a I7) y una última elección entre los dos con S2.', en: 'It is two 4-to-1 multiplexers (one for I0 to I3 and one for I4 to I7) and a last choice between the two with S2.' },
@@ -201,6 +221,11 @@ export const NOTES: Record<string, Text[]> = {
     { es: 'A diferencia de I²C no hay dirección: la pantalla escucha cuando CS está en bajo. El pin DC dice si el byte que llega es una orden o un dato de imagen.', en: 'Unlike I²C there is no address: the screen listens while CS is low. The DC pin says whether the byte that arrives is a command or picture data.' },
     { es: 'El programa y el dibujo son los del ejemplo de I²C; solo cambian las dos funciones que mandan los bytes.', en: 'The sketch and the drawing are those of the I²C example; only the two functions that send the bytes change.' },
   ],
+  'ex-piano': [
+    { es: 'Un piano: las teclas blancas son las letras A S D F G H J K L (do, re, mi, fa, sol, la, si, do, re), y las negras W E T Y U O P. También se toca con el mouse. Suena una nota por vez, la última que apretaste. Por dentro es un teclado matricial de 4×4.', en: 'A piano: the white keys are the letters A S D F G H J K L (C, D, E, F, G, A, B, C, D), and the black ones W E T Y U O P. The mouse plays it too. One note sounds at a time, the last one you pressed. Inside it is a 4×4 matrix keypad.' },
+    { es: 'Prendé SONG y toca sola el Himno a la Alegría, de Beethoven. Tocá la página una vez para activar el sonido.', en: 'Turn on SONG and it plays the Ode to Joy, by Beethoven, by itself. Click the page once to turn the sound on.' },
+    { es: 'Para escribir tu canción: clic derecho en el Arduino → Editar código, cambiá las letras de SONG (C D E F G A B son do re mi fa sol la si) y compilá.', en: 'To write your own song: right click the Arduino → Edit code, change the letters of SONG (C D E F G A B) and compile.' },
+  ],
   'ex-oled': [
     { es: 'Una pantalla OLED de 128×64 puntos, controlada con el chip SSD1306, en el bus I²C del Arduino: SDA en A4 y SCL en A5.', en: 'A 128×64 dot OLED screen, driven by the SSD1306 chip, on the I²C bus of the Arduino: SDA on A4 and SCL on A5.' },
     { es: 'El programa le habla con la librería Wire: le manda comandos (encender, modo de direcciones) y luego los bytes de cada columna de 8 puntos.', en: 'The sketch talks to it with the Wire library: it sends commands (turn on, addressing mode) and then the bytes of each 8-dot column.' },
@@ -261,7 +286,7 @@ export const NOTES: Record<string, Text[]> = {
     { es: 'Arriba, dieciséis barras, una por cada nivel de gris, y una rampa en diagonal; abajo, un disco que se apaga hacia los bordes. El programa sube y baja el contraste (comando 0x81): la pantalla «respira».', en: 'At the top, sixteen bars, one for each level of gray, and a diagonal ramp; below, a disc that fades towards its edges. The sketch raises and lowers the contrast (command 0x81): the screen "breathes".' },
   ],
   'ex-breakout': [
-    { es: 'Una consola de juegos con un Arduino Uno: un Breakout (rompe ladrillos) en la pantalla OLED. Mantené IZQUIERDA y DERECHA para mover la paleta y apretá LANZAR para soltar la pelota.', en: 'A game console on an Arduino Uno: a Breakout (brick breaker) on the OLED screen. Hold LEFT and RIGHT to move the paddle and press LAUNCH to release the ball.' },
+    { es: 'Una consola de juegos con un Arduino Uno: un Breakout (rompe ladrillos) en la pantalla OLED. Las flechas ← y → mueven la paleta y la barra espaciadora suelta la pelota (o con el mouse, los botones IZQUIERDA, DERECHA y LANZAR).', en: 'A game console on an Arduino Uno: a Breakout (brick breaker) on the OLED screen. The arrows ← and → move the paddle and the space bar releases the ball (or the LEFT, RIGHT and LAUNCH buttons, with the mouse).' },
     { es: 'La imagen vive en un buffer de 1 KB (la mitad de la memoria del Uno). El programa solo manda por I²C los bytes que cambiaron, y por eso el bus de 100 kHz alcanza para jugar.', en: 'The picture lives in a 1 KB buffer (half the memory of the Uno). The sketch only sends the bytes that changed over I²C, which is why the 100 kHz bus is fast enough to play.' },
     { es: 'Tres luces muestran las vidas que quedan, el dígito hexadecimal es el nivel (la pelota va más rápido en cada uno) y el buzzer suena con cada rebote.', en: 'Three lights show the lives left, the hex digit is the level (the ball gets faster on each one) and the buzzer sounds at every bounce.' },
     { es: 'Ideas: agregá un puntaje con un display de 7 segmentos, un pote para mover la paleta, un segundo jugador, o cambiá la pantalla por una de otro tamaño. Doom no entra en un ATmega328P (32 KB de programa, 2 KB de memoria), pero juegos como este sí.', en: 'Ideas: add a score on a 7-segment display, a knob to move the paddle, a second player, or swap the screen for another size. Doom does not fit an ATmega328P (32 KB of program, 2 KB of memory), but games like this one do.' },

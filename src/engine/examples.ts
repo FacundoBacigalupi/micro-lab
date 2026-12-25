@@ -200,11 +200,14 @@ const waves = chip('ex-waves', 'Ondas del contador', [
   ['Q2', 'probe', 'f2'],
 ]);
 
+/** The outputs of the program memory of the minimal computer: bit 4 of a word is the operation; bits 0 to 3 are the data. */
+const OP_AND_DATA: [string, number][] = [['op', 4], ['D0', 0], ['D1', 1], ['D2', 2], ['D3', 3]];
+
 /**
- * A read-only memory of eight words of five bits (an operation bit and four of data), made of gates:
- * the address is decoded into eight lines and each output is the OR of the lines whose word has that bit.
+ * A read-only memory of eight words, made of gates: the address is decoded into eight lines and each output (a name and the
+ * bit of the word it shows) is the OR of the lines whose word has that bit.
  */
-function rom(id: string, name: string, words: number[]): ChipDef {
+function rom(id: string, name: string, words: number[], outputs = OP_AND_DATA): ChipDef {
   const parts: [string, BuiltinType | `chip:${string}`, ...Ref[]][] = [
     ['A0', 'switch'],
     ['A1', 'switch'],
@@ -217,8 +220,6 @@ function rom(id: string, name: string, words: number[]): ChipDef {
     const bit = (i: number) => (((a >> i) & 1) === 1 ? `A${i}` : `n${i}`);
     parts.push([`l${a}`, 'and', bit(0), bit(1)], [`w${a}`, 'and', `l${a}`, bit(2)]);
   }
-  // Bit 4 of a word is the operation; bits 0 to 3 are the data.
-  const outputs: [string, number][] = [['op', 4], ['D0', 0], ['D1', 1], ['D2', 2], ['D3', 3]];
   for (const [name, bit] of outputs) {
     const lines = [...Array(8).keys()].filter((a) => ((words[a] ?? 0) >> bit) & 1).map((a) => `w${a}`);
     if (!lines.length) parts.push([`${name}-low`, 'low']);
@@ -549,6 +550,64 @@ const cpuRam = (() => {
   return def;
 })();
 
+const BYTE = [0, 1, 2, 3, 4, 5, 6, 7];
+
+const register8 = chip('ex-register-8', 'Registro de 8 bits', [
+  ...BYTE.map((i): [string, BuiltinType] => [`D${i}`, 'switch']),
+  ['CLK', 'switch'],
+  ['lo', 'chip:ex-register-4', 'D0', 'D1', 'D2', 'D3', 'CLK'],
+  ['hi', 'chip:ex-register-4', 'D4', 'D5', 'D6', 'D7', 'CLK'],
+  ...BYTE.map((i): [string, BuiltinType, ...Ref[]] => [`Q${i}`, 'led', [i < 4 ? 'lo' : 'hi', i % 4]]),
+]);
+
+/**
+ * The program of the Fibonacci computer. The words are those of the computer with memory, but its last jump is taken when the
+ * last sum did not go over 255 (its unit gets the carry where the other one gets the accumulator).
+ */
+const PROGRAM_FIBONACCI = [word('load', 1), word('store', 1), word('store', 0), word('addm', 1), word('store', 1), word('addm', 0), word('jnz', 2), word('jump', 0)];
+const fibonacciRom = rom('ex-rom-fibonacci', 'Programa de Fibonacci', PROGRAM_FIBONACCI, BITS.map((name, i) => [name, 6 - i]));
+
+// What the Fibonacci computer adds: the accumulator (unless LOAD) and a number or a word of its RAM (or nothing).
+const sum8 = chip('ex-cpu-sum-8', 'Sumador con selección', [
+  ...BYTE.map((i): [string, BuiltinType] => [`A${i}`, 'switch']),
+  ...BYTE.map((i): [string, BuiltinType] => [`M${i}`, 'switch']),
+  ...BYTE.map((i): [string, BuiltinType] => [`N${i}`, 'switch']),
+  ...[0, 1, 2, 3].map((i): [string, BuiltinType] => [`d${i}`, 'switch']),
+  ['keep', 'switch'],
+  ['imm', 'switch'],
+  ['mem', 'switch'],
+  // The word of RAM: the last bit of the number picks M (0) or N (1).
+  ['nd', 'not', 'd0'],
+  ['pickM', 'and', 'mem', 'nd'],
+  ['pickN', 'and', 'mem', 'd0'],
+  ...BYTE.flatMap((b): [string, BuiltinType, ...Ref[]][] => [
+    [`a${b}`, 'and', `A${b}`, 'keep'],
+    [`m${b}`, 'and', `M${b}`, 'pickM'],
+    [`n${b}`, 'and', `N${b}`, 'pickN'],
+    [`r${b}`, 'or', `m${b}`, `n${b}`],
+    // The numbers of the program have four bits.
+    ...(b < 4 ? ([[`i${b}`, 'and', `d${b}`, 'imm'], [`b${b}`, 'or', `r${b}`, `i${b}`]] as [string, BuiltinType, ...Ref[]][]) : []),
+  ]),
+  ['zero', 'low'],
+  ['lo', 'chip:ex-adder-4', 'a0', 'a1', 'a2', 'a3', 'b0', 'b1', 'b2', 'b3', 'zero'],
+  ['hi', 'chip:ex-adder-4', 'a4', 'a5', 'a6', 'a7', 'r4', 'r5', 'r6', 'r7', ['lo', 4]],
+  ...BYTE.map((i): [string, BuiltinType, ...Ref[]] => [`S${i}`, 'led', [i < 4 ? 'lo' : 'hi', i % 4]]),
+  ['C', 'led', ['hi', 4]],
+]);
+
+// Remembers whether the last sum went over 255: a jump reads it later, when nothing is being added.
+const carryFlag = chip('ex-cpu-carry', 'Bandera de acarreo', [
+  ['C', 'switch'],
+  ['imm', 'switch'],
+  ['mem', 'switch'],
+  ['CLK', 'switch'],
+  ['sums', 'or', 'imm', 'mem'],
+  ['when', 'and', 'sums', 'CLK'],
+  ['flag', 'chip:ex-d-flip-flop', 'C', 'when'],
+  ['over', 'led', 'flag'],
+  ['fits', 'led', ['flag', 1]],
+]);
+
 /** Gives the clock of an example its own frequency, in Hz, which it lowers by itself when the delays of gates and wires need it. */
 function clockAt(def: ChipDef, hertz: number): void {
   Object.assign(def.circuit.parts.find((p) => p.type === 'clock')!, { freq: hertz, paced: true });
@@ -735,6 +794,11 @@ function sketch(name: keyof typeof sketches, def: ChipDef, wires: Circuit['wires
   return def;
 }
 
+/** Gives a button, or the keys of a keypad, the keys of the keyboard that hold them down. */
+function withKeys(def: ChipDef, part: string, keys: Iterable<string>): void {
+  def.circuit.parts.find((p) => p.id === part)!.keys = [...keys];
+}
+
 /** Wires a potentiometer to A0, the first pin after the twelve digital ones. */
 function toA0(def: ChipDef): ChipDef {
   def.circuit.wires.push({ id: 'a0', from: { part: 'P1', pin: 0 }, to: { part: 'u', pin: 12 } });
@@ -810,6 +874,69 @@ const melody = sketch(
   ]),
 );
 
+/**
+ * The Fibonacci series on a computer of 8 bits made of gates, which is the computer with memory with its program in a ROM and two words
+ * of RAM, and an Arduino that shows what the computer stores. Everything waits for the ON switch, which lets the clock through.
+ */
+const fibonacci = (() => {
+  const acc = BYTE.map((i): Ref => ['acc', i]);
+  const def = chip('ex-fibonacci', 'Fibonacci musical', [
+    ['ON', 'switch'],
+    ['CLK', 'clock'],
+    ['run', 'and', 'CLK', 'ON'],
+    ['nclk', 'not', 'run'],
+    ['pc', 'chip:ex-cpu-pc', 'nclk', ['ctl', 4], ['rom', 6], ['rom', 5], ['rom', 4]],
+    ['rom', 'chip:ex-rom-fibonacci', ['pc', 0], ['pc', 1], ['pc', 2]],
+    ['zero', 'low'],
+    // The jump that looks at the accumulator looks at the carry here: it is taken when the last sum did fit.
+    ['ctl', 'chip:ex-cpu-control', ['rom', 0], ['rom', 1], ['rom', 2], ['carry', 1], 'zero', 'zero', 'zero', ['rom', 6], ['rom', 5], 'run'],
+    ['ram0', 'chip:ex-register-8', ...acc, ['ctl', 5]],
+    ['ram1', 'chip:ex-register-8', ...acc, ['ctl', 6]],
+    ['sum', 'chip:ex-cpu-sum-8', ...acc, ...BYTE.map((i): Ref => ['ram0', i]), ...BYTE.map((i): Ref => ['ram1', i]), ['rom', 6], ['rom', 5], ['rom', 4], ['rom', 3], ['ctl', 0], ['ctl', 1], ['ctl', 2]],
+    ['carry', 'chip:ex-cpu-carry', ['sum', 8], ['ctl', 1], ['ctl', 2], 'run'],
+    ['OVER', 'led', 'carry'],
+    ['acc', 'chip:ex-register-8', ...BYTE.map((i): Ref => ['sum', i]), 'run'],
+    // D2 and D3 hear when each word of the RAM is written.
+    ['u', 'arduino', ['ctl', 5], ['ctl', 6]],
+    ['l', 'lcd', ['u', 0], ['u', 1], ['u', 2], ['u', 3], ['u', 4], ['u', 5]],
+    ['m', 'matrix', ['u', 9], ['u', 10], ['u', 11]],
+    ['b', 'buzzer', ['u', 8]],
+    ['clock', 'probe', 'run'],
+    ['store', 'probe', ['ctl', 3]],
+    ['note', 'probe', ['u', 8]],
+  ]);
+  // The accumulator goes to A0 to A5, D0 and D1, the pins after the twelve digital ones.
+  return sketch('fibonacci', def, BYTE.map((i) => ({ id: `acc${i}`, from: { part: 'acc', pin: i }, to: { part: 'u', pin: 12 + i } })));
+})();
+clockAt(fibonacci, 6);
+// From left to right: the clock, the program, the control, the RAM, the sum, the accumulator and what the Arduino shows.
+place(fibonacci, {
+  ON: [40, 320], CLK: [40, 420], run: [140, 360], nclk: [140, 480], pc: [260, 360], rom: [440, 360], ctl: [640, 360], zero: [560, 620],
+  ram0: [860, 40], ram1: [860, 300], sum: [1060, 40], acc: [1260, 40], carry: [1260, 340], OVER: [1440, 350],
+  u: [1500, 420], l: [1720, 380], m: [1720, 560], b: [1720, 760], clock: [860, 620], store: [860, 720], note: [1720, 880],
+});
+
+const piano = sketch(
+  'piano',
+  chip('ex-piano', 'Arduino: piano y canción', [
+    ['SONG', 'switch'],
+    ['u', 'arduino'],
+    // The columns are driven by D2 to D5; the rows come back to D6 to D9.
+    ['k', 'keypad', ['u', 6], ['u', 7], ['u', 8], ['u', 9]],
+    ['b', 'buzzer', ['u', 2]],
+    // RS and E on D12 and D13, and the four data lines on A1 to A4.
+    ['l', 'lcd', ['u', 4], ['u', 5], ['u', 13], ['u', 14], ['u', 15], ['u', 16]],
+    ['D10', 'probe', ['u', 2]],
+  ]),
+  [
+    ...[0, 1, 2, 3].map((row) => ({ id: `row${row + 1}`, from: { part: 'k', pin: row }, to: { part: 'u', pin: 4 + row } })),
+    { id: 'song', from: { part: 'SONG', pin: 0 }, to: { part: 'u', pin: 12 } },
+  ],
+);
+// The middle row of letters of the keyboard is the white keys, and the row above has the black ones between them.
+withKeys(piano, 'k', 'awsedftgyhujkolp');
+piano.circuit.parts.find((p) => p.id === 'k')!.look = 'piano';
+
 const screenOled = sketch(
   'oled',
   chip('ex-oled', 'Arduino: pantalla OLED', [
@@ -873,6 +1000,9 @@ const breakout = sketch(
     ['scl', 'probe', ['u', 17]],
   ]),
 );
+withKeys(breakout, 'LEFT', ['arrowleft']);
+withKeys(breakout, 'RIGHT', ['arrowright']);
+withKeys(breakout, 'LAUNCH', [' ']);
 
 const oledSmall = sketch(
   'oled-small',
@@ -1045,6 +1175,7 @@ const picoEeprom = sketch(
 
 // Room between the memory and the probes, so that the frames around them do not touch.
 // The screen beside the board, the buzzer, the level and the lives below it, in a row.
+place(piano, { SONG: [60, 60], u: [240, 60], k: [540, 40], l: [540, 280], b: [540, 500], D10: [760, 520] });
 place(breakout, { LEFT: [60, 80], RIGHT: [60, 180], LAUNCH: [60, 280], u: [260, 60], d: [620, 60], sda: [980, 60], scl: [980, 140], buzz: [620, 290], lvl: [800, 280], L1: [620, 440], L2: [720, 440], L3: [820, 440] });
 place(screenOledSpi, { d: [420, 100], sck: [860, 80], mosi: [860, 180], dc: [860, 280] });
 place(memoryEeprom, { sck: [500, 260], mosi: [500, 360], miso: [500, 460] });
@@ -1332,6 +1463,11 @@ export const EXAMPLES: ChipDef[] = [
   control,
   operands,
   cpuRam,
+  register8,
+  fibonacciRom,
+  sum8,
+  carryFlag,
+  fibonacci,
   blink,
   tinyAlternate,
   tinyCode,
@@ -1351,6 +1487,7 @@ export const EXAMPLES: ChipDef[] = [
   arm,
   screen,
   melody,
+  piano,
   display7,
   screenOled,
   oledPixels,

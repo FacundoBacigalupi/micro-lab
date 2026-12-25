@@ -259,6 +259,16 @@ svg text { fill: var(--text); font-size: 12px; text-anchor: middle; pointer-even
 svg text.title { font-weight: 600; }
 svg text.pin-name { font-size: 11px; fill: var(--muted); text-anchor: start; }
 svg text.pin-name.end { text-anchor: end; }
+svg text.key-face { font-size: 13px; font-weight: 600; fill: var(--text); pointer-events: none; }
+svg text.key-face.small { font-size: 12px; }
+.piano.white { fill: #f5f2ea; stroke: #55555e; }
+.piano.black { fill: #1c1c22; stroke: #000; }
+.piano.lit { fill: var(--high); }
+svg text.key-face.piano { stroke: none; font-size: 12px; }
+svg text.key-face.piano.white { fill: #33333b; }
+svg text.key-face.piano.black { fill: #e8e6df; }
+#inspector #key { width: 64px; text-align: center; cursor: pointer; }
+#inspector #keys { width: 170px; font-family: monospace; }
 svg text.label { fill: var(--muted); }
 svg text.digit { font: 600 44px ui-monospace, monospace; fill: var(--high); }
 

@@ -35,6 +35,10 @@ export interface Part {
   controller?: 'sh1106' | 'ssd1309' | 'ssd1305';
   /** I²C address of an OLED screen: 0x3C (the default) or 0x3D, as the SA0 pin of the chip picks it. */
   address?: number;
+  /** Keys of the keyboard that hold a button down, or the keys of a keypad (in its order; '' for none), in lower case. */
+  keys?: string[];
+  /** A keypad drawn as a piano: its sixteen keys, in order, are the white and black keys from a C. */
+  look?: 'piano';
   /** Size of a frame. */
   w?: number;
   h?: number;
