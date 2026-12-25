@@ -1,4 +1,5 @@
 import { applyNotes } from './notes';
+import { PIANO_HOLD, pianoPanel } from './panel';
 import { parseHex } from './programs';
 import sketches from './sketches.json';
 import type { BuiltinType, ChipDef, Circuit, Part } from './types';
@@ -933,9 +934,8 @@ const piano = sketch(
     { id: 'song', from: { part: 'SONG', pin: 0 }, to: { part: 'u', pin: 12 } },
   ],
 );
-// The middle row of letters of the keyboard is the white keys, and the row above has the black ones between them.
-withKeys(piano, 'k', 'awsedftgyhujkolp');
-piano.circuit.parts.find((p) => p.id === 'k')!.look = 'piano';
+withKeys(piano, 'k', PIANO_HOLD);
+piano.circuit.parts.find((p) => p.id === 'k')!.panel = pianoPanel();
 
 const screenOled = sketch(
   'oled',

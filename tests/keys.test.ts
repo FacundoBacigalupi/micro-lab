@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { cleanKeys, heldBy, keyName, keysOf, keysText } from '../src/ui/keys';
+import { cleanPanel, panelSize, pianoPanel } from '../src/engine/panel';
 import { EXAMPLES } from '../src/engine/examples';
 import { Simulator } from '../src/engine/simulator';
 import type { ChipDef } from '../src/engine/types';
@@ -7,7 +8,9 @@ import type { ChipDef } from '../src/engine/types';
 vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => undefined, removeItem: () => undefined });
 vi.stubGlobal('navigator', { language: 'en' });
 const { namesWidth, shortName } = await import('../src/ui/waves');
-const { keypadKey, PIANO_KEYS } = await import('../src/ui/draw');
+const { drawPart, keypadKey } = await import('../src/ui/draw');
+const { savedPanel, TEMPLATES } = await import('../src/ui/panel');
+const { cleanPart } = await import('../src/ui/sanitize');
 
 const example = (id: string) => EXAMPLES.find((e) => e.id === id)!.circuit.parts;
 
@@ -86,13 +89,47 @@ describe('names of the channels', () => {
   });
 });
 
-describe('the piano', () => {
-  it('has its keys side by side, with the black ones over the white', () => {
-    const at = (key: number) => PIANO_KEYS.find((k) => k.key === key)!;
-    for (const { key, x, y, w, h } of PIANO_KEYS) expect(keypadKey(x + w / 2, y + h - 5, 'piano')).toBe(key);
-    expect(PIANO_KEYS.filter((k) => k.black).map((k) => k.key)).toEqual([1, 3, 6, 8, 10, 13, 15]);
+describe('a panel of keys', () => {
+  it('has the keys of the piano side by side, with the black ones over the white', () => {
+    const piano = pianoPanel();
+    const at = (key: number) => piano.find((k) => k.key === key)!;
+    for (const { key, x, y, w, h } of piano) expect(keypadKey(44 + x + w / 2, 14 + y + h - 5, piano)).toBe(key);
+    expect(piano.filter((k) => k.h < 100).map((k) => k.key)).toEqual([1, 3, 6, 8, 10, 13, 15]);
     expect(at(0).x + at(0).w).toBe(at(2).x);
-    expect(keypadKey(at(2).x + 2, 30, 'piano')).toBe(1);
-    expect(keypadKey(10, 30, 'piano')).toBeNull();
+    expect(keypadKey(44 + at(2).x + 2, 30, piano)).toBe(1);
+    expect(keypadKey(10, 30, piano)).toBeNull();
+    expect(panelSize(piano)).toEqual({ w: 340, h: 170 });
+  });
+
+  it('is only pressed inside a round key, not at its corners', () => {
+    const panel = [{ key: 5, x: 0, y: 0, w: 40, h: 40, round: true, color: '#ffffff' }];
+    expect(keypadKey(64, 34, panel)).toBe(5);
+    expect(keypadKey(46, 16, panel)).toBeNull();
+  });
+
+  it('cleans a design that comes from a file', () => {
+    const good = { key: 3, x: 10.4, y: 0, w: 30, h: 30, color: '#a0b1c2', round: true, text: 'Kick' };
+    expect(cleanPanel([good])).toEqual([{ ...good, x: 10 }]);
+    expect(cleanPanel([good, { ...good, x: 60 }, { ...good, key: 16 }, { ...good, key: 1.5 }, { ...good, key: 4, w: NaN }, null, 'x'])).toHaveLength(1);
+    expect(cleanPanel([{ ...good, color: '"/><script>', text: 'a very long text', x: 9999, w: 1, h: 9999 }])).toEqual([{ key: 3, x: 586, y: 0, w: 14, h: 200, color: '#888888', round: true, text: 'a very lon' }]);
+    for (const none of [undefined, 'piano', [], [{}]]) expect(cleanPanel(none)).toBeUndefined();
+    const part = (extra: object) => cleanPart({ id: 'k', type: 'keypad', x: 0, y: 0, ...extra })!;
+    expect(part({ panel: [good] }).panel).toHaveLength(1);
+    expect(cleanPart({ id: 'b', type: 'button', panel: [good] })!.panel).toBeUndefined();
+    // Circuits saved when the piano was only a name.
+    expect(part({ look: 'piano' }).panel).toEqual(pianoPanel());
+    expect(part({})).not.toHaveProperty('panel');
+  });
+
+  it('starts from designs that are saved whole, and draws their text safely', () => {
+    for (const [name, make] of Object.entries(TEMPLATES)) {
+      const { panel, keys } = savedPanel(make());
+      expect(panel, name).toHaveLength(make().length);
+      expect(cleanPanel(panel)).toEqual(panel);
+      expect(cleanKeys(keys, 'keypad') ?? []).toEqual(name === 'grid' ? [] : keys.slice(0, (cleanKeys(keys, 'keypad') ?? []).length));
+    }
+    const drawn = drawPart({ id: 'k', type: 'keypad', x: 0, y: 0, panel: [{ key: 0, x: 0, y: 0, w: 40, h: 40, color: '#ffffff', text: '<b>&' }] }, () => 0, { keys: 1 });
+    expect(drawn).not.toContain('<b>');
+    expect(drawn).toContain('panel-key lit');
   });
 });

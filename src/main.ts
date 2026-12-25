@@ -26,6 +26,7 @@ import { noteText } from './engine/notes';
 import * as sound from './ui/sound';
 import { openChallenges } from './ui/challenges';
 import { active as activeExtensions, exampleOffered, extName, groupTitle, openExtensions, partOffered } from './ui/extensions';
+import { openPanelEditor } from './ui/panel';
 import { openQuick, type Entry } from './ui/quick';
 import { Scene, type Item } from './ui/scene';
 import { Split } from './ui/split';
@@ -1099,6 +1100,7 @@ function renderInspector(): void {
   $('#key-label').hidden = !(nameable && only.type === 'button');
   if (only?.type === 'button') showKey(only);
   $('#keys-label').hidden = !keypad;
+  $('#panel-edit').hidden = !keypad;
   const keys = $<HTMLInputElement>('#keys');
   keys.title = t('keysTip');
   if (keypad && document.activeElement !== keys) keys.value = keysText(keypad.keys);
@@ -1504,7 +1506,7 @@ board.addEventListener('pointerdown', (event) => {
     }
     // A key of a keypad is held down while the pointer is.
     const keypad = findPart(partId);
-    const key = keypad?.type === 'keypad' ? keypadKey(at.x - keypad.x, at.y - keypad.y, keypad.look) : null;
+    const key = keypad?.type === 'keypad' ? keypadKey(at.x - keypad.x, at.y - keypad.y, keypad.panel) : null;
     if (key !== null) {
       pointed = 1 << key;
       held = true;
@@ -1601,13 +1603,13 @@ board.addEventListener('pointermove', (event) => {
     drag.moved = true;
     view.x = drag.origin.x + event.clientX - drag.start.x;
     view.y = drag.origin.y + event.clientY - drag.start.y;
-  } else if (drag.kind === 'move' && pointed && findPart(drag.part)?.look === 'piano') {
-    // On a piano the pointer slides from key to key; it is moved by its edge.
-    const piano = findPart(drag.part)!;
-    const key = keypadKey(at.x - piano.x, at.y - piano.y, piano.look);
+  } else if (drag.kind === 'move' && pointed && findPart(drag.part)?.panel) {
+    // On a panel (a piano) the pointer slides from key to key; it is moved by what is around them.
+    const panel = findPart(drag.part)!;
+    const key = keypadKey(at.x - panel.x, at.y - panel.y, panel.panel);
     if (key === null || pointed === 1 << key) return;
     pointed = 1 << key;
-    press(piano.id);
+    press(panel.id);
   } else if (drag.kind === 'move') {
     const dx = at.x - drag.start.x;
     const dy = at.y - drag.start.y;
@@ -1915,6 +1917,7 @@ function boardMenu(x: number, y: number, hit?: string): void {
       );
     }
     if (NAMEABLE.includes(part.type) && !locked) items.push({ label: t('rename'), run: () => { $<HTMLInputElement>('#label').focus(); $<HTMLInputElement>('#label').select(); } });
+    if (part.type === 'keypad' && !locked) items.push({ label: t('panelEdit'), run: () => editPanel(part.id) });
     if (part.type === 'note' && !locked) {
       items.push(
         { label: t('pointAt'), run: () => { pointing = part.id; notify(t('pointHint')); } },
@@ -2243,6 +2246,22 @@ $<HTMLInputElement>('#keys').addEventListener('change', (event) => {
 $<HTMLInputElement>('#keys').addEventListener('keydown', (event) => {
   if (event.key === 'Enter' || event.key === 'Escape') (event.target as HTMLInputElement).blur();
 });
+/** The window that designs the keys of a keypad. */
+function editPanel(id: string): void {
+  const part = findPart(id);
+  if (part?.type !== 'keypad' || readOnly()) return;
+  openPanelEditor(part, (panel, keys) => {
+    const now = findPart(id);
+    if (now?.type !== 'keypad' || readOnly()) return;
+    releaseKeys();
+    remember();
+    now.keys = cleanKeys(keys, now.type);
+    if (panel) now.panel = panel;
+    else delete now.panel;
+    changed();
+  });
+}
+$('#panel-edit').addEventListener('click', () => selected.size === 1 && editPanel([...selected][0]));
 function setKeys(part: Part, keys: unknown[]): void {
   releaseKeys();
   remember();

@@ -2,7 +2,7 @@
 
 An extension is a pack that adds a list to the «Examples» of the side panel. Today it carries **circuits**: the chips you built, ready for someone else to place or open. It is a plain `.json` file with no code in it, so installing one cannot run anything on your machine.
 
-That is the kind of extension you can share as a file. New kinds of parts, another microcontroller or another compiler need code: everyone runs this app on their own machine, so you add them to your own copy, as described in [Extensions with code](#extensions-with-code-for-your-own-copy) at the end. The hosted preview on GitHub Pages has no server and no compiler, so those extensions only exist on a machine that runs the app.
+That is the kind of extension you can share as a file. The panels designed on a keypad (a piano, a game pad) go in it with the circuits that use them. New kinds of parts, another microcontroller or another compiler need code: everyone runs this app on their own machine, so you add them to your own copy, as described in [Extensions with code](#extensions-with-code-for-your-own-copy) at the end. The hosted preview on GitHub Pages has no server and no compiler, so those extensions only exist on a machine that runs the app.
 
 ## Make one in five steps
 

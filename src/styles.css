@@ -258,15 +258,29 @@ button.danger { background: #c0392b; border-color: #c0392b; color: #fff; }
 svg text { fill: var(--text); font-size: 12px; text-anchor: middle; pointer-events: none; }
 svg text.title { font-weight: 600; }
 svg text.pin-name { font-size: 11px; fill: var(--muted); text-anchor: start; }
-svg text.pin-name.end { text-anchor: end; }
-svg text.key-face { font-size: 13px; font-weight: 600; fill: var(--text); pointer-events: none; }
+svg text.pin-name:is(.end, [text-anchor=end]) { text-anchor: end; }
+svg text.pin-name[text-anchor=middle] { text-anchor: middle; }
+svg text.key-face { font-size: 13px; font-weight: 600; pointer-events: none; }
+svg text.key-face:not(.panel) { fill: var(--text); }
 svg text.key-face.small { font-size: 12px; }
-.piano.white { fill: #f5f2ea; stroke: #55555e; }
-.piano.black { fill: #1c1c22; stroke: #000; }
-.piano.lit { fill: var(--high); }
-svg text.key-face.piano { stroke: none; font-size: 12px; }
-svg text.key-face.piano.white { fill: #33333b; }
-svg text.key-face.piano.black { fill: #e8e6df; }
+.panel-key { stroke: #0009; }
+.panel-key.lit { fill: var(--high); }
+.quick-box.panel-editor { width: min(760px, 96vw); max-height: 86vh; overflow: auto; }
+.quick:has(> .panel-editor) { padding-top: 5vh; }
+.panel-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 16px 10px; color: var(--muted); }
+.panel-stage { display: block; width: 100%; height: min(320px, 40vh); background: var(--bg); touch-action: none; outline: none; cursor: default; }
+.panel-stage:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
+.panel-chosen { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-dasharray: 4 3; pointer-events: none; }
+.panel-grip { fill: var(--accent); cursor: nwse-resize; }
+.panel-hint { margin: 0; padding: 8px 16px 0; color: var(--muted); font-size: 12px; }
+.panel-form { display: flex; flex-wrap: wrap; gap: 10px 14px; padding: 10px 16px 14px; }
+.panel-form label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 12px; }
+.quick-box .panel-form :is(input, select) { width: 104px; height: 32px; padding: 4px 8px; font-size: 13px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); }
+.quick-box .panel-form input[type=color] { width: 52px; padding: 2px; }
+.quick-box .panel-form input[type=number] { width: 70px; }
+.quick-box .panel-form select[name=slot] { width: 190px; }
+.quick-box.ext.panel-editor footer { gap: 8px; }
+.panel-editor footer i { flex: 1; }
 #inspector #key { width: 64px; text-align: center; cursor: pointer; }
 #inspector #keys { width: 170px; font-family: monospace; }
 svg text.label { fill: var(--muted); }

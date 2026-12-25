@@ -1,4 +1,5 @@
 import type { BuiltinType, ChipDef, Circuit, Part, Wire } from '../engine/types';
+import { cleanPanel, pianoPanel } from '../engine/panel';
 import { cleanKeys } from './keys';
 
 /**
@@ -43,7 +44,9 @@ export function cleanPart(raw: unknown): Part | null {
   if (typeof raw.on === 'boolean') part.on = raw.on;
   const keys = cleanKeys(raw.keys, raw.type);
   if (keys) part.keys = keys;
-  if (raw.look === 'piano' && raw.type === 'keypad') part.look = 'piano';
+  // Before panels could be designed, the piano was a name.
+  const panel = raw.type === 'keypad' ? (cleanPanel(raw.panel) ?? (raw.look === 'piano' ? pianoPanel() : undefined)) : undefined;
+  if (panel) part.panel = panel;
   if (raw.paced === true && raw.type === 'clock') part.paced = true;
   if (Array.isArray(raw.code) && raw.code.every(finite)) part.code = raw.code;
   if (typeof raw.controller === 'string' && CONTROLLERS.includes(raw.controller)) part.controller = raw.controller as Part['controller'];

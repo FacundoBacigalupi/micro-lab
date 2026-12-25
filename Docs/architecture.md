@@ -31,6 +31,8 @@
 
 The simulator flattens the circuit, chips included, into gates and signals. Chip boundaries are aliases, so they add no delay. A part inside a chip is addressed by path, such as `partId/innerId`, which is also how the live inside view reads values.
 
+The look of a keypad (`Part.panel`, in `src/engine/panel.ts`) is only a drawing: each key says which of the sixteen of the matrix it is, and the simulator does not know about it. `src/ui/panel.ts` is the window that edits it.
+
 A change queues the gates that read the signal, and they are evaluated one at a time until the queue is empty. With a delay, a gate plans its change and a newer plan replaces it (a short pulse is lost), while a wire is an element that delivers every change later, in order. At start the circuit settles with no delay and in the same order whatever the delays, so memories power on in the same state. A clock with `paced` (those of the examples) takes the longest path plus 10 % as its half period when that is more than its own. Evaluating in sequence lets latches settle instead of flipping forever. A loop that never settles stops at a step limit and is reported as oscillating.
 
 What a memory holds at power-on depends on the order of its gates. The latch examples list the inverted gate first so that Q starts at 0.

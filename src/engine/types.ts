@@ -1,3 +1,5 @@
+import type { PanelKey } from './panel';
+
 export type GateType = 'and' | 'or' | 'not' | 'nand' | 'nor' | 'xor' | 'xnor';
 
 /** Built-in part types. Chip instances use `chip:<id>`. */
@@ -37,8 +39,8 @@ export interface Part {
   address?: number;
   /** Keys of the keyboard that hold a button down, or the keys of a keypad (in its order; '' for none), in lower case. */
   keys?: string[];
-  /** A keypad drawn as a piano: its sixteen keys, in order, are the white and black keys from a C. */
-  look?: 'piano';
+  /** The design of the keys of a keypad; without it, the ordinary 4×4 one. */
+  panel?: PanelKey[];
   /** Size of a frame. */
   w?: number;
   h?: number;

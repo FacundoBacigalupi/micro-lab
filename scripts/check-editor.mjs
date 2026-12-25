@@ -1118,7 +1118,7 @@ await section('Keys of the keyboard on buttons', async () => {
 
   await openExample('ex-piano');
   await wait(1500);
-  const on = () => ev(`[...document.querySelectorAll('#scene [data-part="k"] rect.piano.lit')].map((r) => r.dataset.key).join()`);
+  const on = () => ev(`[...document.querySelectorAll('#scene [data-part="k"] rect.panel-key.lit')].map((r) => r.dataset.key).join()`);
   await press('keyDown', 'k', 'KeyK'); await wait(700);
   log((await on()) === '12', 'K holds the thirteenth key of the piano (' + (await on()) + ')');
   const said = await ev(`document.querySelector('#scene [data-part="l"]').textContent`);
@@ -1174,6 +1174,62 @@ await section('Playing inside a chip', async () => {
   log(!(await lit('RIGHT')), 'and lets go of it');
   const names = await ev(`(()=>{const line=document.querySelector('#waves .wave-line').getBBox().x;return [...document.querySelectorAll('#waves text.channel')].map(e=>[e.firstChild.data,e.getBBox().x+e.getBBox().width<=line])})()`);
   log(names?.length === 2 && names.every(([, fits]) => fits), 'the long names of the channels do not run over the waves (' + names?.map(([n]) => n).join(', ') + ')');
+});
+
+await section('Customizing a panel', async () => {
+  await openExample('ex-piano');
+  await wait(400);
+  const open = async () => {
+    const [x, y, , h] = await centre('#scene [data-part="k"]');
+    await click(x, y - h / 2 + 6);
+    const button = await centre('#panel-edit');
+    await click(button[0], button[1]); await wait(300);
+  };
+  await open();
+  const shown = (what) => ev(`document.querySelectorAll('.panel-stage ${what}').length`);
+  const value = (name) => ev(`document.querySelector('.panel-form [name="${name}"]').value`);
+  const press = async (selector) => { const at = await centre(selector); await click(at[0], at[1]); await wait(150); };
+  const onBoardKeys = () => ev(`document.querySelectorAll('#scene [data-part="k"] .panel-key').length`);
+  log((await shown('.panel-key')) === 16, 'the window opens with the piano');
+  await press('[data-template="drums"]');
+  log((await shown('ellipse.panel-key')) === 8, 'the drums have eight round pads');
+  const [px, py] = await centre('.panel-stage [data-key="1"]');
+  const was = await ev(`+document.querySelector('.panel-stage [data-key="1"]').getAttribute('cx')`);
+  await mouse('mousePressed', px, py, 'left', 1); await mouse('mouseMoved', px + 30, py + 10, 'left', 1); await mouse('mouseReleased', px + 30, py + 10, 'left', 0); await wait(200);
+  log((await ev(`+document.querySelector('.panel-stage [data-key="1"]').getAttribute('cx')`)) > was + 5, 'a pad is dragged');
+  const wide = Number(await value('w'));
+  const [gx, gy] = await centre('.panel-grip');
+  await mouse('mousePressed', gx, gy, 'left', 1); await mouse('mouseMoved', gx + 20, gy + 20, 'left', 1); await mouse('mouseReleased', gx + 20, gy + 20, 'left', 0); await wait(200);
+  log(Number(await value('w')) > wide, 'and its corner makes it bigger (' + wide + ' to ' + (await value('w')) + ')');
+  await ev(`(()=>{const e=document.querySelector('.panel-form [name=text]');e.focus();e.select()})()`);
+  await send('Input.insertText', { text: 'Zap<b>' }); await wait(150);
+  log((await ev(`document.querySelector('.panel-stage').textContent`)).includes('Zap<b>'), 'its text is changed, and markup stays text');
+  await press('.panel-form [name=hold]'); await key('g', 'KeyG'); await wait(150);
+  log((await value('hold')) === 'G', 'and its key of the keyboard');
+  await ev(`(()=>{const e=document.querySelector('.panel-form [name=slot]');e.value='9';e.dispatchEvent(new Event('change'))})()`);
+  await press('.panel-editor .add');
+  log((await shown('.panel-key')) === 9, 'a key is added');
+  const parts = await ev(`document.querySelectorAll('#scene [data-part]').length`);
+  await ev(`document.activeElement.blur()`); await key('n', 'KeyN'); await wait(150);
+  await press('.panel-editor .remove');
+  log((await shown('.panel-key')) === 8 && (await ev(`document.querySelectorAll('#scene [data-part]').length`)) === parts, 'and taken away; the keys of the board do nothing behind the window');
+  log((await onBoardKeys()) === 16, 'the board still has the piano');
+  await press('.panel-editor .accept'); await wait(300);
+  log((await onBoardKeys()) === 8 && !(await ev(`!!document.querySelector('.panel-editor')`)), 'Apply puts it on the board');
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'g', code: 'KeyG', text: 'g' }); await wait(900);
+  log((await ev(`[...document.querySelectorAll('#scene [data-part="k"] .panel-key.lit')].map(e=>e.dataset.key).join()`)) === '9' && /440/.test(await ev(`document.querySelector('#scene [data-part="l"]').textContent`)), 'G presses the pad, and the board reads the tenth key (440 Hz)');
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'g', code: 'KeyG' }); await wait(200);
+  await send('Page.navigate', { url: PAGE }); await ready(); await wait(500);
+  log((await onBoardKeys()) === 8 && (await ev(`document.querySelector('#scene [data-part="k"]').textContent`)).includes('Zap<b>'), 'it is still there after loading the page again');
+  await open();
+  await press('[data-template="gamepad"]');
+  await key('Escape', 'Escape'); await wait(200);
+  log((await onBoardKeys()) === 8, 'Escape leaves the panel as it was');
+  await open();
+  await press('[data-template="grid"]'); await press('.panel-editor .accept'); await wait(300);
+  log((await onBoardKeys()) === 0 && (await ev(`!!document.querySelector('#scene [data-part="k"]')`)), 'the 4x4 one brings the ordinary keypad back');
+  await key('z', 'KeyZ', 2); await wait(200);
+  log((await onBoardKeys()) === 8, 'and undo brings the design back');
 });
 
 await section('DHT11 sensor', async () => {
