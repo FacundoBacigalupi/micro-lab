@@ -3,7 +3,7 @@ import { cleanKeys, heldBy, keyName, keysOf, keysText } from '../src/ui/keys';
 import { cleanPanel, panelSize, pianoPanel } from '../src/engine/panel';
 import { EXAMPLES } from '../src/engine/examples';
 import { Simulator } from '../src/engine/simulator';
-import type { ChipDef } from '../src/engine/types';
+import type { ChipDef, Part } from '../src/engine/types';
 
 vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => undefined, removeItem: () => undefined });
 vi.stubGlobal('navigator', { language: 'en' });
@@ -11,6 +11,8 @@ const { namesWidth, shortName } = await import('../src/ui/waves');
 const { drawPart, keypadKey } = await import('../src/ui/draw');
 const { savedPanel, TEMPLATES } = await import('../src/ui/panel');
 const { cleanPart } = await import('../src/ui/sanitize');
+const face = await import('../src/ui/face');
+const { obstacles } = await import('../src/ui/layout');
 
 const example = (id: string) => EXAMPLES.find((e) => e.id === id)!.circuit.parts;
 
@@ -131,5 +133,34 @@ describe('a panel of keys', () => {
     const drawn = drawPart({ id: 'k', type: 'keypad', x: 0, y: 0, panel: [{ key: 0, x: 0, y: 0, w: 40, h: 40, color: '#ffffff', text: '<b>&' }] }, () => 0, { keys: 1 });
     expect(drawn).not.toContain('<b>');
     expect(drawn).toContain('panel-key lit');
+  });
+});
+
+describe('the screens above a chip', () => {
+  const { around, faceBox, screensInside, screensShown } = face;
+  const game: Part = { id: 'g', type: 'chip:ex-breakout', x: 100, y: 200 };
+  const paths = (part: Part) => screensShown(part).map((s) => s.path);
+
+  it('are the graphic ones, unless others are chosen', () => {
+    expect(paths(game)).toEqual(['d']);
+    expect(screensInside(game).map((s) => s.path)).toEqual(['d', 'lvl']);
+    expect(paths({ ...game, screens: ['lvl', 'gone', 'LEFT', 'd/x'] })).toEqual(['lvl']);
+    expect(paths({ ...game, screens: [] })).toEqual([]);
+    expect(paths({ id: 'a', type: 'and', x: 0, y: 0 })).toEqual([]);
+    expect(faceBox({ ...game, screens: [] })).toBeNull();
+  });
+
+  it('are over the chip, whose pins do not move, and wires go around them', () => {
+    const box = faceBox(game)!;
+    expect(box.y + box.h).toBeLessThan(0);
+    expect(faceBox({ ...game, screens: ['d', 'lvl'] })!.w).toBeGreaterThan(box.w);
+    expect(around([game]).top).toBeCloseTo(200 + box.y);
+    expect(obstacles({ parts: [game], wires: [] })).toHaveLength(2);
+  });
+
+  it('are cleaned when they come from a file', () => {
+    expect(cleanPart({ id: 'g', type: 'chip:x', screens: ['a/b', 3, null] })!.screens).toEqual(['a/b']);
+    expect(cleanPart({ id: 'g', type: 'chip:x', screens: 'a' })).not.toHaveProperty('screens');
+    expect(cleanPart({ id: 'g', type: 'and', screens: ['a'] })).not.toHaveProperty('screens');
   });
 });

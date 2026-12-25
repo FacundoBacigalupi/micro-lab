@@ -24,6 +24,8 @@ const knownType = (type: string): boolean => (type.startsWith('chip:') ? type.le
 const REACH = 20000;
 /** The highest pin number a wire may have: the biggest part has a few dozen pins. */
 const MAX_PIN = 9999;
+/** How many of its inner screens a chip may show. */
+const MAX_SCREENS = 16;
 /** The fastest a clock may go, as the inspector allows. */
 const MAX_FREQ = 1000;
 const within = (v: number): number => Math.max(-REACH, Math.min(REACH, v));
@@ -47,6 +49,7 @@ export function cleanPart(raw: unknown): Part | null {
   // Before panels could be designed, the piano was a name.
   const panel = raw.type === 'keypad' ? (cleanPanel(raw.panel) ?? (raw.look === 'piano' ? pianoPanel() : undefined)) : undefined;
   if (panel) part.panel = panel;
+  if (Array.isArray(raw.screens) && raw.type.startsWith('chip:')) part.screens = raw.screens.filter((path): path is string => typeof path === 'string').slice(0, MAX_SCREENS);
   if (raw.paced === true && raw.type === 'clock') part.paced = true;
   if (Array.isArray(raw.code) && raw.code.every(finite)) part.code = raw.code;
   if (typeof raw.controller === 'string' && CONTROLLERS.includes(raw.controller)) part.controller = raw.controller as Part['controller'];

@@ -152,6 +152,10 @@ function gateShape(type: GateType): string {
 
 /** State that pins alone do not show. */
 export interface Extra {
+  /** The screens above a chip, already drawn. */
+  face?: string;
+  /** Without its pins: a screen of the inside of a chip is only looked at. */
+  bare?: boolean;
   pixels?: number[];
   lines?: string[];
   angle?: number;
@@ -449,6 +453,8 @@ export function drawPart(part: Part, level: (side: 'i' | 'o', index: number) => 
   if (isGate(part.type) && part.delay !== undefined) svg += `<text class="label" x="${w / 2}" y="${h + 14}">${num(part.delay, 0)} ms</text>`;
   if (part.label) svg += `<text class="label" x="${w / 2}" y="${h + 14}">${escapeHtml(part.label)}</text>`;
 
+  if (extra.face) svg += extra.face;
+  if (extra.bare) return svg;
   for (const side of ['i', 'o'] as const) {
     const names = side === 'i' ? pins.inputs : pins.outputs;
     names.forEach((_, i) => {

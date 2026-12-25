@@ -26,6 +26,7 @@ import { noteText } from './engine/notes';
 import * as sound from './ui/sound';
 import { openChallenges } from './ui/challenges';
 import { active as activeExtensions, exampleOffered, extName, groupTitle, openExtensions, partOffered } from './ui/extensions';
+import { around, drawFace, screensInside, screensShown } from './ui/face';
 import { openPanelEditor } from './ui/panel';
 import { openQuick, type Entry } from './ui/quick';
 import { Scene, type Item } from './ui/scene';
@@ -723,10 +724,7 @@ function fit(): void {
     view = { x: 40, y: 40, zoom: 1 };
     return;
   }
-  const left = Math.min(...parts.map((p) => p.x));
-  const top = Math.min(...parts.map((p) => p.y));
-  const width = Math.max(...parts.map((p) => p.x + size(p).w)) - left;
-  const height = Math.max(...parts.map((p) => p.y + size(p).h + 20)) - top;
+  const { left, top, width, height } = around(parts, 20);
   const zoom = Math.min(1.2, (box.width - 80) / width, (box.height - 80) / height);
   view = { zoom, x: (box.width - width * zoom) / 2 - left * zoom, y: (box.height - height * zoom) / 2 - top * zoom };
 }
@@ -835,6 +833,9 @@ let drawingFresh = false;
 
 /** What a part shows besides its pins, read from simulation `s`; the main board also has the glow of its lights. */
 function extraOf(part: Part, s: Simulator = sim, path: string = pathOf(part.id), main = true): Extra {
+  if (chipId(part.type) !== undefined) {
+    return { face: drawFace(part, (at, screen) => ({ level: (side, i) => s.pin(`${path}/${at}`, side, i), extra: extraOf(screen, s, `${path}/${at}`, false) })) };
+  }
   if (part.type === 'matrix') return { pixels: s.pixels(path) };
   if (part.type === 'servo') return { angle: s.angle(path) };
   if (part.type === 'oled1327') return { gray: s.gray(path)?.levels, contrast: s.gray(path)?.contrast };
@@ -1363,14 +1364,17 @@ function finishEditing(value: string | null): void {
 function renderPalette(): void {
   const nameBox = (value: string) => `<input class="inline" value="${escapeHtml(value)}" maxlength="40" />`;
   const item = (type: string, name: string, extra = '') =>
-    `<li><button class="item" draggable="true" data-type="${escapeHtml(type)}">${escapeHtml(name)}</button>${extra}</li>`;
+    `<li><button class="item" draggable="${placeable(type)}" data-type="${escapeHtml(type)}">${escapeHtml(name)}</button>${extra}</li>`;
+  // A click opens an example; the ones with something to wire can also be placed on the board, as a chip.
   const chipItem = (id: string, name: string, own: boolean, editable = true) =>
     editable && editing?.kind === 'chip' && editing.id === id
       ? `<li>${nameBox(name)}</li>`
       : item(
           `chip:${id}`,
           name,
-          `<span class="hover-tools"><button class="small" data-open="${escapeHtml(id)}" title="${t('openTitle')}">↗</button>` +
+          '<span class="hover-tools">' +
+            (own || !placeable(`chip:${id}`) ? '' : `<button class="small" data-place="${escapeHtml(id)}" title="${t('placeTitle')}">+</button>`) +
+            (own ? `<button class="small" data-open="${escapeHtml(id)}" title="${t('openTitle')}">↗</button>` : '') +
             (own ? `<button class="small" data-delete="${escapeHtml(id)}" title="${t('delete')}">✕</button>` : '') +
             '</span>',
         );
@@ -1819,15 +1823,15 @@ function quickSearch(at: Point | null = pointerAt, from?: PinEnd): void {
   const part = (type: string, group: string): Entry => {
     const inner = chipId(type as Part['type']);
     const name = inner ? (store.chipName(inner) ?? '?') : partName(type as BuiltinType);
-    const pins = inner ? pinsOf({ id: '', type: type as Part['type'], x: 0, y: 0 }, store.resolve) : null;
-    // An example without pins is only for looking at.
-    return { label: name, group, run: inner && pins && !pins.inputs.length && !pins.outputs.length ? () => openChip(inner) : add(type as Part['type']) };
+    // An example opens, as in the panel; at the end of a wire what is wanted is something to connect.
+    return { label: name, group, run: inner && !from && !store.isOwn(inner) ? () => openChip(inner) : add(type as Part['type']) };
   };
-  const recents = store.recent.filter(isKnown).map((type) => part(type, t('recent')));
+  const offered = (type: string) => !from || placeable(type);
+  const recents = store.recent.filter(isKnown).filter(offered).map((type) => part(type, t('recent')));
   const everything = [
     ...BUILTINS.filter(partOffered).map((type) => part(type, t('groupPart'))),
     ...store.library.map((c) => part(`chip:${c.id}`, t('groupCircuit'))),
-    ...[...EXAMPLES, ...store.extensionChips()].filter((c) => exampleOffered(c.id)).map((c) => part(`chip:${c.id}`, t('groupExample'))),
+    ...[...EXAMPLES, ...store.extensionChips()].filter((c) => exampleOffered(c.id) && offered(`chip:${c.id}`)).map((c) => part(`chip:${c.id}`, t('groupExample'))),
   ];
   const actions: Entry[] = from
     ? []
@@ -1910,6 +1914,26 @@ function boardMenu(x: number, y: number, hit?: string): void {
       enterChip(part.id, inner);
       render();
     } });
+    const screens = inner ? screensInside(part) : [];
+    if (screens.length) {
+      const shown = screensShown(part).map((s) => s.path);
+      const show = (paths: string[]) => () => {
+        remember();
+        // In the order they have inside, whatever the order they were chosen in.
+        part.screens = screens.map((s) => s.path).filter((path) => paths.includes(path));
+        changed();
+      };
+      items.push({
+        label: t('screensAbove'),
+        disabled: locked,
+        items: [
+          ...screens.map(({ path, name }) => ({ label: name, checked: shown.includes(path), run: show(shown.includes(path) ? shown.filter((p) => p !== path) : [...shown, path]) })),
+          'separator' as const,
+          { label: t('screensAll'), run: show(screens.map((s) => s.path)) },
+          { label: t('screensNone'), run: show([]) },
+        ],
+      });
+    }
     if (modelOf(part.type)) {
       items.push(
         { label: t('editCode'), run: () => { coding = part.id; codeTab = codeFull = false; render(); fit(); render(); } },
@@ -2072,17 +2096,31 @@ palette.addEventListener('click', (event) => {
     } else startEditing(rename ? { kind: 'folder', name: rename } : { kind: 'new-folder' });
     return;
   }
-  const { type, open: toOpen, delete: toDelete } = button.dataset;
+  const { type, open: toOpen, place: toPlace, delete: toDelete } = button.dataset;
+  const example = type ? chipId(type as Part['type']) : undefined;
   if (toOpen) openChip(toOpen);
+  else if (toPlace) placeFromPanel(`chip:${toPlace}`);
+  else if (example && !store.isOwn(example)) openChip(example);
   else if (toDelete) removeChip(toDelete);
   else if (type) placeFromPanel(type as Part['type']);
 });
 
-/** Adds a part at the centre of the board; an example without pins opens in a tab instead. */
+/**
+ * Whether an entry of the panel makes sense as a part of another circuit. An example with a board (an Arduino with its button and its
+ * light) or that takes nothing from outside (a clock that runs by itself) is only for looking at; the ones made of gates are pieces of
+ * bigger circuits. The circuits of the user and of the packs they installed are theirs to place.
+ */
+function placeable(type: string): boolean {
+  const inner = chipId(type as Part['type']);
+  if (inner === undefined || store.isOwn(inner)) return true;
+  const pins = pinsOf({ id: '', type: type as Part['type'], x: 0, y: 0 }, store.resolve);
+  const example = EXAMPLES.find((e) => e.id === inner);
+  if (!example) return pins.inputs.length + pins.outputs.length > 0;
+  return pins.inputs.length > 0 && !example.circuit.parts.some((p) => modelOf(p.type));
+}
+
+/** Adds a part at the centre of the board. */
 function placeFromPanel(type: Part['type']): void {
-  const inner = chipId(type);
-  const pins = pinsOf({ id: '', type, x: 0, y: 0 }, store.resolve);
-  if (inner && !store.isOwn(inner) && !pins.inputs.length && !pins.outputs.length) return openChip(inner);
   const box = board.getBoundingClientRect();
   const offset = (cascade++ % 6) * GRID;
   const center = toWorld({ clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 });
@@ -2098,7 +2136,7 @@ palette.addEventListener('contextmenu', (event) => {
   const inner = type ? chipId(type) : null;
   const items: MenuItem[] = [];
   if (type) {
-    items.push({ label: t('addToBoard'), run: () => placeFromPanel(type) });
+    if (placeable(type)) items.push({ label: t('addToBoard'), run: () => placeFromPanel(type) });
     items.push({ label: t(store.favourites.includes(type) ? 'unfavourite' : 'favourite'), run: () => (store.toggleFavourite(type), renderPalette()) });
     if (inner) items.push({ label: t('openInTab'), run: () => openChip(inner) });
     if (inner && store.isOwn(inner)) {
@@ -2211,7 +2249,7 @@ board.addEventListener('drop', (event) => {
   event.preventDefault();
   const type = event.dataTransfer?.getData('text/plain') ?? '';
   const inner = chipId(type as Part['type']);
-  if ((BUILTINS as string[]).includes(type) || (inner && store.resolve(inner))) addPart(type as Part['type'], toWorld(event));
+  if ((BUILTINS as string[]).includes(type) || (inner && store.resolve(inner) && placeable(type))) addPart(type as Part['type'], toWorld(event));
 });
 
 $('#crumbs').addEventListener('click', (event) => {

@@ -1,6 +1,7 @@
 import { getWireDelay, type Simulator } from '../engine/simulator';
 import type { Circuit, Part } from '../engine/types';
-import { arrowPath, drawPart, escapeHtml, num, size, type Extra, type Point } from './draw';
+import { arrowPath, drawPart, escapeHtml, num, type Extra, type Point } from './draw';
+import { around } from './face';
 import { t } from './i18n';
 import { routeCircuit } from './layout';
 import { junctions } from './router';
@@ -154,10 +155,7 @@ export class Split {
       return;
     }
     const { parts } = circuit;
-    const left = Math.min(...parts.map((p) => p.x));
-    const top = Math.min(...parts.map((p) => p.y));
-    const width = Math.max(...parts.map((p) => p.x + size(p).w)) - left;
-    const height = Math.max(...parts.map((p) => p.y + size(p).h + 20)) - top;
+    const { left, top, width, height } = around(parts, 20);
     const zoom = Math.min(1.2, (box.width - 80) / width, (box.height - 80) / height);
     this.view = { zoom, x: (box.width - width * zoom) / 2 - left * zoom, y: (box.height - height * zoom) / 2 - top * zoom };
   }
@@ -203,7 +201,7 @@ export class Split {
     this.scene.setAttribute('transform', `translate(${v.x} ${v.y}) scale(${v.zoom})`);
     this.svg.style.backgroundSize = `${20 * v.zoom}px ${20 * v.zoom}px`;
     this.svg.style.backgroundPosition = `${v.x}px ${v.y}px`;
-    const key = JSON.stringify([circuit.parts.map((p) => [p.id, p.type, p.x, p.y, p.w, p.h]), circuit.wires]);
+    const key = JSON.stringify([circuit.parts.map((p) => [p.id, p.type, p.x, p.y, p.w, p.h, p.screens, p.panel]), circuit.wires]);
     if (key !== this.routed.key) this.routed = { key, paths: routeCircuit(circuit) };
     const { paths } = this.routed;
     const level = (part: string, pin: number) => sim.pin(part, 'o', pin);

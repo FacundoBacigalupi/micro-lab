@@ -41,6 +41,8 @@ export interface Part {
   keys?: string[];
   /** The design of the keys of a keypad; without it, the ordinary 4×4 one. */
   panel?: PanelKey[];
+  /** The screens inside a chip that are shown above it, by path; without it, the graphic ones it has. */
+  screens?: string[];
   /** Size of a frame. */
   w?: number;
   h?: number;

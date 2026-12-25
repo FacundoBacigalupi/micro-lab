@@ -496,9 +496,9 @@ await section('Opening chips', async () => {
   log((await onBoard()) > 3, 'and its parts are drawn (' + (await onBoard()) + ')');
   // A chip placed in a new circuit can be entered with its menu.
   await menuPath('file', 'New circuit');
-  await ev(`document.querySelector(${JSON.stringify(chipSel)}).click(); 1`); await wait(500);
+  await ev(`document.querySelector('#palette [data-place="ex-half-adder"]').click(); 1`); await wait(500);
   const placed = await onBoard();
-  log(placed === 1, 'clicking a chip in the panel places it (' + placed + ')');
+  log(placed === 1, 'the + of an example places it as a chip (' + placed + ')');
   const [cx, cy] = await centre('#scene .part[data-part]', true);
   await click(cx, cy, 'right'); await wait(250);
   const enter = await textPos('Enter the chip');
@@ -511,7 +511,7 @@ await section('Opening chips', async () => {
   }
   // An example that was never opened in a tab shows its frames and notes when it is entered.
   await menuPath('file', 'New circuit');
-  await ev(`document.querySelector('#palette [data-type="chip:ex-cpu-ram"]').click(); 1`); await wait(500);
+  await ev(`document.querySelector('#palette [data-place="ex-cpu-ram"]').click(); 1`); await wait(500);
   const [bx, by] = await centre('#scene .part[data-part]', true);
   await click(bx, by, 'right'); await wait(250);
   const enterBig = await textPos('Enter the chip');
@@ -1176,6 +1176,54 @@ await section('Playing inside a chip', async () => {
   log(names?.length === 2 && names.every(([, fits]) => fits), 'the long names of the channels do not run over the waves (' + names?.map(([n]) => n).join(', ') + ')');
 });
 
+await section('Screens above a chip, and examples from the panel', async () => {
+  await openExample('ex-half-adder');
+  const opens = (id) => ev(`(()=>{const e=document.querySelector('#palette [data-type="chip:${id}"]');if(!e)return null;e.click();return [e.draggable,!!document.querySelector('#palette [data-place="${id}"]')].join()})()`);
+  for (const [id, wanted] of [['ex-half-adder', 'true,true'], ['ex-breakout', 'false,false'], ['ex-echo', 'false,false'], ['ex-knob', 'false,false'], ['ex-oled', 'false,false']]) {
+    const got = await opens(id); await wait(400);
+    const title = await ev(`document.querySelector('#tabs .tab.active.preview')?.textContent`);
+    const name = await ev(`document.querySelector('#palette [data-type="chip:${id}"]').textContent`);
+    log(got === wanted && title?.includes(name), 'a click opens ' + id + ' in the preview tab, and it can be placed only if it is a piece made of gates (' + got + ')');
+  }
+  // Dropping one that is only for looking at does nothing.
+  await menuPath('file', 'New circuit');
+  const drop = (type) => ev(`(()=>{const data=new DataTransfer();data.setData('text/plain','${type}');const b=document.querySelector('#board'),r=b.getBoundingClientRect();b.dispatchEvent(new DragEvent('drop',{clientX:r.x+300,clientY:r.y+200,bubbles:true,cancelable:true,dataTransfer:data}))})()`);
+  await drop('chip:ex-echo'); await wait(200);
+  const none = await onBoard();
+  await drop('chip:ex-half-adder'); await wait(200);
+  log(none === 0 && (await onBoard()) === 1, 'dropping an example with a board places nothing, one of gates does');
+  // The game as a chip, as in a circuit saved when it could be placed.
+  const saved = JSON.stringify({ docs: [{ chipId: null, name: 'g', dirty: true, tabId: 't0', circuit: { parts: [{ id: 'g', type: 'chip:ex-breakout', x: 0, y: 0 }], wires: [] } }], active: 0 });
+  await send('Page.navigate', { url: new globalThis.URL('icon.png', PAGE).href }); await wait(300);
+  await ev(`localStorage.setItem('micro-lab.tabs', ${JSON.stringify(saved)}); 1`);
+  await send('Page.navigate', { url: PAGE }); await ready(); await wait(1200);
+  const faces = () => ev(`document.querySelectorAll('#scene g.face').length`);
+  log((await faces()) === 1, 'the game placed as a chip shows its screen above it (' + (await faces()) + ')');
+  log((await ev(`document.querySelectorAll('#scene g.face [data-pin]').length`)) === 0, 'without pins of its own');
+  const box = await ev(`(()=>{const f=document.querySelector('#scene g.face').getBoundingClientRect(),c=document.querySelector('#scene [data-part] .body.chip').getBoundingClientRect();return f.bottom<=c.top+1})()`);
+  log(box, 'and the screen is over the chip, not on it');
+  log(await ev(`document.querySelector('#scene g.face').innerHTML.includes('oled-on')`), 'with the picture that is inside');
+  const choose = async (label) => {
+    const [x, y] = await centre('#scene [data-part] .body.chip');
+    await click(x, y, 'right'); await wait(250);
+    const menu = await textPos('Screens above the chip');
+    if (!menu) return false;
+    await mouse('mouseMoved', menu[0], menu[1]); await click(menu[0], menu[1]); await wait(250);
+    const item = await textPos(label);
+    if (!item) return false;
+    await click(item[0], item[1]); await wait(300);
+    return true;
+  };
+  log((await choose('All')) && (await faces()) === 2, 'the menu shows the digit too (' + (await faces()) + ')');
+  log((await choose('OLED screen 128×64 (SSD1306)') || await choose('OLED screen 128×64')) && (await faces()) === 1, 'and takes one away (' + (await faces()) + ')');
+  await send('Page.navigate', { url: PAGE }); await ready(); await wait(700);
+  log((await faces()) === 1, 'the choice is kept after loading the page again (' + (await faces()) + ')');
+  log((await choose('None')) && (await faces()) === 0, 'none can be shown');
+  await ev(`document.activeElement && document.activeElement.blur()`);
+  await key('z', 'KeyZ', 2); await wait(200);
+  log((await faces()) === 1, 'and undo brings it back');
+});
+
 await section('Customizing a panel', async () => {
   await openExample('ex-piano');
   await wait(400);
@@ -1275,7 +1323,7 @@ await section('Keys inside a chip and with the focus elsewhere', async () => {
   const history = async (...ctrl) => { for (const [k, code] of ctrl) await key(k, code, 2); };
   // Undo and redo do nothing while a chip is open: the chip is read-only and the board outside keeps its history.
   await place('and');
-  await ev(`document.querySelector(${JSON.stringify(chipSel)}).click(); 1`); await wait(500);
+  await ev(`document.querySelector('#palette [data-place="ex-half-adder"]').click(); 1`); await wait(500);
   await place('or');
   await ev(`document.activeElement && document.activeElement.blur()`);
   await history(['z', 'KeyZ']); // takes the OR away again, so there is something to redo
@@ -1396,7 +1444,7 @@ await section('Windows, dialogs, menus and tabs', async () => {
   await menuDom('file', 'New circuit'); await wait(300);
   await place('and');
   await ev(`document.querySelector('#tabs [data-tab="0"]').click(); 1`); await wait(400);
-  await ev(`document.querySelector('#palette [data-type="chip:ex-half-adder"]').click(); 1`); await wait(500);
+  await ev(`document.querySelector('#palette [data-place="ex-half-adder"]').click(); 1`); await wait(500);
   const chipId = await ev(`[...document.querySelectorAll('#scene .part[data-part]')].find(g=>g.querySelector('.title'))?.dataset.part`);
   const [cx, cy] = await centre(`#scene [data-part="${chipId}"]`);
   await click(cx, cy, 'right'); await wait(250);
