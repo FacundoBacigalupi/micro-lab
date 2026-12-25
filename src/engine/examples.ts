@@ -549,9 +549,9 @@ const cpuRam = (() => {
   return def;
 })();
 
-/** Gives the clock of an example its own frequency, in Hz. */
+/** Gives the clock of an example its own frequency, in Hz, which it lowers by itself when the delays of gates and wires need it. */
 function clockAt(def: ChipDef, hertz: number): void {
-  def.circuit.parts.find((p) => p.type === 'clock')!.freq = hertz;
+  Object.assign(def.circuit.parts.find((p) => p.type === 'clock')!, { freq: hertz, paced: true });
 }
 
 // A counter is easier to follow slowly, the waves need several cycles in the window and the CPU needs time to settle.

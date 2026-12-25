@@ -877,6 +877,17 @@ const openExample = async (id) => {
   return true;
 };
 
+await section('Delays and the clock of an example', async () => {
+  if (!(await openExample('ex-counter-4'))) return;
+  const status = () => ev(`document.querySelector('#status').textContent`);
+  log(!/slower/.test(await status()), 'with no delay the clock runs at its own frequency');
+  await menuPath('sim', 'Signal propagation', '100 ms per gate');
+  await wait(300);
+  log(/runs slower/.test(await status()), 'with slow gates the status bar says that the clock runs slower (' + (await status()) + ')');
+  await menuPath('sim', 'Signal propagation', 'Instant');
+  await wait(300);
+  log((await status()) === '', 'and it goes back to its own frequency');
+});
 await section('Rotary encoder', async () => {
   await fresh();
   if (!(await openExample('ex-encoder'))) return;

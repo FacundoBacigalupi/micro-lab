@@ -3,7 +3,7 @@ import { checkProgram, modelOf } from './engine/models';
 import { DETENTS } from './engine/encoder';
 import { oledRows } from './engine/oled';
 import { EXAMPLES } from './engine/examples';
-import { annotate } from './ui/annotate';
+import { annotate, spread } from './ui/annotate';
 import { obstacles } from './ui/layout';
 import { chipId, chipUses, pinOrderAfterSave, isGate, pinsOf } from './engine/parts';
 import { wordsOf } from './engine/pico';
@@ -30,6 +30,9 @@ import { Split } from './ui/split';
 import { setTheme, theme, THEMES, type Theme } from './ui/theme';
 import './themes.css';
 import './styles.css';
+
+// The parts of the examples take their places now, since the distances are the delay of the wires; the notes come when one is shown.
+spread(EXAMPLES);
 
 const $ = <T extends Element = HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 const board = $<SVGSVGElement>('#board');
@@ -122,8 +125,20 @@ function prune(circuit: Circuit): void {
   circuit.wires = circuit.wires.filter((w) => exists(w.from.part, 'outputs', w.from.pin) && exists(w.to.part, 'inputs', w.to.pin));
 }
 
+/** Gives every open board the delays chosen in the menu: another tab may be running in the second pane. */
+function applyDelays(): void {
+  sim.setGateDelay(gateDelay, variation, byKind);
+  for (const tab of tabs) if (tab !== tabs[active]) tab.sim?.setGateDelay(gateDelay, variation, byKind);
+}
+
 function rebuild(): void {
   sim = new Simulator(doc.circuit, store.resolve, sim);
+}
+
+/** The same for every open board, when what changed is not only in this one. */
+function rebuildAll(): void {
+  rebuild();
+  for (const tab of tabs) if (tab !== tabs[active] && tab.sim) tab.sim = new Simulator(tab.doc.circuit, store.resolve, tab.sim);
 }
 
 /**
@@ -132,8 +147,7 @@ function rebuild(): void {
  */
 function chipsChanged(): void {
   for (const tab of tabs) prune(tab.doc.circuit);
-  rebuild();
-  for (const tab of tabs) if (tab !== tabs[active] && tab.sim) tab.sim = new Simulator(tab.doc.circuit, store.resolve, tab.sim);
+  rebuildAll();
   // A name being typed in the panel stays as it is: finishing it draws the panel again.
   if (!editing) renderPalette();
   render();
@@ -949,13 +963,16 @@ function render(): void {
       .join('<span>›</span>'),
   );
   const slow = sim.tooFast();
+  const paced = slow ? null : sim.slowed();
   $('#status').textContent = sim.unstable
     ? t('oscillates')
     : slow
       ? t('tooFast', { path: Math.round(slow.path), half: Math.round(slow.half) })
-      : readOnly()
-        ? t('readOnly')
-        : '';
+      : paced && !readOnly()
+        ? t('clockSlowed', { path: Math.round(paced.path), hertz: Number(paced.hertz.toPrecision(2)) })
+        : readOnly()
+          ? t('readOnly')
+          : '';
   $('#empty').hidden = circuit.parts.length > 0;
   renderStatus();
   renderTabs();
@@ -2177,6 +2194,8 @@ $<HTMLInputElement>('#freq').addEventListener('change', (event) => {
   if (part?.type !== 'clock' || readOnly() || !(hertz > 0)) return;
   remember();
   part.freq = Math.min(hertz, 1000);
+  // A frequency chosen by hand is kept, also when the circuit cannot follow it.
+  delete part.paced;
   changed();
 });
 
@@ -2656,7 +2675,7 @@ function topMenu(name: string): MenuItem[] {
           run: () => {
             gateDelay = ms;
             store.safeSet('micro-lab.gate-delay', String(ms));
-            sim.setGateDelay(ms, variation, byKind);
+            applyDelays();
             render();
           },
         })),
@@ -2669,7 +2688,7 @@ function topMenu(name: string): MenuItem[] {
             setWireDelay(ms);
             store.safeSet('micro-lab.wire-delay-ms', String(ms));
             // Wires are part of the circuit's structure: build it again, keeping what the memories hold.
-            rebuild();
+            rebuildAll();
             render();
           },
         })),
@@ -2692,7 +2711,7 @@ function topMenu(name: string): MenuItem[] {
           run: () => {
             variation = fraction;
             store.safeSet('micro-lab.gate-variation', String(fraction));
-            sim.setGateDelay(gateDelay, fraction, byKind);
+            applyDelays();
             render();
           },
         })),
@@ -2702,7 +2721,7 @@ function topMenu(name: string): MenuItem[] {
         run: () => {
           byKind = !byKind;
           store.safeSet('micro-lab.gate-by-kind', byKind ? '1' : '0');
-          sim.setGateDelay(gateDelay, variation, byKind);
+          applyDelays();
           render();
         },
       },

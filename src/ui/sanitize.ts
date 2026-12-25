@@ -40,6 +40,7 @@ export function cleanPart(raw: unknown): Part | null {
   for (const key of ['w', 'h'] as const) if (part[key] !== undefined) part[key] = Math.max(0, Math.min(part[key]!, REACH));
   for (const key of ['label', 'program', 'source', 'target', 'codeRef'] as const) if (typeof raw[key] === 'string' && (key === 'label' || key === 'source' || key === 'target' || plainName(raw[key]))) part[key] = raw[key];
   if (typeof raw.on === 'boolean') part.on = raw.on;
+  if (raw.paced === true && raw.type === 'clock') part.paced = true;
   if (Array.isArray(raw.code) && raw.code.every(finite)) part.code = raw.code;
   if (typeof raw.controller === 'string' && CONTROLLERS.includes(raw.controller)) part.controller = raw.controller as Part['controller'];
   return part;

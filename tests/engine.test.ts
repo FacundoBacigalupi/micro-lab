@@ -1615,11 +1615,14 @@ describe('clock faster than the circuit', () => {
     expect(sim.longestPath()).toBeGreaterThanOrEqual(20);
   });
   it('warns when half a period is shorter than the slowest path, and only then', () => {
-    const slow = new Simulator(find('ex-cpu')!.circuit, find);
+    // The clock of the example waits for the circuit by itself: this one does not.
+    const fixed = structuredClone(find('ex-cpu')!.circuit);
+    delete fixed.parts.find((p) => p.type === 'clock')!.paced;
+    const slow = new Simulator(fixed, find);
     slow.setGateDelay(20, 0.1);
     slow.setFrequency(4);
     expect(slow.tooFast()).not.toBeNull();
-    const fine = new Simulator(find('ex-cpu')!.circuit, find);
+    const fine = new Simulator(fixed, find);
     fine.setGateDelay(1, 0.1);
     fine.setFrequency(1);
     expect(fine.tooFast()).toBeNull();

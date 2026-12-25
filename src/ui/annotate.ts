@@ -18,7 +18,8 @@ interface Point {
 /** Examples with more wires than this are spread out less: they already have room between their parts. */
 const HEAVY = 120;
 
-/** What was annotated already: a second pass could move the notes that the first one placed. */
+/** What was spread out and what was annotated already: a second pass would move the parts and the notes again. */
+const wide = new WeakSet<ChipDef>();
 const done = new WeakSet<ChipDef>();
 
 /** The room a part takes, with the name it shows under it. */
@@ -34,6 +35,29 @@ const centre = (box: Box): Point => ({ x: box.x + box.w / 2, y: box.y + box.h / 
 const stretch = (extent: number, most: number, budget: number, least: number) => Math.min(most, Math.max(least, budget / Math.max(extent, 1)));
 
 /**
+ * Spreads apart, from the top left corner, the parts of the examples that have notes, to make room for them. It is quick, and
+ * done when the page loads: the distances between the parts are the delay of the wires, which must be the same inside a chip
+ * whether its example was opened or not.
+ */
+export function spread(defs: ChipDef[]): void {
+  for (const def of defs) {
+    if (wide.has(def)) continue;
+    wide.add(def);
+    if (!CALLOUTS[def.id]?.length || def.circuit.parts.some((p) => p.type === 'frame' || p.target)) continue;
+    const heavy = def.circuit.wires.length > HEAVY;
+    const solid = def.circuit.parts.filter((p) => !(p.type === 'note' && !p.target));
+    const left = Math.min(...solid.map((p) => p.x));
+    const top = Math.min(...solid.map((p) => p.y));
+    const width = Math.max(...solid.map((p) => p.x + size(p).w)) - left;
+    const height = Math.max(...solid.map((p) => p.y + size(p).h)) - top;
+    // A big circuit already has room between its parts: it is spread less, so that it opens at a size that can be read.
+    const sx = stretch(width, 1.7, 1250, heavy ? 1 : 1.05);
+    const sy = stretch(height, 1.35, 650, heavy ? 1 : 1.05);
+    for (const part of solid) Object.assign(part, { x: snap(left + (part.x - left) * sx), y: snap(top + (part.y - top) * sy) });
+  }
+}
+
+/**
  * Puts the frames and the notes that point on the examples that have them (`GROUPS` and `CALLOUTS`): a frame
  * is drawn around its parts, and each note goes to a free spot beside the part it explains, so that nothing
  * needs a position written by hand. It routes the wires, which takes up to a few tenths of a second for a big example,
@@ -44,20 +68,8 @@ export function annotate(defs: ChipDef[]): void {
     if (done.has(def)) continue;
     done.add(def);
     if (def.circuit.parts.some((p) => p.type === 'frame' || p.target)) continue;
-    const heavy = def.circuit.wires.length > HEAVY;
+    spread([def]);
     const parts = def.circuit.parts;
-    // Room for the notes: the parts of an example that has notes are spread apart from the top left corner.
-    if (CALLOUTS[def.id]?.length) {
-      const solid = parts.filter((p) => !(p.type === 'note' && !p.target));
-      const left = Math.min(...solid.map((p) => p.x));
-      const top = Math.min(...solid.map((p) => p.y));
-      const width = Math.max(...solid.map((p) => p.x + size(p).w)) - left;
-      const height = Math.max(...solid.map((p) => p.y + size(p).h)) - top;
-      // A big circuit already has room between its parts: it is spread less, so that it opens at a size that can be read.
-      const sx = stretch(width, 1.7, 1250, heavy ? 1 : 1.05);
-      const sy = stretch(height, 1.35, 650, heavy ? 1 : 1.05);
-      for (const part of solid) Object.assign(part, { x: snap(left + (part.x - left) * sx), y: snap(top + (part.y - top) * sy) });
-    }
     const find = (id: string) => parts.find((p) => p.id === id);
     const frames: Part[] = [];
     (GROUPS[def.id] ?? []).forEach((group, i) => {

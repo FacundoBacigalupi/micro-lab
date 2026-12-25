@@ -18,6 +18,11 @@ import { Servo } from './servo';
 import { chipId, chipSlots, GATES, isGate, pinsOf } from './parts';
 import type { ChipResolver, Circuit, Part } from './types';
 
+/** Parts that a board asks and waits for within microseconds: their lines, like those of a bus, have no delay in wires. */
+const ANSWERS = new Set(['keypad', 'ranger', 'dht11']);
+/** A clock that slows down by itself leaves this much more than the slowest path for each half of its period. */
+const PACE_MARGIN = 1.1;
+
 /** How long a kind of gate takes next to an AND: an inverter is one stage, a NAND or a NOR is a little faster than an AND (which is a NAND and an inverter), an XOR is several stages. */
 const KIND_SPEED: Record<string, number> = { not: 0.5, nand: 0.7, nor: 0.7, and: 1, or: 1, xor: 1.6, xnor: 1.6 };
 
@@ -35,6 +40,8 @@ interface Gate {
   token: number;
   /** For the element that stands for a wire: its length in px. */
   wire?: number;
+  /** For a wire that ends at a gate: that gate. */
+  to?: number;
 }
 
 /** An output that will change when simulated time gets to `time`. */
@@ -155,7 +162,7 @@ export class Simulator {
   private pathCache?: number;
   private events: Pending[] = [];
   /** Every clock part, each with its own period: when it flips next and the level it holds. */
-  private clocks: { signal: number; path: string; own?: number; half: number; next: number; level: number }[] = [];
+  private clocks: { signal: number; path: string; own?: number; paced?: boolean; half: number; next: number; level: number }[] = [];
   /** The frequency of a clock that has none of its own, in Hz. */
   private defaultHertz = 1;
   /** Simulated time in milliseconds. */
@@ -182,7 +189,7 @@ export class Simulator {
           const key = `${this.gatePaths[i]}:w${pin}`;
           this.gatePaths.push(key);
           const output = this.signal(key);
-          this.gates.push({ inputs: [signal], output, fn: (v) => v[0], token: 0, wire: length, speed: 1 });
+          this.gates.push({ inputs: [signal], output, fn: (v) => v[0], token: 0, wire: length, to: i, speed: 1 });
           return output;
         });
       }
@@ -190,7 +197,14 @@ export class Simulator {
     // The same for the parts that only show a level (lights, probes and displays), and for the digital pins of screens and
     // boards. The delayed signal remembers the one it copies (`origin`), so that a screen is still found on the bus of a board.
     if (wireDelay > 0) {
-      for (const key of [...this.shown, ...this.delayedPins]) {
+      const answers = new Set(this.pendingDevices.filter(({ type }) => ANSWERS.has(type)).map(({ path }) => path));
+      const knobs = new Set(this.sources.filter(({ part }) => part.type === 'pot').map(({ signal }) => signal));
+      // The level of a knob is a voltage and not a change that travels, and an answer must arrive while the board waits for it.
+      const prompt = (key: string) => {
+        const signal = this.pins.get(key) ?? 0;
+        return knobs.has(signal) || [key, this.keys[signal]].some((pin) => answers.has(pin.slice(0, pin.lastIndexOf(':'))));
+      };
+      for (const key of [...this.shown, ...this.delayedPins.filter((pin) => !prompt(pin))]) {
         const signal = this.pins.get(key);
         const length = this.lengthTo(key);
         if (!signal || length <= 0) continue;
@@ -205,6 +219,8 @@ export class Simulator {
     this.gates.forEach((gate, i) => {
       for (const signal of gate.inputs) (this.fanout[signal] ??= []).push(i);
     });
+    // The gates are reached in the same order with and without delay in wires, so that a latch powers on in the same state.
+    if (wireDelay > 0) for (const readers of this.fanout) readers?.sort((a, b) => (this.gates[a].to ?? a) - (this.gates[b].to ?? b));
 
     if (previous) {
       // Keep the state of memories while the circuit is being edited.
@@ -224,10 +240,11 @@ export class Simulator {
       .filter((source) => source.part.type === 'clock')
       .map((source) => {
         const own = source.part.freq && source.part.freq > 0 ? source.part.freq : undefined;
-        const half = 500 / (own ?? this.defaultHertz);
+        const paced = source.part.paced;
+        const half = this.halfOf({ own, paced });
         const old = previous?.clocks.find((c) => c.path === source.path);
         const same = old && old.own === own && old.half === half;
-        return { signal: source.signal, path: source.path, own, half, next: same ? old.next : this.time + half, level: old?.level ?? 0 };
+        return { signal: source.signal, path: source.path, own, paced, half, next: same ? old.next : this.time + half, level: old?.level ?? 0 };
       });
     for (const { path, part } of this.pendingBoards) this.boot(path, part, previous);
     for (const { path, type, pins, outs, rows, controller, address } of this.pendingDevices) {
@@ -258,7 +275,8 @@ export class Simulator {
     }
     // The circuit starts settled, with no delays, so that latches do not begin by oscillating.
     this.settling = true;
-    this.gates.forEach((_, i) => this.enqueue(i));
+    for (const gate of this.gates) if (gate.wire !== undefined) this.values[gate.output] = this.values[gate.inputs[0]];
+    this.gates.forEach((gate, i) => gate.wire === undefined && this.enqueue(i));
     this.propagate();
     this.settling = false;
     // A loop that never settles (a ring of an odd number of NOTs) is not wrong when the gates take time: it
@@ -542,7 +560,11 @@ export class Simulator {
     if (this.values[signal] === value) return;
     this.values[signal] = value;
     this.changes[signal] = (this.changes[signal] ?? 0) + 1;
-    for (const gate of this.fanout[signal] ?? []) this.enqueue(gate);
+    for (const gate of this.fanout[signal] ?? []) {
+      // While the circuit settles at start a wire is only a wire: what it carries is at its end at once.
+      if (this.settling && this.gates[gate].wire !== undefined) this.set(this.gates[gate].output, value);
+      else this.enqueue(gate);
+    }
   }
 
   /** With a delay, a gate that disagrees with its output only plans the change. */
@@ -552,8 +574,10 @@ export class Simulator {
       const value = gate.fn(gate.inputs.map((s) => this.values[s]));
       if (value === (gate.planned ?? this.values[gate.output])) continue;
       gate.planned = value;
-      // A newer plan replaces an older one: a pulse shorter than the delay does not get through.
-      const event = { time: this.time + this.delayOf(index), gate: index, value, token: ++gate.token };
+      // A newer plan replaces an older one: a pulse shorter than the delay does not get through a gate. A wire only
+      // carries: every change that goes in comes out later, so several can be on their way along it.
+      if (gate.wire === undefined) gate.token++;
+      const event = { time: this.time + this.delayOf(index), gate: index, value, token: gate.token };
       let at = this.events.length;
       while (at > 0 && this.events[at - 1].time > event.time) at--;
       this.events.splice(at, 0, event);
@@ -666,6 +690,28 @@ export class Simulator {
     return { of, sizes };
   }
 
+  /** Half the period of a clock in ms: what its frequency asks for, or longer for one that waits for the slowest path. */
+  private halfOf({ own, paced }: { own?: number; paced?: boolean }): number {
+    const half = 500 / (own ?? this.defaultHertz);
+    return paced ? Math.max(half, this.longestPath() * PACE_MARGIN) : half;
+  }
+
+  /** Works out again the period of the clocks that wait for the circuit, after the delays changed. */
+  private pace(): void {
+    for (const clock of this.clocks) {
+      const half = this.halfOf(clock);
+      if (!clock.paced || half === clock.half) continue;
+      clock.half = half;
+      clock.next = this.time + half;
+    }
+  }
+
+  /** When a clock runs slower than its frequency so that the signals arrive in time: the slowest path in ms and the frequency it runs at. */
+  slowed(): { path: number; hertz: number } | null {
+    const clock = this.clocks.find((c) => c.paced && c.half > 500 / (c.own ?? this.defaultHertz));
+    return clock ? { path: this.longestPath(), hertz: 500 / clock.half } : null;
+  }
+
   /** When there is a clock and the signals need longer to cross the circuit than half its period: both times, in ms. */
   tooFast(): { path: number; half: number } | null {
     if (!this.sources.some((s) => s.part.type === 'clock')) return null;
@@ -688,6 +734,7 @@ export class Simulator {
     this.variation = variation;
     this.byKind = byKind;
     this.pathCache = undefined;
+    this.pace();
     this.events = [];
     for (const gate of this.gates) {
       gate.planned = undefined;
@@ -966,7 +1013,7 @@ export class Simulator {
     this.defaultHertz = hertz;
     for (const clock of this.clocks) {
       if (clock.own !== undefined) continue;
-      clock.half = 500 / hertz;
+      clock.half = this.halfOf(clock);
       clock.next = this.time + clock.half;
     }
   }
