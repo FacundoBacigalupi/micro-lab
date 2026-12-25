@@ -437,10 +437,9 @@ describe('what is sent back', () => {
   });
   it('hidePaths: the forms of a Windows path (drive with either slash, /c/ and //host/C$/)', () => {
     fakeHome = 'C:\\Users\\bacig';
-    const win = process.platform === 'win32';
-    expect(hidePaths('C:/Users/bacig/x.cpp:1 and C:\\Users\\bacig\\y')).toBe(win ? '~/x.cpp:1 and ~\\y' : 'C:/Users/bacig/x.cpp:1 and C:\\Users\\bacig\\y');
-    // These forms only exist on Windows (Git Bash and UNC paths to the own drive).
-    if (win) {
+    expect(hidePaths('C:/Users/bacig/x.cpp:1 and C:\\Users\\bacig\\y')).toBe('~/x.cpp:1 and ~\\y');
+    // These forms only exist on Windows (Git Bash and UNC paths to the own drive), where the case does not matter.
+    if (process.platform === 'win32') {
       expect(hidePaths('/c/Users/bacig/x and //localhost/C$/Users/bacig/y and \\\\pc\\c$\\users\\bacig\\z')).toBe('~/x and ~/y and ~\\z');
       expect(hidePaths('C:\\Users\\bacig2\\x /c/Users/bacig2/x')).toBe('C:\\Users\\bacig2\\x /c/Users/bacig2/x');
     }
