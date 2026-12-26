@@ -1,0 +1,46 @@
+# Builds the compiler that runs inside the page (GCC and binutils for AVR as WebAssembly) from the official sources, with
+# compiler/build.sh. It runs by hand (Actions → Build the browser compiler → Run workflow), and by itself when the recipe
+# changes. The result stays as an artifact of the run: the programs, and the sources they were built from.
+name: Build the browser compiler
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['compiler/**', '.github/workflows/compiler.yml']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compiler-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - run: compiler/build.sh work
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Try the programs
+        run: node compiler/try.mjs work/out/tools
+      - uses: actions/upload-artifact@v4
+        with:
+          name: browser-compiler
+          path: work/out/tools
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: browser-compiler-sources
+          path: work/out/sources
+          compression-level: 0
+          if-no-files-found: error
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs
+          path: work/logs

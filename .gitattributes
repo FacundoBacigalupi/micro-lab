@@ -1,3 +1,1 @@
-*.sh text eol=lf
-start.command text eol=lf
-*.bat text eol=crlf
+compiler/** text eol=lf

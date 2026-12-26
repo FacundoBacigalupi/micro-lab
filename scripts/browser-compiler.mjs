@@ -1,9 +1,11 @@
-// Prepares the compiler that runs inside the page (npm run browser-compiler), in the folder .compiler, which the dev server
-// serves and git and the published page leave out: the WebAssembly tools are GCC and binutils built by somebody else, whose
-// sources are not published, so they are for this machine only (see Docs/development.md).
+// Prepares the compiler that runs inside the page, in the folder .compiler, which the dev server serves and git leaves out.
 //
-// The tools come from one pinned npm package, checked against its hash; the headers and libraries come from the local Arduino
-// install, so that a sketch is built from the same files as with arduino-cli. No code of the package runs here.
+//   npm run browser-compiler -- <folder>    with the tools that compiler/build.sh made (see Docs/development.md)
+//   npm run browser-compiler                with tools of a pinned npm package, checked against its hash: a quick start, but
+//                                           its sources are not published, so they must not be published with the page
+//
+// The headers and libraries come from the local Arduino install, so that a sketch is built from the same files as with
+// arduino-cli. None of the tools runs here.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -32,17 +34,27 @@ const uno = version(join(packages, 'arduino/hardware/avr'));
 const tinyRoot = join(packages, 'attiny/hardware/avr');
 const tiny = existsSync(tinyRoot) ? version(tinyRoot) : undefined;
 
+/** Where the tools that compiler/build.sh made are, or nothing to download the others. */
+const own = process.argv[2];
+if (own && !TOOLS.every((tool) => existsSync(join(own, `${tool}.wasm`)) && existsSync(join(own, `${tool}.mjs`)))) {
+  console.error(`There is no compiler in ${own}`);
+  process.exit(1);
+}
+
 const temporary = mkdtempSync(join(tmpdir(), 'micro-lab-compiler-'));
 try {
-  console.log('Downloading the WebAssembly tools (11 MB)');
-  const response = await fetch(PACKAGE);
-  if (!response.ok) throw new Error(`The download failed: ${response.status}`);
-  const archive = Buffer.from(await response.arrayBuffer());
-  if (createHash('sha512').update(archive).digest('base64') !== HASH) throw new Error('The download is not the expected file');
-  writeFileSync(join(temporary, 'tools.tgz'), archive);
-  // A relative name: some versions of tar take "C:" for another machine.
-  execFileSync('tar', ['-xzf', 'tools.tgz'], { cwd: temporary });
-  const unpacked = join(temporary, 'package');
+  let toolsFrom = own;
+  if (!own) {
+    console.log('Downloading the WebAssembly tools (11 MB)');
+    const response = await fetch(PACKAGE);
+    if (!response.ok) throw new Error(`The download failed: ${response.status}`);
+    const archive = Buffer.from(await response.arrayBuffer());
+    if (createHash('sha512').update(archive).digest('base64') !== HASH) throw new Error('The download is not the expected file');
+    writeFileSync(join(temporary, 'tools.tgz'), archive);
+    // A relative name: some versions of tar take "C:" for another machine.
+    execFileSync('tar', ['-xzf', 'tools.tgz'], { cwd: temporary });
+    toolsFrom = join(temporary, 'package/tools');
+  }
 
   /** What the compiler finds in its own file system, by path. */
   const files = {};
@@ -58,7 +70,8 @@ try {
   // The registers of some 300 other chips are most of the headers.
   const chips = /^(io|iom328p|iotn85|iotnx5)\.h$/;
   walk(join(gcc, 'avr/include'), '/avr', (name, path) => !/\/avr\/io[^/]*\.h$/.test(path) || chips.test(name));
-  walk(join(unpacked, 'assets/fs/sysroot/gcc/include'), '/gcc');
+  // The headers of GCC itself: they are of the same version as the tools.
+  walk(join(version(join(gcc, 'lib/gcc/avr')), 'include'), '/gcc');
   walk(join(uno, 'cores/arduino'), '/core', header);
 
   const libraries = [
@@ -115,7 +128,9 @@ try {
   }
 
   mkdirSync(join(OUT, 'tools'), { recursive: true });
-  for (const tool of TOOLS) for (const kind of ['mjs', 'wasm']) cpSync(join(unpacked, 'tools', `${tool}.${kind}`), join(OUT, 'tools', `${tool}.${kind}`));
+  for (const tool of TOOLS) for (const kind of ['mjs', 'wasm']) cpSync(join(toolsFrom, `${tool}.${kind}`), join(OUT, 'tools', `${tool}.${kind}`));
+  // What the licence of the tools asks to keep with them.
+  for (const paper of ['COPYING3', 'README.md']) if (own && existsSync(join(own, paper))) cpSync(join(own, paper), join(OUT, 'tools', paper));
   writeFileSync(join(OUT, 'files.json.gz'), gzipSync(JSON.stringify(files), { level: 9 }));
   // Written last: the page takes the compiler as ready when this file is there.
   writeFileSync(join(OUT, 'info.json'), `${JSON.stringify({ boards: Object.keys(boards), libraries: libraries.map(([name]) => name) }, null, 2)}\n`);
