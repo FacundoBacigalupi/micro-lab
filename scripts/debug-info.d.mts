@@ -1,2 +1,2 @@
 import type { DebugInfo } from '../src/engine/debugger.ts';
-export function debugInfo(elf: Buffer): DebugInfo | undefined;
+export function debugInfo(elf: Uint8Array): DebugInfo | undefined;

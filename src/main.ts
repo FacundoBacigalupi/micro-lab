@@ -1485,7 +1485,7 @@ async function compileCode(): Promise<void> {
     markIssues(part.id, issuesOf(output.textContent));
     return;
   }
-  output.textContent = t('compiled');
+  output.textContent = result.seconds === undefined ? t('compiled') : `${t('compiled')} ${t('compiledHere', { seconds: result.seconds.toLocaleString(language, { maximumFractionDigits: 1, minimumFractionDigits: 1 }) })}`;
   markIssues(part.id, []);
   part.source = source;
   setProgram(part, 'custom', result.bin ? wordsOf(Uint8Array.from(atob(result.bin), (c) => c.charCodeAt(0))) : parseHex(result.hex!), result.debug);

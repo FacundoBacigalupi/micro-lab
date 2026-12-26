@@ -2,5 +2,6 @@ node_modules/
 dist/
 .DS_Store
 Thumbs.db
+.compiler/
 .micro-lab-no-compiler
 check-editor.png

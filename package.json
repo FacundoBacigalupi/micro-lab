@@ -15,6 +15,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "sketches": "node scripts/build-sketches.mjs",
+    "browser-compiler": "node scripts/browser-compiler.mjs",
     "check:editor": "node scripts/check-editor.mjs"
   },
   "devDependencies": {

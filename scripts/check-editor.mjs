@@ -781,6 +781,8 @@ await section('Code editor and serial monitor', async () => {
   });
   await send('Page.enable');
   await send('Fetch.enable', { patterns: [{ urlPattern: '*/api/*' }] });
+  // These answers are the server's: the compiler of the page is out of the way.
+  await ev(`(()=>{window.realFetch=window.fetch;window.fetch=(url,...rest)=>String(url).includes('compiler/info.json')?Promise.resolve(new Response('',{status:404})):window.realFetch(url,...rest);return 1})()`);
   const offer = { board: 'arduino', title: 'Fake Board', core: 'fake:core', url: 'https://example.invalid/index.json', note: 'a made up package', where: 'C:/fake/data' };
   const outputText = () => ev(`document.querySelector('#compile-output').textContent`);
   // Declined: nothing is installed and the button works again.
@@ -818,6 +820,7 @@ await section('Code editor and serial monitor', async () => {
     await wait(1500);
     log(await ev(`document.querySelector('#serial').textContent.includes('hello from the sketch')`), 'and the serial monitor shows what it prints');
   }
+  await ev(`window.fetch=window.realFetch;1`);
 });
 
 await section('Serial monitor with an example', async () => {
@@ -1170,6 +1173,31 @@ await section('Serial monitor from one example to another', async () => {
   log((await hint()).includes('This sketch prints nothing') && (await ev(`document.querySelector('#serial').getBoundingClientRect().height > 40`)), 'and that a sketch prints nothing');
 });
 
+await section('The compiler of the page', async () => {
+  const there = await ev(`fetch('compiler/info.json').then((r)=>r.ok?r.json():{boards:[]}).then((x)=>x.boards.join()).catch(()=>'')`);
+  if (!there) return skip('compiling inside the page', 'its files are not there: npm run browser-compiler');
+  const compileNow = async (source) => {
+    await ev(`(()=>{window.asked=[];if(!window.askedFetch){window.askedFetch=window.fetch;window.fetch=(url,...rest)=>{window.asked.push(String(url));return window.askedFetch(url,...rest)}}
+      const e=document.querySelector('#source');e.focus();e.value=${JSON.stringify(source)};e.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('#compile').click();return 1})()`);
+    for (let i = 0; i < 300 && (i < 2 || (await ev(`document.querySelector('#compile').disabled`))); i++) await sleep(200);
+    return { said: await ev(`document.querySelector('#compile-output').textContent`), server: await ev(`window.asked.some((url)=>url.includes('/api/'))`) };
+  };
+  for (const id of ['ex-serial', 'ex-tiny-code'].slice(0, there.includes('attiny85') ? 2 : 1)) {
+    if (!(await openExample(id))) return;
+    const own = await ev(`document.querySelector('#source').value`);
+    const good = await compileNow(own.replace('void setup()', 'int extra = 41;\nvoid setup()').replace(/void loop\(\)\s*\{/, (m) => m + '\n  more();') + '\nvoid more() { extra = 42; }\n');
+    log(/(Compiled in the browser|Compilado en el navegador)/.test(good.said) && !good.server, id + ' is compiled in the page, without the server: ' + good.said);
+    let shown = '';
+    for (let i = 0; i < 30 && !/42/.test(shown); i++) { await sleep(200); shown = await ev(`[...document.querySelectorAll('#debug-body tr')].map((r)=>r.textContent).join(' ')`); }
+    log(/extra/.test(shown) && /42/.test(shown), 'it runs, and the debugger shows its variable (' + shown.slice(0, 60) + ')');
+    const bad = await compileNow(own + '\nint wrong = ;\n');
+    const line = own.split('\n').length + 1;
+    log(bad.said.includes('sketch.ino:' + line + ':') && (await ev(`document.querySelector('#gutter .err')?.textContent`)) === String(line) && !bad.server, 'an error is told with its line (' + bad.said.split('\n').find((l) => l.includes('error')) + ')');
+  }
+  const missing = await compileNow('#include <NotThere.h>\nvoid setup() {}\nvoid loop() {}\n');
+  log(missing.server && missing.said.includes('NotThere.h'), 'for a library it does not have, the server is asked');
+  await ev(`window.fetch=window.askedFetch;delete window.askedFetch;1`);
+});
 await section('Debugger', async () => {
   const text = (selector) => ev(`document.querySelector('${selector}').textContent`);
   const stoppedAt = async (line) => { for (let i = 0; i < 40; i++) { if ((await text('#debug-state')).endsWith(' ' + line)) return true; await sleep(150); } return false; };

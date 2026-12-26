@@ -67,6 +67,10 @@ Turn on the «ATtiny85» extension and place the chip from «Parts». It has pin
 
 Compiling code for it needs another core for `arduino-cli`. When it is missing the page says so, and `npm run core -- attiny85` (or the question the page asks when you compile) installs it **after showing what it will download and from where and asking you**.
 
+## Compiling inside the browser
+
+Sketches for the Uno and the ATtiny85 can also be compiled by the page itself, without calling `arduino-cli`. It is only for your own machine for now: run `npm run browser-compiler` once (it downloads 11 MB and takes the headers and libraries from your Arduino install; run it again after installing or updating a library it includes), and «Compile and load» uses it from then on, saying so with the time it took. The first compile after opening the page takes a few seconds and the next ones much less. It has Wire, SPI, EEPROM, SoftwareSerial, Servo, LiquidCrystal and DHT, those of them that you have installed; for a sketch with another library, and for the Pico, `arduino-cli` is used as before. Delete the `.compiler` folder to go back to `arduino-cli` for everything.
+
 ## Raspberry Pi Pico
 
 Turn on the «Raspberry Pi Pico» extension and place the chip. It shows GP0 to GP22, GP25 (the light on the board, as GP25 (LED)) and the analog inputs GP26 to GP28, and it starts at 125 MHz and follows the clock the program sets (the Arduino core asks for 200 MHz). The emulator is fetched the first time a Pico is placed: until it arrives the chip sits idle and says «Loading the emulator…» (or that it could not be loaded), with its I²C lines resting high and nothing on the buses answering. Compile code for it in the page, as with the Uno, or load a `.bin` flash image (the «open folder» button accepts `.hex` and `.bin`). The monitor shows what the program writes to `Serial` (the USB port, which the page answers as a computer would: lines printed before it finishes connecting are lost, as on a real board) and to `Serial1` (UART0, on GP0 and GP1), and what you type goes to both.

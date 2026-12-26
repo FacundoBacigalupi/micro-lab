@@ -1,6 +1,5 @@
 import type { DebugInfo } from '../engine/debugger';
 
-/** Asks the dev server to compile a sketch; returns the HEX file or the compiler's complaint. */
 /** What the server says a missing core needs (see `CoreOffer` in `server/compile.ts`). */
 export interface CoreOffer {
   board: string;
@@ -11,7 +10,8 @@ export interface CoreOffer {
   where?: string;
 }
 
-export type Compiled = { hex?: string; debug?: DebugInfo; bin?: string; error?: string; install?: CoreOffer; reason?: 'include' | 'incbin' | 'other' | 'long'; name?: string };
+/** `seconds` is how long it took in the browser; without it, the local server compiled. */
+export type Compiled = { seconds?: number; hex?: string; debug?: DebugInfo; bin?: string; error?: string; install?: CoreOffer; reason?: 'include' | 'incbin' | 'other' | 'long'; name?: string };
 
 /** Installs a core after the person agreed; resolves to an error text, or nothing when it worked. */
 export async function installCore(board: string): Promise<string | undefined> {
@@ -23,7 +23,30 @@ export async function installCore(board: string): Promise<string | undefined> {
   }
 }
 
+/**
+ * Compiles a sketch: in the page when its compiler is there, and otherwise, or for a library it does not have, on the local
+ * server. Returns the program or the compiler's complaint; nothing at all when there is no compiler.
+ */
 export async function compileSketch(source: string, board = 'arduino'): Promise<Compiled> {
+  const { browserBoards, compileInBrowser } = await import('./browser-compiler');
+  if (source.length > MAX_SOURCE || !(await browserBoards()).includes(board)) return compileOnServer(source, board);
+  const began = performance.now();
+  const { hex, debug, error, broken } = await compileInBrowser(source, board);
+  if (hex) return { hex, debug, seconds: (performance.now() - began) / 1000 };
+  if (broken || missesLibrary(error)) {
+    const other = await compileOnServer(source, board);
+    if (other.hex || other.error) return other;
+  }
+  return { error };
+}
+
+/** The longest sketch, as the server has it. */
+const MAX_SOURCE = 100_000;
+
+/** Whether the compiler stopped at an #include it does not have: arduino-cli may have that library. */
+export const missesLibrary = (error = ''): boolean => /fatal error: [^\n]*: No such file or directory/.test(error);
+
+async function compileOnServer(source: string, board: string): Promise<Compiled> {
   try {
     const response = await fetch('/api/compile', {
       method: 'POST',

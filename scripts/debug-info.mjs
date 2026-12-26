@@ -1,25 +1,35 @@
 // Reads the debugging information (DWARF 2 to 4) that the compiler leaves in the ELF file of a sketch: which instruction starts each
 // line of the sketch, and where its variables are in memory. Only what was written in the .ino counts, not the libraries.
 
+/** An unsigned little-endian number. It also runs in the page, which has no `Buffer`. */
+const number = (bytes, at, size) => {
+  let value = 0;
+  for (let i = size - 1; i >= 0; i--) {
+    if (at + i >= bytes.length) throw new RangeError('The file ends too soon');
+    value = value * 256 + bytes[at + i];
+  }
+  return value;
+};
+
 const text = (bytes, at) => {
   let end = at;
   while (bytes[end]) end++;
-  return bytes.toString('utf8', at, end);
+  return new TextDecoder().decode(bytes.subarray(at, end));
 };
 
 /** The sections of a little-endian 32-bit ELF file, by name. */
 function sectionsOf(elf) {
-  if (elf.length < 52 || elf.readUInt32BE(0) !== 0x7f454c46 || elf[4] !== 1 || elf[5] !== 1) return undefined;
-  const table = elf.readUInt32LE(32);
-  const size = elf.readUInt16LE(46);
+  if (elf.length < 52 || number(elf, 0, 4) !== 0x464c457f || elf[4] !== 1 || elf[5] !== 1) return undefined;
+  const table = number(elf, 32, 4);
+  const size = number(elf, 46, 2);
   const header = (i) => {
     const at = table + i * size;
-    return { name: elf.readUInt32LE(at), offset: elf.readUInt32LE(at + 16), size: elf.readUInt32LE(at + 20) };
+    return { name: number(elf, at, 4), offset: number(elf, at + 16, 4), size: number(elf, at + 20, 4) };
   };
   const body = ({ offset, size: length }) => elf.subarray(offset, offset + length);
-  const names = body(header(elf.readUInt16LE(50)));
+  const names = body(header(number(elf, 50, 2)));
   const sections = {};
-  for (let i = 1; i < elf.readUInt16LE(48); i++) sections[text(names, header(i).name)] = body(header(i));
+  for (let i = 1; i < number(elf, 48, 2); i++) sections[text(names, header(i).name)] = body(header(i));
   return sections;
 }
 
@@ -31,7 +41,7 @@ class Reader {
   }
   uint(size) {
     // An 8-byte value only has to be skipped: no address or offset here needs more than 4.
-    const value = this.bytes.readUIntLE(this.at, Math.min(size, 6));
+    const value = number(this.bytes, this.at, Math.min(size, 6));
     this.at += size;
     return value;
   }
@@ -74,7 +84,7 @@ function lineTable(bytes, offset) {
   const step = r.uint(1);
   if (version === 4) r.uint(1);
   const byDefault = r.uint(1) !== 0;
-  const base = r.bytes.readInt8(r.at++);
+  const base = (r.uint(1) << 24) >> 24;
   const range = r.uint(1);
   const opcodeBase = r.uint(1);
   const lengths = [0];
@@ -133,7 +143,7 @@ function lowest(bytes, offset, base) {
   if (!bytes || offset === undefined) return undefined;
   let least;
   for (let at = offset; ; at += 8) {
-    const [from, to] = [bytes.readUInt32LE(at), bytes.readUInt32LE(at + 4)];
+    const [from, to] = [number(bytes, at, 4), number(bytes, at + 4, 4)];
     if (!from && !to) return least;
     if (from === 0xffffffff) base = to;
     else if (from !== to && !(least <= base + from)) least = base + from;
@@ -302,7 +312,7 @@ function variablesOf(entries, ramStart) {
   for (const entry of entries.values()) {
     const where = entry.at[AT.location];
     if (entry.tag !== TAG.variable || typeof where !== 'object' || where[0] !== 3 || where.length !== 5 || !inSketch(entry)) continue;
-    const at = where.readUInt32LE(1) - ramStart;
+    const at = number(where, 1, 4) - ramStart;
     const name = attribute(entry, AT.name)?.value;
     const type = attribute(entry, AT.type)?.value;
     if (at < 0 || at > 0xffff || !name || type === undefined || found.has(at)) continue;
