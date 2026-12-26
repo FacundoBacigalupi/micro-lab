@@ -1234,8 +1234,8 @@ await section('Debugger', async () => {
   log(!(await ev(`!!document.querySelector('#gutter .bp')`)), 'a second press takes the mark away');
   await key('F8', 'F8'); await wait(700);
   log((await text('#debug-state')) === '' && (await text('#status-time')) !== time, 'and the sketch runs freely again');
-  if (!(await openExample('ex-pico-blink'))) return;
-  const off = await lineOf('LOW');
+  if (!(await openExample('ex-pico-thermo'))) return;
+  const off = await lineOf('Wire.write(0)');
   await pressLine(off);
   log(await stoppedAt(off), 'the Pico stops at a breakpoint too: ' + (await text('#debug-state')));
   await ev(`document.querySelector('#debug-next').click(); 1`);
