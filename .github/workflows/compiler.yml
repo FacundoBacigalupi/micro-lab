@@ -21,6 +21,7 @@ concurrency:
 jobs:
   tools:
     strategy:
+      fail-fast: false
       matrix:
         include:
           - chip: avr

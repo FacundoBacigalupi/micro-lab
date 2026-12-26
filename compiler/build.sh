@@ -48,11 +48,28 @@ step() { # step <name> <function>: runs it once, with its output in a file
   touch "$WORK/done/$1"
 }
 
+# The servers of GNU, one after the other: the first one does not always answer. The hash of each file is checked later.
+MIRRORS=(https://ftp.gnu.org/gnu https://mirrors.kernel.org/gnu https://ftpmirror.gnu.org)
+
+get() { # get <folder> <address…>: downloads a file from the first address that has it
+  local file=$1/${2##*/}
+  shift
+  [ -e "$file" ] && return
+  for url in "$@"; do
+    if curl -fsSL --connect-timeout 20 --retry 2 -o "$file.part" "$url"; then
+      mv "$file.part" "$file"
+      return
+    fi
+  done
+  return 1
+}
+
+get_gnu() { get "$1" "${MIRRORS[@]/%//$2}"; } # get_gnu <folder> <path in the server>
+
 download() {
   mkdir -p sources
-  local gnu=https://ftp.gnu.org/gnu
-  for url in $gnu/m4/$M4.tar.xz $gnu/gmp/$GMP.tar.xz $gnu/mpfr/$MPFR.tar.xz $gnu/mpc/$MPC.tar.gz $gnu/binutils/$BINUTILS.tar.bz2 $gnu/gcc/$GCC/$GCC.tar.xz; do
-    [ -e "sources/${url##*/}" ] || { curl -fsSL --retry 5 -o "sources/${url##*/}.part" "$url"; mv "sources/${url##*/}.part" "sources/${url##*/}"; }
+  for path in m4/$M4.tar.xz gmp/$GMP.tar.xz mpfr/$MPFR.tar.xz mpc/$MPC.tar.gz binutils/$BINUTILS.tar.bz2 gcc/$GCC/$GCC.tar.xz; do
+    get_gnu sources "$path"
   done
   (cd sources && sha256sum -c "$HERE/sources.sha256")
 }
@@ -183,10 +200,9 @@ END
 
 pico_download() {
   mkdir -p sources-pico
-  for url in https://ftp.gnu.org/gnu/binutils/$PICO_BINUTILS.tar.xz https://ftp.gnu.org/gnu/gcc/$PICO_GCC/$PICO_GCC.tar.xz https://sourceware.org/pub/newlib/$PICO_NEWLIB.tar.gz; do
-    local file=sources-pico/${url##*/}
-    [ -e "$file" ] || { curl -fsSL --retry 5 -o "$file.part" "$url"; mv "$file.part" "$file"; }
-  done
+  get_gnu sources-pico binutils/$PICO_BINUTILS.tar.xz
+  get_gnu sources-pico gcc/$PICO_GCC/$PICO_GCC.tar.xz
+  get sources-pico https://sourceware.org/pub/newlib/$PICO_NEWLIB.tar.gz https://mirrors.kernel.org/sourceware/newlib/$PICO_NEWLIB.tar.gz
   (cd sources-pico && sha256sum -c "$HERE/sources-pico.sha256")
   mkdir -p src
   tar -xf sources-pico/$PICO_BINUTILS.tar.xz -C src
