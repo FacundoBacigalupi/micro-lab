@@ -105,3 +105,91 @@ describe('piano', () => {
     near(listen(sim, 200), [G]);
   }, 60000);
 });
+
+describe('drum kit', () => {
+  it('makes a falling tone for the kick, noise for the snare, and lights the row of the drum', () => {
+    const sim = new Simulator(find('ex-drums')!.circuit, find);
+    sim.advance(200);
+    expect(sim.pixels('m')).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
+    const strike = (drum: number) => {
+      sim.press('k', 1 << drum);
+      const heard: number[] = [];
+      let noise = 0;
+      let rows: number[] = [];
+      for (let i = 0; i < 24; i++) {
+        sim.advance(5);
+        heard.push(sim.pitches().get('b')!);
+        if (sim.noises().has('b')) noise++;
+        if (i === 6) rows = [...sim.pixels('m')];
+      }
+      sim.press('k', 0);
+      sim.advance(1000);
+      expect(sim.pitches().get('b')).toBe(0);
+      return { heard: heard.filter(Boolean), noise, rows };
+    };
+    const kick = strike(0);
+    expect(kick.noise).toBe(0);
+    expect(kick.heard[0]).toBeGreaterThan(130);
+    expect(kick.heard.at(-1)).toBeLessThan(80);
+    expect(kick.rows).toEqual([255, 0, 0, 0, 0, 0, 0, 0]);
+    const snare = strike(1);
+    expect(snare.noise).toBeGreaterThan(12);
+    expect(snare.rows).toEqual([0, 255, 0, 0, 0, 0, 0, 0]);
+    for (const tom of [4, 5, 6]) expect(strike(tom).noise).toBe(0);
+    for (const cymbal of [2, 3, 7]) expect(strike(cymbal).noise).toBeGreaterThan(4);
+  }, 60000);
+
+  it('fades every drum: loud when it is struck, and quieter all along', () => {
+    const sim = new Simulator(find('ex-drums')!.circuit, find);
+    sim.advance(200);
+    for (let drum = 0; drum < 8; drum++) {
+      sim.press('k', 1 << drum);
+      const loud: number[] = [];
+      for (let i = 0; i < 100; i++) {
+        sim.advance(10);
+        loud.push(sim.loudness().get('b')!);
+      }
+      sim.press('k', 0);
+      sim.advance(100);
+      expect(Math.max(...loud.slice(0, 2)), `drum ${drum}`).toBeGreaterThan(0.75);
+      for (let i = 2; i < loud.length; i++) expect(loud[i], `drum ${drum} at ${i * 10} ms`).toBeLessThan(loud[i - 1] + 0.05);
+      expect(loud.at(-1)).toBe(0);
+    }
+  }, 60000);
+
+  it('plays the rhythm while BEAT is on', () => {
+    const sim = new Simulator(find('ex-drums')!.circuit, find);
+    sim.advance(100);
+    sim.setSource('BEAT', true);
+    // The first bar and the fourth, which goes down the toms: what is struck, and on which step of 140 ms.
+    const bar = () => {
+      const hits: string[] = [];
+      let was = -1;
+      for (let i = 0; i < 448; i++) {
+        sim.advance(5);
+        const now = sim.pixels('m').indexOf(255);
+        if (now >= 0 && now !== was) hits.push(`${Math.floor((i * 5 + 5) / 140)}:${now}`);
+        was = now;
+      }
+      return hits;
+    };
+    expect(bar()).toEqual(['0:0', '2:2', '4:1', '6:2', '7:0', '8:2', '10:0', '12:1', '14:2', '15:2']);
+    bar();
+    bar();
+    const fill = bar();
+    expect(fill.filter((hit) => /:[456]$/.test(hit)).map((hit) => hit.split(':')[1])).toEqual(expect.arrayContaining(['4', '5', '6']));
+    sim.setSource('BEAT', false);
+    sim.advance(800);
+    expect(sim.pixels('m')).toEqual([0, 0, 0, 0, 0, 0, 0, 0]);
+    expect(sim.pitches().get('b')).toBe(0);
+  }, 60000);
+
+  it('hears no noise in a tune', () => {
+    const sim = new Simulator(find('ex-piano')!.circuit, find);
+    sim.setSource('SONG', true);
+    for (let i = 0; i < 600; i++) {
+      sim.advance(5);
+      expect(sim.noises().size).toBe(0);
+    }
+  }, 60000);
+});

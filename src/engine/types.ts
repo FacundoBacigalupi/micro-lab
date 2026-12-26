@@ -1,3 +1,4 @@
+import type { DebugInfo } from './debugger';
 import type { PanelKey } from './panel';
 
 export type GateType = 'and' | 'or' | 'not' | 'nand' | 'nor' | 'xor' | 'xnor';
@@ -19,6 +20,8 @@ export interface Part {
   code?: number[];
   /** Sketch written in the page for an Arduino. */
   source?: string;
+  /** Where the lines and the variables of `source` are in `code`; it goes away when the text changes, until it is compiled again. */
+  debug?: DebugInfo;
   /** Position of a potentiometer, 0 to 1023. */
   value?: number;
   /** Position of a switch. */

@@ -1360,10 +1360,10 @@ describe.skipIf(!hasCompiler('attiny85'))('ATtiny85 I²C through the USI', () =>
         { id: '6', from: { part: 'u', pin: 1 }, to: { part: 'a', pin: 0 } },
       ],
     }, () => undefined);
-    sim.advance(400);
-    // The screen was turned on and got 16 bytes of 0xFF: 16 columns of 8 dots in the top left.
+    sim.advance(1200);
+    // The screen was turned on and shows the degrees in large digits.
     const lit = [...sim.screen('d')!.bits].reduce((sum, byte) => sum + byte.toString(2).replace(/0/g, '').length, 0);
-    expect(lit).toBe(16 * 8);
+    expect(lit).toBeGreaterThan(500);
     // 900 of 1023 is about 88 degrees: over 30, so PB1 is on; cooled down it goes off.
     expect(sim.pin('a', 'i', 0)).toBe(1);
     sim.setLevel('p', 100);
@@ -1439,10 +1439,24 @@ describe('ATtiny85 I²C example', () => {
     const example = EXAMPLES.find((e) => e.id === 'ex-tiny-i2c')!;
     const sim = new Simulator(example.circuit, () => undefined);
     sim.advance(400);
-    const lit = [...sim.screen('d')!.bits].reduce((sum, byte) => sum + byte.toString(2).replace(/0/g, '').length, 0);
-    expect(lit).toBe(16 * 8);
+    /** A big digit of the screen, one text for each row of its 5 by 7 dots (each is 4 by 4 on the screen). */
+    const digit = (column: number) => {
+      const { bits } = sim.screen('d')!;
+      return Array.from({ length: 7 }, (_, y) => Array.from({ length: 5 }, (_, x) => (bits[(16 + y * 4) * 16 + ((column + x * 4) >> 3)] & (0x80 >> ((column + x * 4) & 7)) ? '#' : '.')).join(''));
+    };
+    const TWO = ['.###.', '#...#', '....#', '...#.', '..#..', '.#...', '#####'];
+    const FIVE = ['#####', '#....', '####.', '....#', '....#', '#...#', '.###.'];
+    // 25 degrees with the knob in the middle.
+    sim.advance(800);
+    expect(digit(32)).toEqual(TWO);
+    expect(digit(56)).toEqual(FIVE);
+    // The mark at the top moves by itself, and the digits follow the knob.
+    const before = [...sim.screen('d')!.bits].join();
+    sim.advance(200);
+    expect([...sim.screen('d')!.bits].join()).not.toBe(before);
     sim.setLevel('P1', 1000);
-    sim.advance(400);
+    sim.advance(800);
+    expect(digit(56)).not.toEqual(FIVE);
     expect(sim.pin('PB1', 'i', 0)).toBe(1);
     sim.setLevel('P1', 100);
     sim.advance(400);
@@ -2123,7 +2137,7 @@ describe('OLED screen', () => {
     expect(second).not.toEqual(first);
     expect(Math.abs(lit(second) - lit(first))).toBeLessThanOrEqual(1);
   }, 120000);
-  it('plays Breakout: the paddle follows the buttons, the ball breaks bricks and a missed ball costs a life', () => {
+  it('plays Breakout: the paddle follows the game pad, Start pauses, the ball breaks bricks and a missed ball costs a life', () => {
     const example = EXAMPLES.find((e) => e.id === 'ex-breakout')!;
     const sim = new Simulator(structuredClone(example.circuit), () => undefined);
     const bits = () => [...sim.screen('d')!.bits];
@@ -2134,15 +2148,30 @@ describe('OLED screen', () => {
     // 5 rows of 16 bricks of 7 by 3 dots, a paddle of 20 by 2 and the ball of 2 by 2.
     expect(lit(start)).toBe(80 * 21 + 40 + 4);
     expect([1, 2, 3].map((n) => sim.pin(`L${n}`, 'i', 0))).toEqual([1, 1, 1]);
-    sim.setSource('RIGHT', true);
-    sim.advance(300);
-    sim.setSource('RIGHT', false);
+    const [RIGHT, START, B, A] = [1 << 2, 1 << 4, 1 << 5, 1 << 6];
+    const tap = (keys: number) => {
+      sim.press('k', keys);
+      sim.advance(100);
+      sim.press('k', 0);
+      sim.advance(100);
+    };
+    // The leftmost dot of the paddle: B makes it go further in the same time.
+    const paddle = () => Array.from({ length: 128 }, (_, x) => x).find((x) => bits()[60 * 16 + (x >> 3)] & (128 >> (x & 7)))!;
+    const home = paddle();
+    tap(RIGHT);
+    const slow = paddle() - home;
+    tap(RIGHT | B);
+    expect(slow).toBeGreaterThan(0);
+    expect(paddle() - home - slow).toBeGreaterThan(slow);
+    tap(START);
+    const paused = paddle();
+    tap(RIGHT);
+    expect(paddle()).toBe(paused);
+    tap(START);
     sim.advance(100);
     expect(row(bits(), 60)).not.toBe(row(start, 60));
     // The ball goes up from the middle and breaks a brick before it comes back.
-    sim.setSource('LAUNCH', true);
-    sim.advance(100);
-    sim.setSource('LAUNCH', false);
+    tap(A);
     sim.advance(1800);
     expect(lit(bits())).toBeLessThan(80 * 21 + 40 + 4);
     // Nobody moves the paddle, so the ball is missed sooner or later: one light goes out.

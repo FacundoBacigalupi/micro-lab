@@ -82,6 +82,9 @@ void loop() {
 export class Arduino implements Mcu {
   private cpu: CPU;
   private readonly fast: AvrFast;
+  get core(): AvrFast {
+    return this.fast;
+  }
   private portB: AVRIOPort;
   private portD: AVRIOPort;
   private usart: AVRUSART;
@@ -200,6 +203,7 @@ export class Arduino implements Mcu {
   }
 
   run(until: number): void {
+    if (this.fast.stoppedAt !== null) return;
     // One character per slice; the port refuses it while the previous one is arriving.
     if (this.incoming.length && this.usart.writeByte(this.incoming[0])) this.incoming.shift();
     const cycles = (until - this.start) * CYCLES_PER_MS;

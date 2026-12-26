@@ -1,5 +1,5 @@
 import { KEYS } from '../engine/keypad';
-import { cleanPanel, fitKey, KEY_SIDE, PANEL_AREA, PANEL_AT, PANEL_KEYS, PANEL_TEXT, panelKeyAt, panelSize, PIANO_HOLD, pianoPanel, type PanelKey } from '../engine/panel';
+import { cleanPanel, DRUMS_HOLD, drumsPanel, fitKey, GAMEPAD_HOLD, gamepadPanel, KEY_SIDE, PANEL_AREA, PANEL_AT, PANEL_KEYS, PANEL_TEXT, panelKeyAt, panelSize, PIANO_HOLD, pianoPanel, type PanelKey } from '../engine/panel';
 import type { Part } from '../engine/types';
 import { drawPart } from './draw';
 import { t } from './i18n';
@@ -11,23 +11,8 @@ export type Draft = PanelKey & { hold: string };
 const GREY = '#4a4f63';
 const grid = (): Draft[] => KEYS.map((text, key) => ({ key, x: (key % 4) * 31, y: 10 + Math.floor(key / 4) * 31, w: 26, h: 26, color: GREY, text, hold: '' }));
 const piano = (): Draft[] => pianoPanel().map((k) => ({ ...k, hold: PIANO_HOLD[k.key] }));
-
-function drums(): Draft[] {
-  const [brass, red, white, blue] = ['#d9b44a', '#c2475a', '#e8e6df', '#3b5bb5'];
-  const pads: [string, string, number, number, number, string][] = [
-    [t('drumKick'), ' ', 122, 72, 72, blue], [t('drumSnare'), 's', 52, 76, 62, white], ['Hi-hat', 'a', 0, 66, 48, brass], ['Crash', 'q', 0, 0, 58, brass],
-    ['Tom 1', 'w', 66, 10, 54, red], ['Tom 2', 'e', 126, 10, 54, red], ['Tom 3', 'd', 200, 76, 62, red], ['Ride', 'r', 188, 0, 66, brass],
-  ];
-  return pads.map(([text, hold, x, y, side, color], key) => ({ key, x, y, w: side, h: side, round: true, color, text, hold }));
-}
-
-function gamepad(): Draft[] {
-  const keys: [string, string, number, number, number, number, string, boolean][] = [
-    ['', 'arrowup', 34, 4, 32, 32, GREY, false], ['', 'arrowleft', 0, 38, 32, 32, GREY, false], ['', 'arrowright', 68, 38, 32, 32, GREY, false], ['', 'arrowdown', 34, 72, 32, 32, GREY, false],
-    ['Start', 'enter', 116, 74, 52, 26, '#8a8fa3', false], ['B', 'z', 180, 50, 42, 42, '#c2475a', true], ['A', 'x', 226, 20, 42, 42, '#2f9e6b', true],
-  ];
-  return keys.map(([text, hold, x, y, w, h, color, round], key) => ({ key, x, y, w, h, color, hold, ...(text ? { text } : {}), ...(round ? { round } : {}) }));
-}
+const drums = (): Draft[] => drumsPanel(t('drumKick'), t('drumSnare')).map((k) => ({ ...k, hold: DRUMS_HOLD[k.key] }));
+const gamepad = (): Draft[] => gamepadPanel().map((k) => ({ ...k, hold: GAMEPAD_HOLD[k.key] }));
 
 export const TEMPLATES = { grid, piano, drums, gamepad };
 

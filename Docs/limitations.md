@@ -19,6 +19,13 @@ Where the documents say nothing, or say it only in a figure, the simulator picks
 - A program that never sleeps may run slower than real time (see [usage](usage.md)). Speed was measured only on a slow, busy machine.
 - `LittleFS` does not mount: the page compiles with no file system partition, which leaves all the flash to the program. Only the 2 MB board is modelled.
 
+## Debugger
+
+- Only the Arduino Uno and the ATtiny85: the Raspberry Pi Pico has no debugger yet.
+- The compiler optimises the sketch, as it does for the real board: a line may be merged with another, run in pieces (it can stop twice, or once before the loop starts) or have no instructions of its own.
+- Only the global and `static` variables are shown. The local ones, the ones that never change and the objects of the libraries are not, except `String`.
+- Breakpoints last while the page is open; a tab that is left does not stop at them.
+
 ## Compiling
 
 The sketch filter (`server/source-filter.ts`) is best-effort and is not a security boundary: read a sketch from someone else before compiling it (see [extensions](extensions.md)). It was checked against the real compilers on Windows only.

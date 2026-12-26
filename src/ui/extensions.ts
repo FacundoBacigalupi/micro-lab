@@ -50,7 +50,7 @@ const BUILT_IN: Extension[] = [
     name: 'extArduino',
     description: 'extArduinoText',
     parts: ['arduino'],
-    examples: [{ id: 'arduino', title: 'arduinoExamples', ids: ['blink', 'binary', 'echo', 'knob', 'serial', 'fade', 'servo', 'matrix', 'lcd', 'buzzer', 'piano', 'fibonacci', 'oled', 'oled-spi', 'oled-pixels', 'oled-scroll', 'oled-small', 'oled-64x48', 'oled-sh1106', 'thermo', 'rtc', 'eeprom', 'shift', 'stepper', 'ranger', 'encoder', 'keypad', 'dht11', 'oled-gray', 'breakout'] }],
+    examples: [{ id: 'arduino', title: 'arduinoExamples', ids: ['blink', 'binary', 'echo', 'knob', 'serial', 'fade', 'servo', 'matrix', 'lcd', 'buzzer', 'piano', 'drums', 'fibonacci', 'oled', 'oled-spi', 'oled-pixels', 'oled-scroll', 'oled-small', 'oled-64x48', 'oled-sh1106', 'thermo', 'rtc', 'eeprom', 'shift', 'stepper', 'ranger', 'encoder', 'keypad', 'dht11', 'oled-gray', 'breakout'] }],
   },
   { id: 'analyzer', name: 'extAnalyzer', description: 'extAnalyzerText', parts: ['probe'], examples: [] },
   {

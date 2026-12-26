@@ -81,3 +81,25 @@ export function pianoPanel(): PanelKey[] {
 }
 /** The keys of the keyboard that play it: the middle row of letters is the white ones, and the row above the black ones. */
 export const PIANO_HOLD = 'awsedftgyhujkolp';
+
+/** Eight round pads, as the drums of a kit are around its player. */
+export function drumsPanel(kick = 'Kick', snare = 'Snare'): PanelKey[] {
+  const [brass, red, white, blue] = ['#d9b44a', '#c2475a', '#e8e6df', '#3b5bb5'];
+  const pads: [string, number, number, number, string][] = [
+    [kick, 122, 72, 72, blue], [snare, 52, 76, 62, white], ['Hi-hat', 0, 66, 48, brass], ['Crash', 0, 0, 58, brass],
+    ['Tom 1', 66, 10, 54, red], ['Tom 2', 126, 10, 54, red], ['Tom 3', 200, 76, 62, red], ['Ride', 188, 0, 66, brass],
+  ];
+  return pads.map(([text, x, y, side, color], key) => ({ key, x, y, w: side, h: side, round: true, color, text }));
+}
+export const DRUMS_HOLD = [' ', 's', 'a', 'q', 'w', 'e', 'd', 'r'];
+
+/** A game pad: the arrows (up, left, right, down), Start, B and A, in this order. */
+export function gamepadPanel(): PanelKey[] {
+  const [grey, light, red, green] = ['#4a4f63', '#8a8fa3', '#c2475a', '#2f9e6b'];
+  const keys: [string, number, number, number, number, string, boolean][] = [
+    ['', 34, 4, 32, 32, grey, false], ['', 0, 38, 32, 32, grey, false], ['', 68, 38, 32, 32, grey, false], ['', 34, 72, 32, 32, grey, false],
+    ['Start', 116, 74, 52, 26, light, false], ['B', 180, 50, 42, 42, red, true], ['A', 226, 20, 42, 42, green, true],
+  ];
+  return keys.map(([text, x, y, w, h, color, round], key) => ({ key, x, y, w, h, color, ...(text ? { text } : {}), ...(round ? { round } : {}) }));
+}
+export const GAMEPAD_HOLD = ['arrowup', 'arrowleft', 'arrowright', 'arrowdown', 'enter', 'z', 'x'];

@@ -184,6 +184,12 @@ export const CALLOUTS: Record<string, Callout[]> = {
     c('l', 'La nota que suena y su frecuencia.', 'The note that sounds and its frequency.', 'top'),
     c('b', 'Zumbador: suena al tono de los pulsos de D10.', 'Buzzer: it sounds at the pitch of the pulses of D10.', 'bottom'),
   ],
+  'ex-drums': [
+    c('BEAT', 'Prendido: toca un ritmo solo.', 'On: it plays a rhythm by itself.', 'left'),
+    c('k', 'La batería: tocá con el mouse o con la tecla escrita en cada parche.', 'The drum kit: play with the mouse or with the key written on each pad.', 'top'),
+    c('m', 'Una fila por tambor. Con BEAT, el ritmo y el paso por el que va.', 'A row for each drum. With BEAT, the rhythm and the step it is at.', 'right'),
+    c('b', 'Zumbador: suena al tono de los pulsos de D10; si cambian sin orden, es ruido.', 'Buzzer: it sounds at the pitch of the pulses of D10; when they change without order, it is noise.', 'bottom'),
+  ],
   'ex-blink': [
     c('u', 'Arduino Uno: un microcontrolador, una computadora chica que corre un programa y maneja sus pines. Clic derecho → Editar código.', 'Arduino Uno: a microcontroller, a small computer that runs a program and drives its pins. Right click → Edit code.', 'left'),
     c('u:D13', 'Pin 13: el programa lo prende y lo apaga. Es una salida.', 'Pin 13: the program turns it on and off. It is an output.', 'right'),
@@ -204,7 +210,7 @@ export const CALLOUTS: Record<string, Callout[]> = {
   'ex-tiny-i2c': [
     c('u:PB0', 'PB0 es SDA: los datos de I²C. Los dos dispositivos están conectados acá.', 'PB0 is SDA: the I²C data. Both devices are connected here.', 'right'),
     c('u:PB2', 'PB2 es SCL: el reloj, que el programa mueve a mano con el USI.', 'PB2 is SCL: the clock, which the sketch moves by hand with the USI.', 'right'),
-    c('d', 'Pantalla OLED en la dirección 0x3C: el programa la enciende y dibuja una barra arriba a la izquierda.', 'OLED screen at address 0x3C: the sketch turns it on and draws a bar at the top left.', 'top'),
+    c('d', 'Pantalla OLED en la dirección 0x3C: muestra los grados en grande y una barra. La marca de arriba da un paso con cada lectura.', 'OLED screen at address 0x3C: it shows the degrees in large digits and a bar. The mark at the top takes a step with every reading.', 'top'),
     c('t', 'Sensor de temperatura LM75 en la dirección 0x48: el programa le pregunta cuántos grados hay.', 'LM75 temperature sensor at address 0x48: the sketch asks it how many degrees it is.', 'bottom'),
     c('PB1', 'Se prende cuando hacen 30 grados o más.', 'It turns on at 30 degrees or more.', 'top'),
   ],
@@ -366,13 +372,11 @@ export const CALLOUTS: Record<string, Callout[]> = {
     c('u:A4,A5', 'A4 es SDA y A5 es SCL, el bus I²C del Arduino.', 'A4 is SDA and A5 is SCL, the I²C bus of the Arduino.', 'left'),
   ],
   'ex-breakout': [
-    c('LEFT', 'Botón IZQUIERDA (D2, tecla ←): mientras lo mantenés apretado la paleta va hacia la izquierda.', 'LEFT button (D2, key ←): while you hold it the paddle moves to the left.', 'top'),
-    c('RIGHT', 'Botón DERECHA (D3, tecla →): mueve la paleta hacia la derecha.', 'RIGHT button (D3, key →): it moves the paddle to the right.', 'left'),
-    c('LAUNCH', 'Botón LANZAR (D4, barra espaciadora): suelta la pelota, que espera sobre la paleta.', 'LAUNCH button (D4, space bar): it releases the ball, which waits on the paddle.', 'bottom'),
+    c('k', 'El control: ← y → mueven la paleta, la barra espaciadora (A) suelta la pelota, X (B) acelera la paleta y Enter (Start) pausa.', 'The game pad: ← and → move the paddle, the space bar (A) releases the ball, X (B) speeds the paddle up and Enter (Start) pauses.', 'bottom'),
     c('d', 'La pantalla OLED de 128×64: 80 ladrillos, la paleta y la pelota. Se dibuja con puntos sueltos, como en el ejemplo de los puntos.', 'The 128×64 OLED: 80 bricks, the paddle and the ball. It is drawn with single dots, as in the dots example.', 'top'),
     c('buzz', 'El buzzer (D8): un tono corto en cada rebote y uno grave cuando se pierde una vida.', 'The buzzer (D8): a short tone at every bounce and a low one when a life is lost.', 'bottom'),
     c('lvl', 'El nivel, en binario, en D9 a D12. Al romper todos los ladrillos sube y la pelota va más rápido.', 'The level, in binary, on D9 to D12. When every brick is gone it goes up and the ball gets faster.', 'top'),
-    c('L1', 'Una luz por vida (D5, D6 y D7): al fallar la pelota se apaga una; sin vidas el juego espera LANZAR para empezar de nuevo.', 'A light for each life (D5, D6 and D7): when the ball is missed one goes out; with none left the game waits for LAUNCH to start over.', 'right'),
+    c('L1', 'Una luz por vida (D5, D6 y D7): al fallar la pelota se apaga una; sin vidas el juego espera A para empezar de nuevo.', 'A light for each life (D5, D6 and D7): when the ball is missed one goes out; with none left the game waits for A to start over.', 'right'),
   ],
   'ex-oled-pixels': [
     c('u:A4', 'A4 es SDA: por aquí van la dirección 0x3C, el comando de posición y el byte con el punto.', 'A4 is SDA: the address 0x3C, the position command and the byte with the dot travel here.', 'right'),

@@ -44,9 +44,10 @@ describe('keys of the keyboard on buttons', () => {
   });
 
   it('comes ready in the game and the piano', () => {
-    expect([...heldBy(example('ex-breakout'), 'ArrowLeft').keys()]).toEqual(['LEFT']);
-    expect([...heldBy(example('ex-breakout'), 'ArrowRight').keys()]).toEqual(['RIGHT']);
-    expect([...heldBy(example('ex-breakout'), ' ').keys()]).toEqual(['LAUNCH']);
+    expect([...heldBy(example('ex-breakout'), 'ArrowLeft')]).toEqual([['k', 1 << 1]]);
+    expect([...heldBy(example('ex-breakout'), 'ArrowRight')]).toEqual([['k', 1 << 2]]);
+    expect([...heldBy(example('ex-breakout'), ' ')]).toEqual([['k', 1 << 6]]);
+    [' ', 's', 'a', 'q', 'w', 'e', 'd', 'r'].forEach((key, i) => expect([...heldBy(example('ex-drums'), key)]).toEqual([['k', 1 << i]]));
     [...'awsedftgyhujkolp'].forEach((key, i) => expect(heldBy(example('ex-piano'), key).get('k')).toBe(1 << i));
   });
 });
@@ -144,7 +145,7 @@ describe('the screens above a chip', () => {
   it('are the graphic ones, unless others are chosen', () => {
     expect(paths(game)).toEqual(['d']);
     expect(screensInside(game).map((s) => s.path)).toEqual(['d', 'lvl']);
-    expect(paths({ ...game, screens: ['lvl', 'gone', 'LEFT', 'd/x'] })).toEqual(['lvl']);
+    expect(paths({ ...game, screens: ['lvl', 'gone', 'L1', 'd/x'] })).toEqual(['lvl']);
     expect(paths({ ...game, screens: [] })).toEqual([]);
     expect(paths({ id: 'a', type: 'and', x: 0, y: 0 })).toEqual([]);
     expect(faceBox({ ...game, screens: [] })).toBeNull();

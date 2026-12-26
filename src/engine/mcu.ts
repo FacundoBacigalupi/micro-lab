@@ -3,6 +3,7 @@
  * palette only know this description, so a new chip is a new model and an emulator that follows `Mcu`.
  */
 
+import type { Stoppable } from './debugger';
 import type { I2cDevice } from './i2c';
 import { ProgramError } from './programs';
 import type { SpiDevice } from './spi';
@@ -29,6 +30,8 @@ export interface Mcu {
   onLines?: (time: number) => void;
   /** `loading` while the emulator itself is still being fetched (the chip sits idle), `failed` if it could not be; absent when it runs. */
   readonly status?: 'loading' | 'failed';
+  /** The core of the chip, when a debugger can stop it. While it is stopped `run` does nothing. */
+  readonly core?: Stoppable;
   run(until: number): void;
   send(text: string): void;
   /** Puts a level from 0 to 1023 (0 to 5 V) on an analog pin. */

@@ -1072,7 +1072,12 @@ await section('Matrix keypad', async () => {
 });
 
 await section('Keys of the keyboard on buttons', async () => {
-  await openExample('ex-breakout');
+  // Three buttons with keys and names.
+  const buttons = [['LEFT', 'arrowleft'], ['RIGHT', 'arrowright'], ['LAUNCH', ' ']].map(([id, held], i) => ({ id, type: 'button', x: 100, y: 60 + i * 100, label: id, keys: [held] }));
+  const three = JSON.stringify({ docs: [{ chipId: null, name: 'keys', dirty: true, tabId: 't0', circuit: { parts: buttons, wires: [] } }], active: 0 });
+  await send('Page.navigate', { url: new globalThis.URL('icon.png', PAGE).href }); await wait(300);
+  await ev(`localStorage.setItem('micro-lab.tabs', ${JSON.stringify(three)}); 1`);
+  await send('Page.navigate', { url: PAGE }); await ready();
   await wait(600);
   const press = (type, k, code) => send('Input.dispatchKeyEvent', { type, key: k, code, ...(type === 'keyDown' && k.length === 1 ? { text: k } : {}) });
   const lit = (id) => ev(`!!document.querySelector('#scene [data-part="${id}"] circle.lit')`);
@@ -1165,6 +1170,74 @@ await section('Serial monitor from one example to another', async () => {
   log((await hint()).includes('This sketch prints nothing') && (await ev(`document.querySelector('#serial').getBoundingClientRect().height > 40`)), 'and that a sketch prints nothing');
 });
 
+await section('Debugger', async () => {
+  const text = (selector) => ev(`document.querySelector('${selector}').textContent`);
+  const stoppedAt = async (line) => { for (let i = 0; i < 40; i++) { if ((await text('#debug-state')).endsWith(' ' + line)) return true; await sleep(150); } return false; };
+  const lineOf = (words) => ev(`document.querySelector('#source').value.split('\\n').findIndex((l) => l.includes(${JSON.stringify(words)})) + 1`);
+  const pressLine = async (line) => {
+    await ev(`document.querySelector('#source').scrollTop = Math.max(0, (${line} - 3) * 18); 1`); await wait(100);
+    const [x, y] = await ev(`(()=>{const s=document.querySelector('#source'),r=s.getBoundingClientRect();return [r.x+10, r.y+8+(${line}-0.5)*18-s.scrollTop]})()`);
+    await click(x, y); await wait(150);
+  };
+  if (!(await openExample('ex-tiny-spi-link'))) return;
+  const flip = await lineOf('on = !on');
+  log((await ev(`document.querySelector('#source').readOnly`)) !== undefined && (await text('#debug-body')).includes('on'), 'the variables of the sketch are listed (' + (await text('#debug-body')).slice(0, 90) + ')');
+  await ev(`(()=>{const s=document.querySelector('#source'),r=s.getBoundingClientRect();s.dispatchEvent(new MouseEvent('mousemove',{clientX:r.x+10,clientY:r.y+8+9,bubbles:true}));return 1})()`);
+  log(await ev(`!document.querySelector('#break-here').hidden && !!document.querySelector('#source').title`), 'over the numbers a dot and a tip say that a press puts a breakpoint');
+  await ev(`(()=>{const s=document.querySelector('#source');const at=s.value.indexOf('on = !on');s.setSelectionRange(at,at);document.querySelector('#debug-break').click();return 1})()`);
+  log((await text('#gutter .bp')) === String(flip), 'the button puts a breakpoint at the line of the cursor');
+  await ev(`document.querySelector('#debug-break').click(); 1`);
+  log(!(await ev(`!!document.querySelector('#gutter .bp')`)), 'and takes it away');
+  await wait(400);
+  if ((await text('#debug-state')) !== '') await key('F8', 'F8');
+  await pressLine(flip);
+  log((await text('#gutter .bp')) === String(flip), 'a press on the number of a line marks it');
+  log(await stoppedAt(flip), 'the sketch stops there: ' + (await text('#debug-state')));
+  const time = await text('#status-time'); await wait(600);
+  log((await text('#status-time')) === time && (await text('#status-run')).includes(String(flip)), 'time stands still, and the status bar says why');
+  log(await ev(`!!document.querySelector('#marks .now')`), 'the line is highlighted');
+  const value = await text('#debug-body td:last-child');
+  await ev(`document.querySelector('#debug-next').click(); 1`);
+  log(await stoppedAt(flip + 1), 'one line more: ' + (await text('#debug-state')));
+  log((await text('#debug-body td:last-child')) !== value && (await ev(`!!document.querySelector('#debug-body tr.new')`)), 'the variable that the line changed is marked (' + value + ' -> ' + (await text('#debug-body td:last-child')) + ')');
+  await key('F8', 'F8');
+  log(await stoppedAt(flip), 'F8 goes on, to the same line in the next turn of the loop');
+  await pressLine(flip);
+  log(!(await ev(`!!document.querySelector('#gutter .bp')`)), 'a second press takes the mark away');
+  await key('F8', 'F8'); await wait(700);
+  log((await text('#debug-state')) === '' && (await text('#status-time')) !== time, 'and the sketch runs freely again');
+  await openExample('ex-pico-blink'); await wait(400);
+  log((await text('#debug-body')).includes('Pico') && (await ev(`document.querySelector('#debug-go').disabled`)), 'on the Pico the panel says that it does not work yet');
+});
+
+await section('Debugger beside the code, and its size', async () => {
+  if (!(await openExample('ex-breakout'))) return;
+  const box = (selector) => ev(`(()=>{const r=document.querySelector('${selector}').getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height,right:r.right,bottom:r.bottom}})()`);
+  const pull = async (selector, dx, dy) => {
+    const [x, y] = await centre(selector);
+    await mouse('mousePressed', x, y, 'left', 1); await mouse('mouseMoved', x + dx, y + dy, 'left', 1); await mouse('mouseReleased', x + dx, y + dy, 'left', 0); await wait(200);
+  };
+  const before = await box('#debug-body');
+  await pull('#split-debug', 0, -80);
+  const taller = await box('#debug-body');
+  log(Math.abs(taller.h - before.h - 80) < 4, 'the bar above the debugger makes it taller (' + Math.round(before.h) + ' to ' + Math.round(taller.h) + ')');
+  await ev(`document.querySelector('#code-place').click(); 1`); await wait(400);
+  let [code, tools] = [await box('#editor'), await box('#tools')];
+  log(tools.x >= code.right - 1 && Math.abs(tools.y - code.y) < 4 && tools.h > 500, 'with the code in a tab the debugger and the monitor are at its right');
+  const [debug, serial] = [await box('#debug-body'), await box('#serial')];
+  log(debug.h > 200 && serial.y >= debug.bottom && serial.bottom <= tools.bottom + 1, 'one above the other, inside the column (' + Math.round(debug.h) + ' and ' + Math.round(serial.h) + ')');
+  await pull('#split-tools', -100, 0);
+  log(Math.abs((await box('#tools')).w - tools.w - 100) < 4, 'the bar between them and the code changes the width');
+  await ev(`document.querySelector('#tools-place').click(); 1`); await wait(300);
+  [code, tools] = [await box('#editor'), await box('#tools')];
+  log(tools.y >= code.bottom - 1 && Math.abs(tools.w - code.w) < 4, 'the button takes them below the code');
+  await ev(`document.querySelector('#tools-place').click(); 1`); await wait(300);
+  log((await box('#tools')).x >= (await box('#editor')).right - 1, 'and back to the right');
+  await ev(`document.querySelector('#code-place').click(); 1`); await wait(400);
+  tools = await box('#tools');
+  log(tools.y >= (await box('#editor')).bottom - 1 && (await ev(`document.querySelector('#tools-place').hidden`)), 'beside the board they are below the code');
+});
+
 await section('Playing inside a chip', async () => {
   const circuit = { parts: [{ id: 'g', type: 'chip:ex-breakout', x: 0, y: 0 }], wires: [] };
   await ev(`localStorage.setItem('micro-lab.tabs', ${JSON.stringify(JSON.stringify({ docs: [{ chipId: null, name: 'g', dirty: true, tabId: 't0', circuit }], active: 0 }))}); 1`);
@@ -1174,24 +1247,24 @@ await section('Playing inside a chip', async () => {
   const [x, y] = await centre('#scene [data-part="g"]');
   await mouse('mousePressed', x, y, 'left', 1); await mouse('mouseReleased', x, y, 'left', 0);
   await mouse('mousePressed', x, y, 'left', 1); await mouse('mouseReleased', x, y, 'left', 0); await wait(900);
-  const lit = (id) => ev(`!!document.querySelector('#scene [data-part="${id}"] circle.lit')`);
+  const lit = (key) => ev(`!!document.querySelector('#scene [data-part="k"] .panel-key.lit[data-key="${key}"]')`);
   const picture = () => ev(`document.querySelector('#scene [data-part="d"]')?.innerHTML`);
   const before = await picture();
   log(!!before, 'a double click enters the game placed as a chip');
   const down = (type, k, code) => send('Input.dispatchKeyEvent', { type, key: k, code });
   await down('keyDown', 'ArrowLeft', 'ArrowLeft'); await wait(500);
-  log(await lit('LEFT'), 'the left arrow holds LEFT inside the chip');
+  log(await lit(1), 'the left arrow holds its key of the game pad inside the chip');
   await down('keyUp', 'ArrowLeft', 'ArrowLeft'); await wait(200);
-  log(!(await lit('LEFT')) && (await picture()) !== before, 'and the paddle moved');
-  const [rx, ry] = await centre('#scene [data-part="RIGHT"]');
+  log(!(await lit(1)) && (await picture()) !== before, 'and the paddle moved');
+  const [rx, ry] = await centre('#scene [data-part="k"] .panel-key[data-key="2"]');
   await mouse('mousePressed', rx, ry, 'left', 1);
   // The paddle gets to the edge in less than a second: several pictures on the way.
   const seen = new Set();
   for (let i = 0; i < 12; i++) { seen.add(await picture()); await sleep(50); }
-  const held = await lit('RIGHT');
-  log(held && seen.size > 3, 'the mouse holds RIGHT too, and the screen goes on while it is held (' + held + ', ' + seen.size + ' pictures)');
+  const held = await lit(2);
+  log(held && seen.size > 3, 'the mouse holds the right arrow too, and the screen goes on while it is held (' + held + ', ' + seen.size + ' pictures)');
   await mouse('mouseReleased', rx, ry, 'left', 0); await wait(200);
-  log(!(await lit('RIGHT')), 'and lets go of it');
+  log(!(await lit(2)), 'and lets go of it');
   const names = await ev(`(()=>{const line=document.querySelector('#waves .wave-line').getBBox().x;return [...document.querySelectorAll('#waves text.channel')].map(e=>[e.firstChild.data,e.getBBox().x+e.getBBox().width<=line])})()`);
   log(names?.length === 2 && names.every(([, fits]) => fits), 'the long names of the channels do not run over the waves (' + names?.map(([n]) => n).join(', ') + ')');
 });

@@ -135,6 +135,9 @@ const SCL = 1 << 2;
 export class Attiny85 implements Mcu {
   private cpu: CPU;
   private readonly fast: AvrFast;
+  get core(): AvrFast {
+    return this.fast;
+  }
   private port: AVRIOPort;
   private adc: AVRADC;
   readonly eeprom: Uint8Array;

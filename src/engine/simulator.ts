@@ -1,3 +1,4 @@
+import { Debugger, type Stoppable } from './debugger';
 import type { Mcu, McuModel, PinSpec } from './mcu';
 import { modelOf } from './models';
 import { Buzzer } from './buzzer';
@@ -70,6 +71,9 @@ interface Driver {
   nextChange?(time: number): number;
 }
 const drives = (device: Device): device is Device & Driver => 'levels' in device;
+
+/** The debuggers by chip: a chip goes on from one simulator to the next when the circuit changes. */
+const debuggers = new WeakMap<Stoppable, Debugger>();
 
 interface Board {
   key: string;
@@ -961,6 +965,18 @@ export class Simulator {
     return found;
   }
 
+  /** How loud every buzzer is, from 0 to 1, by path. */
+  loudness(): Map<string, number> {
+    const found = new Map<string, number>();
+    for (const [path, { device }] of this.devices) if (device instanceof Buzzer) found.set(path, device.loudness(this.time));
+    return found;
+  }
+
+  /** The buzzers whose sound is noise and not a note. */
+  noises(): Set<string> {
+    return new Set([...this.devices].filter(([, { device }]) => device instanceof Buzzer && device.noisy(this.time)).map(([path]) => path));
+  }
+
   /** Angle of the servo at a path. */
   angle(path: string): number {
     const device = this.devices.get(path)?.device;
@@ -1043,6 +1059,7 @@ export class Simulator {
    * `onEdge` runs after each flip, while `time` is that instant.
    */
   advance(ms: number, onEdge?: () => void): void {
+    if (this.stopped !== undefined) return;
     const end = this.time + ms;
     this.onEvent = onEdge;
     let now = this.time;
@@ -1052,8 +1069,22 @@ export class Simulator {
       // A change the board caused while it ran can already be due: it goes out now, and time does not go back.
       const square = Math.max(this.nextSquare(), now);
       now = Math.min(end, edge, due, square, this.boards.length ? now + (this.coupled ? COUPLED_SLICE : this.sensors.some((s) => s.busy(now)) ? TIMED_SLICE : SLICE) : end);
-      for (const board of this.boards) board.arduino.run(now);
+      const before = this.time;
+      let halted = false;
+      for (const board of this.boards) {
+        board.arduino.run(now);
+        if (!board.arduino.core || board.arduino.core.stoppedAt === null) continue;
+        // The rest of the circuit waits at the instant the debugger stopped the board.
+        now = Math.min(now, Math.max(before, board.arduino.time));
+        halted = true;
+        break;
+      }
       this.time = now;
+      if (halted) {
+        if (this.flushEvents(now)) onEdge?.();
+        this.onEvent = undefined;
+        return;
+      }
       if (this.flushEvents(now)) onEdge?.();
       if (now === edge) {
         // Every clock due at this instant flips, then the circuit settles once.
@@ -1140,6 +1171,26 @@ export class Simulator {
   /** Types text into the serial port of the Arduino at a path. */
   send(path: string, text: string): void {
     this.boards.find((b) => b.path === path)?.arduino.send(text);
+  }
+
+  /** The debugger of the board at a path, when its program was compiled with what it needs. It stays the same while the program does. */
+  debugger(path: string): Debugger | undefined {
+    const core = this.boards.find((b) => b.path === path)?.arduino.core;
+    const part = this.pendingBoards.find((p) => p.path === path)?.part;
+    if (!core || part?.program !== 'custom' || !part.debug) return undefined;
+    let known = debuggers.get(core);
+    if (known?.info !== part.debug) debuggers.set(core, (known = new Debugger(core, part.debug)));
+    return known;
+  }
+
+  /** Lets the stopped boards go on. */
+  resume(): void {
+    for (const { arduino } of this.boards) if (arduino.core && arduino.core.stoppedAt !== null) (debuggers.get(arduino.core) ?? arduino.core).go();
+  }
+
+  /** The path of a board that its debugger has stopped. Time does not pass while there is one. */
+  get stopped(): string | undefined {
+    return this.boards.find((b) => b.arduino.core && b.arduino.core.stoppedAt !== null)?.path;
   }
 
   /** The baud rate the board's sketch asked for (0: none yet, or not known). */

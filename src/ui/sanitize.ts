@@ -1,3 +1,4 @@
+import { cleanDebug } from '../engine/debugger';
 import type { BuiltinType, ChipDef, Circuit, Part, Wire } from '../engine/types';
 import { cleanPanel, pianoPanel } from '../engine/panel';
 import { cleanKeys } from './keys';
@@ -52,6 +53,8 @@ export function cleanPart(raw: unknown): Part | null {
   if (Array.isArray(raw.screens) && raw.type.startsWith('chip:')) part.screens = raw.screens.filter((path): path is string => typeof path === 'string').slice(0, MAX_SCREENS);
   if (raw.paced === true && raw.type === 'clock') part.paced = true;
   if (Array.isArray(raw.code) && raw.code.every(finite)) part.code = raw.code;
+  const debug = part.code && part.source !== undefined ? cleanDebug(raw.debug) : undefined;
+  if (debug) part.debug = debug;
   if (typeof raw.controller === 'string' && CONTROLLERS.includes(raw.controller)) part.controller = raw.controller as Part['controller'];
   return part;
 }

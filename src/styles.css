@@ -247,8 +247,36 @@ button.danger { background: #c0392b; border-color: #c0392b; color: #fff; }
 #monitor { display: flex; flex-direction: column; flex: none; }
 #serial-input { flex: 1; min-width: 0; }
 #compile-output { max-height: 25%; color: var(--warning); }
+#tools { flex: none; display: flex; flex-direction: column; min-height: 0; }
+#split-tools { display: none; }
+#split-debug.off { pointer-events: none; }
+#debug { flex: none; display: flex; flex-direction: column; min-height: 0; border-top: 1px solid var(--line); }
+#debug-state { color: var(--warning); }
+#debug-body { height: var(--debug-height, auto); max-height: var(--debug-height, 22vh); box-sizing: border-box; overflow: auto; padding: 4px 10px 6px; background: var(--bg); border-top: 1px solid var(--line); font-size: 12px; }
+#debug-body p { margin: 2px 0; color: var(--muted); }
+#debug-body table { border-collapse: collapse; font: 12px/1.5 ui-monospace, Consolas, monospace; user-select: text; }
+#debug-body td { padding: 0 12px 0 0; vertical-align: top; }
+#debug-body td:last-child { word-break: break-word; }
+#debug-body small { color: var(--muted); }
+#debug-body tr.new td:last-child { color: var(--warning); font-weight: 600; }
+/* Where a press would put a breakpoint. */
+#break-here { position: absolute; left: 4px; width: 9px; height: 9px; border-radius: 50%; background: #d64545; opacity: 0.6; pointer-events: none; }
+#gutter .bp { color: #fff; background: #d64545; border-radius: 3px; box-shadow: 0 0 0 1px #d64545, -3px 0 0 1px #d64545; }
+#marks .mark-line.now { background: color-mix(in srgb, var(--accent) 32%, transparent); border-bottom: 0; }
+/* With the code in a tab, the debugger and the serial monitor can go to its right, over the whole height. */
+#code-panel.side:not([hidden]) { display: grid; grid-template: auto auto minmax(0, 1fr) auto / minmax(0, 1fr) auto var(--tools-width, 38%); }
+#code-panel.side > * { grid-column: 1; }
+#code-panel.side > .bar:first-child { grid-column: 1 / -1; }
+#code-panel.side > #find-bar { grid-row: 2; }
+#code-panel.side > #editor { grid-row: 3; }
+#code-panel.side > #compile-output { grid-row: 4; max-height: 25vh; }
+#code-panel.side > #split-tools { display: block; grid-column: 2; grid-row: 2 / -1; }
+#code-panel.side > #tools { grid-column: 3; grid-row: 2 / -1; border-left: 1px solid var(--line); }
+#code-panel.side #split-debug { display: none; }
+#code-panel.side #debug { flex: 1 1 0; }
+#code-panel.side #debug-body { flex: 1 1 0; height: auto; max-height: none; min-height: 0; }
 #serial:empty::before { content: attr(data-hint); color: var(--muted); font-family: system-ui, sans-serif; white-space: normal; }
-#serial { height: var(--serial-height, max(110px, 22vh)); box-sizing: border-box; flex: none; background: var(--bg); border-top: 1px solid var(--line); }
+#serial { height: var(--serial-height, max(90px, 15vh)); box-sizing: border-box; flex: none; background: var(--bg); border-top: 1px solid var(--line); }
 .arduino ~ text, .arduino ~ text.pin-name { fill: #fff; }
 #inspector input { width: 130px; margin-left: 6px; }
 

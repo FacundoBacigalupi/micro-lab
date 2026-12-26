@@ -1,5 +1,6 @@
+import type { DebugInfo } from './debugger';
 import { applyNotes } from './notes';
-import { PIANO_HOLD, pianoPanel } from './panel';
+import { DRUMS_HOLD, drumsPanel, gamepadPanel, PIANO_HOLD, pianoPanel } from './panel';
 import { parseHex } from './programs';
 import sketches from './sketches.json';
 import type { BuiltinType, ChipDef, Circuit, Part } from './types';
@@ -783,9 +784,9 @@ const echo = board(
 
 /** Gives a chip of an example one of the sketches in `sketches/`. */
 function load(part: Part, name: keyof typeof sketches): void {
-  const built = sketches[name] as { source: string; hex?: string };
+  const built = sketches[name] as { source: string; hex?: string; debug?: DebugInfo };
   // The image of a Pico sketch is big and loaded when the example runs; the AVR hex travels with the page.
-  Object.assign(part, { program: 'custom', source: built.source, ...(built.hex ? { code: parseHex(built.hex) } : { code: [], codeRef: name }) });
+  Object.assign(part, { program: 'custom', source: built.source, ...(built.debug ? { debug: built.debug } : {}), ...(built.hex ? { code: parseHex(built.hex) } : { code: [], codeRef: name }) });
 }
 
 /** An example whose Arduino runs one of the sketches in `sketches/`. */
@@ -937,6 +938,26 @@ const piano = sketch(
 withKeys(piano, 'k', PIANO_HOLD);
 piano.circuit.parts.find((p) => p.id === 'k')!.panel = pianoPanel();
 
+const drums = sketch(
+  'drums',
+  chip('ex-drums', 'Arduino: batería', [
+    ['BEAT', 'switch'],
+    ['u', 'arduino'],
+    // The columns are driven by D2 to D5; the first two rows come back to D6 and D7.
+    ['k', 'keypad', ['u', 6], ['u', 7], ['u', 8], ['u', 9]],
+    ['b', 'buzzer', ['u', 2]],
+    // DIN on D11, CS on D12 and CLK on D13.
+    ['m', 'matrix', ['u', 3], ['u', 4], ['u', 5]],
+    ['D10', 'probe', ['u', 2]],
+  ]),
+  [
+    ...[0, 1].map((row) => ({ id: `row${row + 1}`, from: { part: 'k', pin: row }, to: { part: 'u', pin: 4 + row } })),
+    { id: 'beat', from: { part: 'BEAT', pin: 0 }, to: { part: 'u', pin: 12 } },
+  ],
+);
+withKeys(drums, 'k', DRUMS_HOLD);
+drums.circuit.parts.find((p) => p.id === 'k')!.panel = drumsPanel();
+
 const screenOled = sketch(
   'oled',
   chip('ex-oled', 'Arduino: pantalla OLED', [
@@ -984,11 +1005,9 @@ const oledScroll = sketch(
 const breakout = sketch(
   'breakout',
   chip('ex-breakout', 'Arduino: consola de juegos (Breakout)', [
-    ['LEFT', 'button'],
-    ['RIGHT', 'button'],
-    ['LAUNCH', 'button'],
-    // The buttons go to D2, D3 and D4: inputs 0 to 2 of the board.
-    ['u', 'arduino', 'LEFT', 'RIGHT', 'LAUNCH'],
+    ['u', 'arduino'],
+    // The game pad: its columns are driven by D2, D3, D4 and D13, and its first two rows come back to A0 and A1.
+    ['k', 'keypad', ['u', 6], ['u', 7], ['u', 8], ['u', 5]],
     ['d', 'oled', ['u', 16], ['u', 17]],
     ['buzz', 'buzzer', ['u', 0]],
     // The level in binary on D9 to D12, the highest bit first, and a light for each life on D5, D6 and D7.
@@ -999,10 +1018,11 @@ const breakout = sketch(
     ['sda', 'probe', ['u', 16]],
     ['scl', 'probe', ['u', 17]],
   ]),
+  [0, 1].map((row) => ({ id: `row${row + 1}`, from: { part: 'k', pin: row }, to: { part: 'u', pin: 12 + row } })),
 );
-withKeys(breakout, 'LEFT', ['arrowleft']);
-withKeys(breakout, 'RIGHT', ['arrowright']);
-withKeys(breakout, 'LAUNCH', [' ']);
+// Space, the biggest key, is A: it releases the ball.
+withKeys(breakout, 'k', ['arrowup', 'arrowleft', 'arrowright', 'arrowdown', 'enter', 'x', ' ']);
+breakout.circuit.parts.find((p) => p.id === 'k')!.panel = gamepadPanel();
 
 const oledSmall = sketch(
   'oled-small',
@@ -1176,7 +1196,8 @@ const picoEeprom = sketch(
 // Room between the memory and the probes, so that the frames around them do not touch.
 // The screen beside the board, the buzzer, the level and the lives below it, in a row.
 place(piano, { SONG: [60, 60], u: [240, 60], k: [540, 40], l: [540, 280], b: [540, 500], D10: [760, 520] });
-place(breakout, { LEFT: [60, 80], RIGHT: [60, 180], LAUNCH: [60, 280], u: [260, 60], d: [620, 60], sda: [980, 60], scl: [980, 140], buzz: [620, 290], lvl: [800, 280], L1: [620, 440], L2: [720, 440], L3: [820, 440] });
+place(breakout, { u: [60, 60], d: [420, 60], sda: [780, 60], scl: [780, 140], buzz: [420, 290], lvl: [600, 280], L1: [420, 440], L2: [520, 440], L3: [620, 440], k: [420, 580] });
+place(drums, { BEAT: [60, 60], u: [240, 60], k: [540, 40], m: [540, 280], b: [540, 480], D10: [760, 500] });
 place(screenOledSpi, { d: [420, 100], sck: [860, 80], mosi: [860, 180], dc: [860, 280] });
 place(memoryEeprom, { sck: [500, 260], mosi: [500, 360], miso: [500, 460] });
 place(tinySpi, { u: [260, 100], PB4: [60, 160], m: [560, 100], sck: [560, 340], mosi: [560, 420], miso: [560, 500] });
@@ -1488,6 +1509,7 @@ export const EXAMPLES: ChipDef[] = [
   screen,
   melody,
   piano,
+  drums,
   display7,
   screenOled,
   oledPixels,

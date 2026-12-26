@@ -1,4 +1,5 @@
 import { avrInstruction, type CPU } from 'avr8js';
+import type { Stoppable } from './debugger';
 
 /** The list of events of the library, which its types keep private. */
 interface Events {
@@ -14,6 +15,8 @@ const enum Op {
   Ldd, Std, Lds, Sts, LdInc, LdDec, LdX, StInc, StDec, StX, Lpm, LpmInc, Push, Pop,
   Com, Swap, Inc, Dec, Asr, Lsr, Ror, Bset, Bclr, Jmp, Call, Rcall, Rjmp, Ret, Reti,
   Adiw, Sbiw, Cbi, Sbi, Sbic, Sbis, Mul, In, Out, Ldi, Brbs, Brbc, Bld, Bst, Sbrc, Sbrs,
+  /** An instruction where the debugger may want to stop; it takes the place of the real one, so that the others cost nothing more. */
+  Stop,
 }
 
 /** The first address of the internal RAM: below it are the registers and the peripherals, whose reads and writes have effects. */
@@ -138,7 +141,7 @@ function decode(word: number, next: number): [op: Op, a: number, b: number] {
  * While it runs, the program counter and the cycles are in local variables. They go to the `cpu` before anything that may look at them (a
  * peripheral, an event, an interrupt, the library) and come back after it.
  */
-export class AvrFast {
+export class AvrFast implements Stoppable {
   private readonly ops: Uint8Array;
   private readonly a: Int16Array;
   private readonly b: Uint16Array;
@@ -157,8 +160,38 @@ export class AvrFast {
     }
   }
 
-  /** Runs whole instructions until `cpu.cycles` reaches `until`. */
+  stoppedAt: number | null = null;
+  /** The operations that `Op.Stop` replaced, by place in the flash. */
+  private readonly replaced = new Map<number, Op>();
+  private accept: (address: number) => boolean = () => false;
+  /** The place the chip was stopped at when it was told to go on: that instruction runs without asking again. */
+  private passing = -1;
+
+  stopAt(addresses: Iterable<number>, accept: (address: number) => boolean): void {
+    for (const [pc, op] of this.replaced) this.ops[pc] = op;
+    this.replaced.clear();
+    this.accept = accept;
+    for (const address of addresses) {
+      const pc = address >> 1;
+      if (pc >= this.ops.length || this.replaced.has(pc)) continue;
+      this.replaced.set(pc, this.ops[pc]);
+      this.ops[pc] = Op.Stop;
+    }
+  }
+
+  go(): void {
+    if (this.stoppedAt === null) return;
+    this.passing = this.stoppedAt >> 1;
+    this.stoppedAt = null;
+  }
+
+  peek(address: number, size: number): Uint8Array {
+    return this.cpu.data.slice(address, address + size);
+  }
+
+  /** Runs whole instructions until `cpu.cycles` reaches `until`, or the debugger stops it. */
   run(until: number): void {
+    if (this.stoppedAt !== null) return;
     const { cpu, ops, a, b, wide } = this;
     const { data, progBytes } = cpu;
     const events = cpu as unknown as Events;
@@ -698,6 +731,13 @@ export class AvrFast {
         default: {
           cpu.pc = pc;
           cpu.cycles = cycles;
+          if (ops[pc] === Op.Stop) {
+            if (this.passing !== pc && this.accept(pc * 2)) {
+              this.stoppedAt = pc * 2;
+              return;
+            }
+            this.passing = -1;
+          }
           avrInstruction(cpu);
           // The library has already moved on: undo it, since every case leaves that to the end.
           pc = cpu.pc - 1;

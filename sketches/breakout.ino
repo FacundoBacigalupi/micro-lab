@@ -1,10 +1,13 @@
-// A small Breakout game: a ball, a paddle and five rows of bricks on a 128x64 SSD1306 OLED (address 0x3C), with three
-// buttons, a buzzer, three lights for the lives and a hex digit for the level. It shows how much a 2 KB board can do:
+// A small Breakout game: a ball, a paddle and five rows of bricks on a 128x64 SSD1306 OLED (address 0x3C), with a game
+// pad, a buzzer, three lights for the lives and a hex digit for the level. It shows how much a 2 KB board can do:
 // the picture lives in a 1 KB buffer and only the bytes that changed are sent, so the I2C bus (100 kHz) keeps up.
 #include <Wire.h>
 
 const byte ADDRESS = 0x3C;
-const int LEFT = 2, RIGHT = 3, LAUNCH = 4;           // buttons: high while pressed
+// The game pad is a keypad: its keys join a row and a column. A column is pulled low and the rows are read, low while pressed.
+const int PAD_COLUMNS[4] = {2, 3, 4, 13};
+const int PAD_ROWS[2] = {A0, A1};
+const byte LEFT = 1 << 1, RIGHT = 1 << 2, START = 1 << 4, B = 1 << 5, A = 1 << 6;
 const int BUZZER = 8;
 const int LEVEL_PINS[] = {9, 10, 11, 12};            // the level, in binary, on a hex display
 const int LIFE_PINS[] = {5, 6, 7};                   // one light for each life left
@@ -100,6 +103,7 @@ void setup() {
   Wire.begin();
   for (int i = 0; i < 4; i++) pinMode(LEVEL_PINS[i], OUTPUT);
   for (int i = 0; i < 3; i++) pinMode(LIFE_PINS[i], OUTPUT);
+  for (int pin : PAD_ROWS) pinMode(pin, INPUT_PULLUP);
   pinMode(BUZZER, OUTPUT);
   command(0xAE);                              // display off
   command(0x20); command(0x02);               // page addressing
@@ -120,15 +124,35 @@ void setup() {
   flush();
 }
 
+// The keys of the game pad that are down, a bit for each.
+byte readPad() {
+  byte down = 0;
+  for (int c = 0; c < 4; c++) {
+    pinMode(PAD_COLUMNS[c], OUTPUT);
+    digitalWrite(PAD_COLUMNS[c], LOW);
+    delayMicroseconds(10);
+    for (int r = 0; r < 2; r++)
+      if (digitalRead(PAD_ROWS[r]) == LOW) down |= 1 << (r * 4 + c);
+    pinMode(PAD_COLUMNS[c], INPUT);
+  }
+  return down;
+}
+
+// Waits until a key goes down, and until it is let go.
+void waitFor(byte key) {
+  while (!(readPad() & key)) delay(10);
+  while (readPad() & key) delay(10);
+}
+
 void loseLife() {
   tone(BUZZER, 196, 300);
   lives--;
   showStatus();
   rect(ballX, ballY, 2, 2, false);
   if (lives == 0) {
-    // Game over: the bricks stay as they are and a new game starts with the launch button.
+    // Game over: the bricks stay as they are and a new game starts with A.
     delay(400);
-    while (!digitalRead(LAUNCH)) delay(10);
+    waitFor(A);
     for (int r = 0; r < ROWS; r++)
       for (int c = 0; c < COLUMNS; c++) drawBrick(r, c, false);
     level = 1;
@@ -143,8 +167,16 @@ void loseLife() {
 }
 
 void loop() {
-  // The paddle moves 3 dots a tick while a button is held.
-  int move = (digitalRead(RIGHT) ? 3 : 0) - (digitalRead(LEFT) ? 3 : 0);
+  byte pad = readPad();
+  if (pad & START) {
+    // Paused until Start is pressed again.
+    noTone(BUZZER);
+    while (readPad() & START) delay(10);
+    waitFor(START);
+  }
+  // The paddle moves 3 dots a tick while an arrow is held, and 5 with B held too.
+  int fast = pad & B ? 5 : 3;
+  int move = (pad & RIGHT ? fast : 0) - (pad & LEFT ? fast : 0);
   if (move) {
     rect(paddle, PADDLE_Y, PADDLE_W, 2, false);
     paddle = constrain(paddle + move, 0, 128 - PADDLE_W);
@@ -153,9 +185,9 @@ void loop() {
   rect(ballX, ballY, 2, 2, false);
   restoreBricks(ballX, ballY);
   if (!flying) {
-    // The ball rides the paddle until the launch button is pressed.
+    // The ball rides the paddle until A is pressed.
     ballX = paddle + PADDLE_W / 2 - 1;
-    if (digitalRead(LAUNCH)) { flying = true; tone(BUZZER, 660, 40); }
+    if (pad & A) { flying = true; tone(BUZZER, 660, 40); }
   } else {
     ballX += dx;
     ballY += dy;

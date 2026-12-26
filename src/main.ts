@@ -1,3 +1,4 @@
+import type { Debugger, DebugInfo } from './engine/debugger';
 import { Analyzer, duty } from './engine/analyzer';
 import { checkProgram, modelOf } from './engine/models';
 import { DETENTS } from './engine/encoder';
@@ -505,6 +506,7 @@ function saveDraft(): void {
 
 /** Puts the current board away, keeping its memory, view and undo history. */
 function stash(): void {
+  dropBreaks();
   // The tab object stays the same, so that references to it (a tab about to be shown) keep working.
   Object.assign(tabs[active], { doc, sim, view, history, future, analyzer, coding, codeTab, codeFull });
   doc.ui = { coding, codeTab, codeFull, selected: [...selected] };
@@ -720,6 +722,8 @@ function toWorld(event: { clientX: number; clientY: number }): Point {
 function fit(): void {
   const { parts } = shownCircuit();
   const box = board.getBoundingClientRect();
+  // Hidden behind the code that has the whole area: the view stays as it was.
+  if (box.width <= 80 || box.height <= 80) return;
   if (!parts.length) {
     view = { x: 40, y: 40, zoom: 1 };
     return;
@@ -1187,6 +1191,10 @@ function renderCodePanel(): void {
   panel.hidden = !shown;
   $('#split-code').hidden = !shown;
   $('#work').classList.toggle('code-full', shown && codeTab);
+  // Only the code that has a tab to itself is wide enough for two columns.
+  panel.classList.toggle('side', codeTab && toolsSide);
+  $('#tools-place').hidden = !codeTab;
+  setIcon($('#tools-place'), toolsSide ? 'dockBottom' : 'dock', t(toolsSide ? 'toolsBelow' : 'toolsRight'));
   const monitor = $('#monitor');
   monitor.hidden = serialHidden;
   $('#show-serial').hidden = !serialHidden;
@@ -1209,7 +1217,166 @@ function renderCodePanel(): void {
     if (!paintedCode || !sameCode(paintedCode, codeShown())) paintCode();
   }
   renderSerial();
+  renderDebug();
 }
+
+// ---- the debugger: breakpoints by line, and the variables of the sketch
+
+/** The lines each board of a tab stops at. They last while the page is open. */
+const breaksIn = new WeakMap<Tab, Map<string, Set<number>>>();
+function tabBreaks(): Map<string, Set<number>> {
+  const tab = tabs[active];
+  if (!breaksIn.has(tab)) breaksIn.set(tab, new Map());
+  return breaksIn.get(tab)!;
+}
+const breaksOf = (path: string): Set<number> => tabBreaks().get(path) ?? new Set();
+/** What each debugger was last told, so that it is told again only when it changes (or when the chip is a new one). */
+const told = new WeakMap<Debugger, string>();
+
+/** Gives the boards of the shown tab their breakpoints. */
+function syncBreaks(): void {
+  for (const [path, lines] of tabBreaks()) {
+    const debug = sim.debugger(path);
+    const key = [...lines].join();
+    if (!debug || (told.get(debug) ?? '') === key) continue;
+    told.set(debug, key);
+    debug.setBreakpoints(lines);
+  }
+}
+
+/** A tab that is left does not stop at its breakpoints: nobody would see why. */
+function dropBreaks(): void {
+  for (const path of tabBreaks().keys()) {
+    const debug = sim.debugger(path);
+    if (!debug) continue;
+    told.delete(debug);
+    debug.setBreakpoints([]);
+  }
+  sim.resume();
+}
+
+function toggleBreak(line: number): void {
+  if (!coding) return;
+  const path = pathOf(coding);
+  const debug = sim.debugger(path);
+  if (!debug) return notify(t(codingPart()?.type === 'pico' ? 'debugPico' : 'debugCompile'), 'error');
+  const target = debug.lineWithCode(line);
+  if (target === undefined) return notify(t('debugNoLine'), 'error');
+  const lines = new Set(breaksOf(path));
+  if (!lines.delete(target)) lines.add(target);
+  tabBreaks().set(path, lines);
+  syncBreaks();
+  paintMarks();
+}
+
+/** Puts a breakpoint at the line of the cursor, or takes it away. */
+function breakAtCaret(): void {
+  const source = $<HTMLTextAreaElement>('#source');
+  toggleBreak(lineOf(source.value, source.selectionStart).line + 1);
+}
+
+/** The breakpoints below an edit move with their lines. */
+function moveBreaks(before: string, after: string, caret: number): void {
+  const lines = coding ? tabBreaks().get(pathOf(coding)) : undefined;
+  if (!lines?.size || before === after) return;
+  const count = (text: string) => text.split('\n').length;
+  const added = count(after) - count(before);
+  if (!added) return;
+  const at = lineOf(after, caret).line + 1 - Math.max(0, added);
+  tabBreaks().set(pathOf(coding!), new Set([...lines].map((line) => (line > at ? Math.max(at, line + added) : line))));
+}
+
+/** The line the board whose code is open is stopped at. */
+const stoppedLine = (): number | null => (coding ? (sim.debugger(pathOf(coding))?.line ?? null) : null);
+
+/** A board came to a breakpoint: everything waits, and its code shows the line. */
+function showStop(): void {
+  running = false;
+  showRunning();
+  const levels = sim.stopped!.split('/');
+  const id = levels.pop()!;
+  // A board inside a chip that is not being looked at is only told in the status bar.
+  if (levels.join('/') === inside.map((level) => level.part).join('/') && id !== coding) coding = id;
+  render();
+  const line = stoppedLine();
+  if (line !== null) scrollToLine(line);
+}
+
+function scrollToLine(line: number): void {
+  const source = $<HTMLTextAreaElement>('#source');
+  const top = (line - 1) * 18;
+  if (top < source.scrollTop || top > source.scrollTop + source.clientHeight - 40) source.scrollTop = Math.max(0, top - Math.min(90, source.clientHeight / 3));
+  paintMarks();
+}
+
+/** Goes on after a stop, or stops at the next line of the sketch when it is running. */
+function debugGo(): void {
+  if (running) return debugNext();
+  running = true;
+  sim.resume();
+  showRunning();
+  render();
+}
+
+function debugNext(): void {
+  const debug = coding && sim.debugger(pathOf(coding));
+  if (!debug) return;
+  if (sim.stopped !== undefined && sim.stopped !== pathOf(coding!)) sim.resume();
+  debug.next();
+  running = true;
+  showRunning();
+}
+
+/** With the code in a tab, whether the debugger and the serial monitor are beside it or below it. */
+let toolsSide = localStorage.getItem('micro-lab.tools-side') !== '0';
+$('#tools-place').addEventListener('click', () => {
+  toolsSide = !toolsSide;
+  store.safeSet('micro-lab.tools-side', toolsSide ? '1' : '0');
+  render();
+  paintMarks();
+});
+let debugHidden = localStorage.getItem('micro-lab.debug-hidden') === '1';
+/** The variables as they were at the last stop: the ones that changed since are marked. */
+let valuesBefore: { of: Debugger; at: number; texts: string[]; marks: Set<number> } | undefined;
+let lastDebug = 0;
+
+function renderDebug(): void {
+  const part = codingPart();
+  if (!part) return;
+  const debug = sim.debugger(pathOf(part.id));
+  const line = debug?.line ?? null;
+  setText('#debug-state', line === null ? '' : t('debugStopped', { line }));
+  setIcon($('#debug-go'), running ? 'pause' : 'play', `${t(running ? 'debugPause' : 'debugGo')} (F8)`);
+  for (const id of ['#debug-break', '#debug-go', '#debug-next']) $<HTMLButtonElement>(id).disabled = !debug;
+  setIcon($('#hide-debug'), debugHidden ? 'expand' : 'minimize', t(debugHidden ? 'debugShow' : 'minimize'));
+  const body = $('#debug-body');
+  body.hidden = debugHidden;
+  $('#split-debug').classList.toggle('off', debugHidden);
+  if (debugHidden) return;
+  let html: string;
+  if (!debug) html = `<p>${escapeHtml(t(part.type === 'pico' ? 'debugPico' : 'debugCompile'))}</p>`;
+  else {
+    const values = debug.values();
+    const texts = values.map((v) => v.text);
+    if (line !== null && (valuesBefore?.of !== debug || valuesBefore.at !== sim.time)) {
+      const old = valuesBefore?.of === debug ? valuesBefore.texts : texts;
+      valuesBefore = { of: debug, at: sim.time, texts, marks: new Set(texts.flatMap((text, i) => (text === old[i] ? [] : [i]))) };
+    }
+    const marks = line !== null ? valuesBefore!.marks : new Set<number>();
+    const rows = values.map(({ name, inside: owner, text }, i) => `<tr${marks.has(i) ? ' class="new"' : ''}><td>${escapeHtml(name)}${owner ? ` <small>${escapeHtml(owner)}()</small>` : ''}</td><td>${escapeHtml(text)}</td></tr>`);
+    html = (breaksOf(pathOf(part.id)).size || line !== null ? '' : `<p>${escapeHtml(t('debugHint'))}</p>`) + (rows.length ? `<table>${rows.join('')}</table>` : `<p>${escapeHtml(t('debugNoVars'))}</p>`);
+  }
+  if (body.dataset.shown === html) return;
+  body.dataset.shown = html;
+  body.innerHTML = html;
+}
+$('#debug-go').addEventListener('click', debugGo);
+$('#debug-next').addEventListener('click', debugNext);
+$('#hide-debug').addEventListener('click', () => {
+  debugHidden = !debugHidden;
+  store.safeSet('micro-lab.debug-hidden', debugHidden ? '1' : '0');
+  renderDebug();
+});
 
 /** How much of each board's serial text was cleared from the monitor (the board keeps sending; only the view starts later). */
 const clearedIn = new WeakMap<Tab, Map<string, number>>();
@@ -1321,13 +1488,14 @@ async function compileCode(): Promise<void> {
   output.textContent = t('compiled');
   markIssues(part.id, []);
   part.source = source;
-  setProgram(part, 'custom', result.bin ? wordsOf(Uint8Array.from(atob(result.bin), (c) => c.charCodeAt(0))) : parseHex(result.hex!));
+  setProgram(part, 'custom', result.bin ? wordsOf(Uint8Array.from(atob(result.bin), (c) => c.charCodeAt(0))) : parseHex(result.hex!), result.debug);
   running = true;
   showRunning();
 }
 
-function setProgram(part: Part, program: string, code?: number[]): void {
+function setProgram(part: Part, program: string, code?: number[], debug?: DebugInfo): void {
   remember();
+  part.debug = debug;
   part.program = program;
   part.code = code;
   part.codeRef = undefined;
@@ -1787,7 +1955,7 @@ function isKnown(type: string): boolean {
   return inner ? !!store.resolve(inner) : (BUILTINS as string[]).includes(type);
 }
 
-const SHORTCUT_ROWS = 16;
+const SHORTCUT_ROWS = 17;
 
 function showShortcuts(): void {
   const rows = Array.from({ length: SHORTCUT_ROWS }, (_, i) => `<tr><td><kbd>${escapeHtml(t(`scKeys${i}` as Key))}</kbd></td><td>${escapeHtml(t(`scText${i}` as Key))}</td></tr>`);
@@ -1909,6 +2077,8 @@ function makeSplitter(id: string, name: string, options: { target: string; verti
 makeSplitter('#split-side', '--side-width', { target: '#sidebar', grow: 1, min: 160, max: 600 });
 makeSplitter('#split-code', '--code-width', { target: '#code-panel', grow: -1, min: 260, max: 1200 });
 makeSplitter('#split-serial', '--serial-height', { target: '#serial', vertical: true, grow: -1, min: 40, max: 700 });
+makeSplitter('#split-debug', '--debug-height', { target: '#debug-body', vertical: true, grow: -1, min: 40, max: 700 });
+makeSplitter('#split-tools', '--tools-width', { target: '#tools', grow: -1, min: 240, max: 1000 });
 makeSplitter('#split-analyzer', '--analyzer-height', { target: '#analyzer', vertical: true, grow: -1, min: 80, max: 600 });
 
 const NAMEABLE = ['switch', 'button', 'led', 'clock', 'probe', 'pot', 'note', 'frame'];
@@ -2412,6 +2582,8 @@ interface CodeShown {
   language: string;
   panel: boolean;
   find: string | null;
+  /** The line the board is stopped at and its breakpoints. */
+  debug: string;
 }
 let paintedCode: CodeShown | undefined;
 const codeShown = (): CodeShown => ({
@@ -2420,8 +2592,9 @@ const codeShown = (): CodeShown => ({
   language,
   panel: !$('#code-panel').hidden,
   find: $('#find-bar').hidden ? null : $<HTMLInputElement>('#find-input').value,
+  debug: coding ? `${stoppedLine()} ${[...breaksOf(pathOf(coding))].join()}` : '',
 });
-const sameCode = (a: CodeShown, b: CodeShown) => a.of === b.of && a.text === b.text && a.language === b.language && a.panel === b.panel && a.find === b.find;
+const sameCode = (a: CodeShown, b: CodeShown) => a.of === b.of && a.text === b.text && a.language === b.language && a.panel === b.panel && a.find === b.find && a.debug === b.debug;
 
 /** The lines the compiler complained about, and the board they belong to (the marks go when the text changes). */
 let issues: { of: string; list: CompileIssue[] } = { of: '', list: [] };
@@ -2453,8 +2626,9 @@ function paintMarks(): void {
   const gutter = $('#gutter');
   const digits = Math.max(2, String(count).length);
   gutter.parentElement!.style.setProperty('--gutter', `${digits * 7.4 + 22}px`);
+  const stops = coding ? breaksOf(pathOf(coding)) : new Set<number>();
   let numbers = '';
-  for (let n = 1; n <= count; n++) numbers += (bad.has(n) ? `<span class="err">${n}</span>` : String(n)) + '\n';
+  for (let n = 1; n <= count; n++) numbers += (stops.has(n) || bad.has(n) ? `<span class="${stops.has(n) ? 'bp' : 'err'}">${n}</span>` : String(n)) + '\n';
   if (gutter.dataset.shown !== numbers) {
     gutter.dataset.shown = numbers;
     gutter.innerHTML = numbers;
@@ -2464,6 +2638,8 @@ function paintMarks(): void {
   shown.scrollLeft = source.scrollLeft;
   gutter.scrollTop = source.scrollTop;
   let marks = '';
+  const now = stoppedLine();
+  if (now !== null) marks += `<div class="mark-line now" style="top:${8 + (now - 1) * 18 - source.scrollTop}px"></div>`;
   const message = new Map(issues.list.map((i) => [i.line, i.message]));
   for (const line of bad) marks += `<div class="mark-line" style="top:${8 + (line - 1) * 18 - source.scrollTop}px" title="${message.get(line)!.replace(/[&<>"]/g, '')}"></div>`;
   const found = findAll(text, $<HTMLInputElement>('#find-input').value);
@@ -2486,6 +2662,35 @@ function paintMarks(): void {
   }
 }
 $<HTMLTextAreaElement>('#source').addEventListener('scroll', paintMarks);
+// The text covers the line numbers: a press on them is a press at its left edge.
+const overNumbers = (event: MouseEvent) => event.clientX - $('#source').getBoundingClientRect().left < $('#gutter').offsetWidth;
+const lineUnder = (event: MouseEvent) => {
+  const source = $<HTMLTextAreaElement>('#source');
+  return Math.floor((event.clientY - source.getBoundingClientRect().top + source.scrollTop - 8) / 18) + 1;
+};
+/** Over the numbers, a dot shows that a press puts a breakpoint there. */
+function showBreakHere(event?: MouseEvent): void {
+  const source = $<HTMLTextAreaElement>('#source');
+  const over = !!event && overNumbers(event);
+  const line = over ? lineUnder(event!) : 0;
+  const shown = over && line >= 1 && line <= source.value.split('\n').length && !!coding && !!sim.debugger(pathOf(coding));
+  source.style.cursor = over ? 'pointer' : '';
+  source.title = shown ? t('debugBreakHere') : '';
+  const dot = $('#break-here');
+  dot.hidden = !shown;
+  if (shown) dot.style.top = `${8 + (line - 1) * 18 + 5 - source.scrollTop}px`;
+}
+$('#source').addEventListener('mousemove', showBreakHere);
+$('#source').addEventListener('mouseleave', () => showBreakHere());
+$('#source').addEventListener('scroll', () => showBreakHere());
+$('#debug-break').addEventListener('click', () => breakAtCaret());
+$('#source').addEventListener('mousedown', (event) => {
+  if (event.button !== 0 || !overNumbers(event)) return;
+  event.preventDefault();
+  const source = $<HTMLTextAreaElement>('#source');
+  const line = lineUnder(event);
+  if (line >= 1 && line <= source.value.split('\n').length) toggleBreak(line);
+});
 
 // ---- find and replace (Ctrl+F in the editor)
 const findInput = $<HTMLInputElement>('#find-input');
@@ -2579,8 +2784,19 @@ $('#replace-all').addEventListener('click', () => replaceMatches(true));
 $('#find-close').addEventListener('click', closeFind);
 $<HTMLTextAreaElement>('#source').addEventListener('input', (event) => {
   issues = { of: '', list: [] };
-  paintCode();
   const part = codingPart();
+  const text = event.target as HTMLTextAreaElement;
+  if (part && !readOnly()) {
+    if (paintedCode?.of === part.id) moveBreaks(paintedCode.text, text.value, text.selectionStart);
+    if (part.debug) {
+      // The program that runs is no longer the one on screen: its lines mean nothing until it is compiled again.
+      sim.debugger(pathOf(part.id))?.setBreakpoints([]);
+      sim.resume();
+      part.debug = undefined;
+      renderDebug();
+    }
+  }
+  paintCode();
   if (!part || readOnly()) return;
   part.source = (event.target as HTMLTextAreaElement).value;
   doc.dirty = true;
@@ -2955,6 +3171,17 @@ function pressKey(event: KeyboardEvent): boolean {
   return true;
 }
 
+/** The keys of the debugger work wherever the focus is, while the code of a board is open. */
+window.addEventListener('keydown', (event) => {
+  if (!coding || $('#code-panel').hidden || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+  if (document.querySelector('dialog[open], .quick, [role=dialog], [role=alertdialog]')) return;
+  if (event.key === 'F8' && sim.debugger(pathOf(coding))) debugGo();
+  else if (event.key === 'F10') debugNext();
+  else if (event.key === 'F9' && event.target === $('#source')) breakAtCaret();
+  else return;
+  event.preventDefault();
+}, true);
+
 window.addEventListener('keydown', (event) => {
   const typing = event.target instanceof HTMLElement && (event.target.isContentEditable || event.target.matches('input, textarea, select'));
   if (!typing && pressKey(event)) return event.preventDefault();
@@ -3036,19 +3263,30 @@ function frame(now: number): void {
   const elapsed = Math.min(100, Math.max(0, now - last));
   last = now;
   if (running) {
+    syncBreaks();
     // A busy board may not keep up at high speeds: advance in pieces and stop when the frame has used its share of
     // wall time. The simulated time left over is dropped, so the circuit simply runs slower than the speed chosen.
     const total = elapsed * speed();
     const piece = Math.max(1, speed());
     const began = performance.now();
     let done = 0;
+    let heard = 0;
+    const buzzing = sim.pitches().size > 0;
     while (done < total) {
       const step = Math.min(piece, total - done);
       sim.advance(step, record);
       done += step;
+      // The buzzers are listened to every 4 ms of real time, for a rhythm to keep its time.
+      const unheard = (done - heard) / speed();
+      if (buzzing && (unheard >= 4 || done >= total)) {
+        heard = done;
+        sound.update(sim.pitches(), sim.noises(), sim.loudness(), unheard);
+      }
+      if (sim.stopped !== undefined) break;
       if (performance.now() - began > 30) break;
     }
     split.tick(done, now);
+    if (sim.stopped !== undefined) showStop();
     // While dragging, the next pointer event redraws anyway; a part held down (the shaft of an encoder) does not move the pointer, so it is drawn.
     if (!drag || held) {
       // Redrawing the board is only needed when something on it flipped.
@@ -3064,6 +3302,10 @@ function frame(now: number): void {
       } else if (now - lastWaves >= WAVES_EVERY) renderAnalyzer();
       drawPulses();
       renderSerial();
+      if (now - lastDebug > 150) {
+        lastDebug = now;
+        renderDebug();
+      }
     }
     // The clock in the status bar moves with simulated time.
     if (now - lastStatus > 200) {
@@ -3071,9 +3313,9 @@ function frame(now: number): void {
       renderStatus();
     }
   }
-  // Buzzers sound at their pitch (and go quiet when paused); the part is drawn again when one starts or stops.
+  // Buzzers go quiet when paused or gone; the part is drawn again when its sound changes.
   const pitches = running ? sim.pitches() : new Map<string, number>();
-  sound.update(pitches);
+  if (!running || !pitches.size || sim.stopped !== undefined) sound.update(sim.stopped === undefined ? pitches : new Map());
   // An OLED screen changes without any pin flipping: look at how much was written to it.
   const written = sim.screenVersion();
   if (written !== lastWritten && now - lastDraw >= 50) {
@@ -3082,7 +3324,8 @@ function frame(now: number): void {
     if (!drag) render();
   }
   const sounding = [...pitches.values()].map((hertz) => Math.round(hertz)).join();
-  if (sounding !== lastSounding) {
+  if (sounding !== lastSounding && now - lastDraw >= 50) {
+    lastDraw = now;
     lastSounding = sounding;
     if (!drag) render();
   }
@@ -3126,7 +3369,8 @@ function setText(selector: string, text: string): void {
 }
 
 function renderStatus(): void {
-  setText('#status-run', t(running ? 'statusRunning' : 'statusPaused'));
+  const stopped = sim.stopped === undefined ? null : sim.debugger(sim.stopped)?.line;
+  setText('#status-run', running ? t('statusRunning') : stopped ? t('statusStopped', { line: stopped }) : t('statusPaused'));
   $('#status-run').classList.toggle('paused', !running);
   setText('#status-time', `${(sim.time / 1000).toFixed(1)} s · ×${speed()}`);
   setText('#status-prop', t('propagation') + ': ' + (gateDelay ? t('delayed', { ms: gateDelay }) : t('instant')) + (getWireDelay() ? ' · ' + t('wireDelayMs', { ms: getWireDelay() }) : ''));
@@ -3141,12 +3385,15 @@ function showRunning(): void {
 
 function togglePlay(): void {
   running = !running;
+  if (running) sim.resume();
   showRunning();
 }
 
 function stepOnce(): void {
   running = false;
   showRunning();
+  syncBreaks();
+  sim.resume();
   sim.step(record);
   render();
 }

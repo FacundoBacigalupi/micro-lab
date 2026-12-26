@@ -110,8 +110,15 @@
             <button id="replace-all" data-text="replaceAll"></button>
             <button id="find-close" class="icon" data-icon="close" data-tip="close"></button>
           </div>
-          <div id="editor"><div id="gutter" aria-hidden="true"></div><div id="marks" aria-hidden="true"></div><span id="ruler" aria-hidden="true"></span><pre id="highlight" aria-hidden="true"></pre><textarea id="source" spellcheck="false" wrap="off"></textarea></div>
+          <div id="editor"><div id="gutter" aria-hidden="true"></div><div id="break-here" aria-hidden="true" hidden></div><div id="marks" aria-hidden="true"></div><span id="ruler" aria-hidden="true"></span><pre id="highlight" aria-hidden="true"></pre><textarea id="source" spellcheck="false" wrap="off"></textarea></div>
           <pre id="compile-output"></pre>
+          <div class="splitter" id="split-tools" role="separator" aria-orientation="vertical"></div>
+          <div id="tools">
+          <div class="splitter horizontal" id="split-debug" role="separator" aria-orientation="horizontal"></div>
+          <div id="debug">
+            <div class="bar"><strong data-text="debugger"></strong><span id="debug-state"></span><button id="debug-break" class="icon" data-icon="breakpoint" data-tip="debugBreak" data-hint="F9"></button><button id="debug-go" class="icon"></button><button id="debug-next" class="icon" data-icon="nextLine" data-tip="debugNext" data-hint="F10"></button><button id="tools-place" class="icon"></button><button id="hide-debug" class="icon"></button></div>
+            <div id="debug-body"></div>
+          </div>
           <div id="monitor">
             <div class="bar"><strong data-text="serial"></strong><span id="serial-baud"></span><button id="pause-serial" class="icon"></button><button id="save-serial" class="icon" data-icon="download" data-tip="saveSerial"></button><button id="clear-serial" class="icon" data-icon="trash" data-tip="clear"></button><button id="hide-serial" class="icon"></button></div>
             <div class="splitter horizontal" id="split-serial" role="separator" aria-orientation="horizontal"></div>
@@ -125,6 +132,7 @@
               </select>
               <button class="icon" data-icon="send" data-tip="send"></button>
             </form>
+          </div>
           </div>
         </div>
         </div>

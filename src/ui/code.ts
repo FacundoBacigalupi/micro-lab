@@ -1,3 +1,5 @@
+import type { DebugInfo } from '../engine/debugger';
+
 /** Asks the dev server to compile a sketch; returns the HEX file or the compiler's complaint. */
 /** What the server says a missing core needs (see `CoreOffer` in `server/compile.ts`). */
 export interface CoreOffer {
@@ -9,7 +11,7 @@ export interface CoreOffer {
   where?: string;
 }
 
-export type Compiled = { hex?: string; bin?: string; error?: string; install?: CoreOffer; reason?: 'include' | 'incbin' | 'other' | 'long'; name?: string };
+export type Compiled = { hex?: string; debug?: DebugInfo; bin?: string; error?: string; install?: CoreOffer; reason?: 'include' | 'incbin' | 'other' | 'long'; name?: string };
 
 /** Installs a core after the person agreed; resolves to an error text, or nothing when it worked. */
 export async function installCore(board: string): Promise<string | undefined> {
