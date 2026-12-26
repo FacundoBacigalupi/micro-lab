@@ -8,7 +8,7 @@ export type Shape = ['i' | 'u' | 'f' | 'b' | 'c' | 'p' | 't', number] | ['a', nu
 
 export interface Variable {
   name: string;
-  /** Address in the RAM of the chip. */
+  /** Address in the memory of the chip: in the RAM of an AVR chip, or in all the memory of the Pico. */
   at: number;
   shape: Shape;
   /** The function a `static` variable belongs to. */
@@ -120,16 +120,21 @@ export class Debugger {
     const bytes = this.chip.peek(at, size);
     if (bytes.length < size) return '?';
     const view = new DataView(bytes.buffer, bytes.byteOffset, size);
+    if (size === 8 && kind === 'i') return String(view.getBigInt64(0, true));
+    if (size === 8 && kind === 'u') return String(view.getBigUint64(0, true));
     let value = 0;
     for (let i = size - 1; i >= 0; i--) value = value * 256 + bytes[i];
     switch (kind) {
       case 'i': return String(value >= 2 ** (size * 8 - 1) ? value - 2 ** (size * 8) : value);
-      case 'f': return size === 4 ? String(Number(view.getFloat32(0, true).toPrecision(7))) : '?';
+      case 'f': return size === 4 ? String(Number(view.getFloat32(0, true).toPrecision(7))) : size === 8 ? String(Number(view.getFloat64(0, true).toPrecision(15))) : '?';
       case 'b': return value ? 'true' : 'false';
       case 'c': return value >= 32 && value < 127 ? `'${String.fromCharCode(value)}' (${value})` : String(value);
-      case 'p': return value ? `0x${value.toString(16).toUpperCase().padStart(4, '0')}` : 'null';
-      // A String is a pointer to its text, the room it has and the length.
-      case 't': return quote(this.chip.peek(view.getUint16(0, true), Math.min(view.getUint16(4, true), 200)));
+      case 'p': return value ? `0x${value.toString(16).toUpperCase().padStart(size * 2, '0')}` : 'null';
+      // A String is a pointer to its text, the room it has and the length: three numbers of 2 bytes, or of 4 on the Pico.
+      case 't': {
+        const [text, , length] = size === 12 ? [0, 4, 8].map((i) => view.getUint32(i, true)) : [0, 2, 4].map((i) => view.getUint16(i, true));
+        return quote(this.chip.peek(text, Math.min(length, 200)));
+      }
       default: return String(value);
     }
   }
@@ -148,14 +153,17 @@ function isShape(raw: unknown, depth = 0): raw is Shape {
   if (!Array.isArray(raw) || depth > 10) return false;
   if (raw[0] === 'a') return raw.length === 3 && whole(raw[1], 0xffff) && isShape(raw[2], depth + 1);
   if (raw[0] === 's') return raw.length === 3 && whole(raw[1], 0xffff) && Array.isArray(raw[2]) && raw[2].length <= 100 && raw[2].every((f) => Array.isArray(f) && typeof f[0] === 'string' && whole(f[1], 0xffff) && isShape(f[2], depth + 1));
-  return raw.length === 2 && typeof raw[0] === 'string' && raw[0].length === 1 && KINDS.includes(raw[0]) && whole(raw[1], 8) && raw[1] > 0;
+  return raw.length === 2 && typeof raw[0] === 'string' && raw[0].length === 1 && KINDS.includes(raw[0]) && whole(raw[1], raw[0] === 't' ? 12 : 8) && raw[1] >= (raw[0] === 't' ? 6 : 1);
 }
+
+/** The end of the RAM of the Pico, the highest address of any chip. */
+const HIGHEST = 0x20042000;
 
 /** The debugging information of a saved part, or undefined when it cannot be used (it may come from a file somebody else made). */
 export function cleanDebug(raw: unknown): DebugInfo | undefined {
   const { lines, vars } = (raw ?? {}) as { lines?: unknown; vars?: unknown };
-  if (!Array.isArray(lines) || !lines.length || lines.length % 2 || lines.length > 40_000 || !lines.every((n) => whole(n, 0xffffff))) return undefined;
+  if (!Array.isArray(lines) || !lines.length || lines.length % 2 || lines.length > 40_000 || !lines.every((n) => whole(n, HIGHEST))) return undefined;
   if (!Array.isArray(vars) || vars.length > 2000) return undefined;
-  const good = vars.filter((v) => v && typeof v.name === 'string' && whole(v.at, 0xffff) && isShape(v.shape));
+  const good = vars.filter((v) => v && typeof v.name === 'string' && whole(v.at, HIGHEST) && isShape(v.shape));
   return { lines, vars: good.map(({ name, at, shape, inside }) => ({ name, at, shape, ...(typeof inside === 'string' ? { inside } : {}) })) };
 }

@@ -163,7 +163,8 @@ function linesOf(sections, entries) {
       rows.forEach((row, i) => {
         const line = isSketch(files[row.file]) ? row.line : 0;
         // Of several rows for the same instruction the last one counts, but one of the sketch goes before one of a library.
-        for (let j = i + 1; rows[j]?.address === row.address; j++) if (!line || isSketch(files[rows[j].file])) return;
+        // (A newer GCC adds rows that start no statement after the one that does: they do not take its place.)
+        for (let j = i + 1; rows[j]?.address === row.address; j++) if (!line || (rows[j].statement && isSketch(files[rows[j].file]))) return;
         if (line && line !== before && row.statement) starts.set(row.address, line);
         if (row.statement || !line) before = line;
       });
@@ -251,8 +252,14 @@ function entriesOf(sections) {
   return entries;
 }
 
-/** The variables of the sketch with a fixed place in RAM: the global ones and the `static` ones of a function. */
-function variablesOf(entries, ramStart) {
+/**
+ * Where the variables of a chip may be, and what to take from their addresses, by the kind of machine of the ELF file: avr-gcc keeps the RAM
+ * apart from the flash by adding 0x800000. On the ARM of the Pico the constants are in the flash.
+ */
+const MEMORY = { 83: { from: 0x800000, to: 0x80ffff, less: 0x800000 }, 40: { from: 0x10000000, to: 0x20041fff, less: 0 } };
+
+/** The variables of the sketch with a fixed place in memory: the global ones and the `static` ones of a function. */
+function variablesOf(entries, { from, to, less }) {
   /** An attribute of an entry, or of the one it completes. */
   const attribute = (entry, name) => {
     for (let at = entry, i = 0; at && i < 5; i++) {
@@ -312,10 +319,11 @@ function variablesOf(entries, ramStart) {
   for (const entry of entries.values()) {
     const where = entry.at[AT.location];
     if (entry.tag !== TAG.variable || typeof where !== 'object' || where[0] !== 3 || where.length !== 5 || !inSketch(entry)) continue;
-    const at = number(where, 1, 4) - ramStart;
+    const address = number(where, 1, 4);
+    const at = address - less;
     const name = attribute(entry, AT.name)?.value;
     const type = attribute(entry, AT.type)?.value;
-    if (at < 0 || at > 0xffff || !name || type === undefined || found.has(at)) continue;
+    if (address < from || address > to || !name || type === undefined || found.has(at)) continue;
     const shape = shapeOf(type);
     if (!shape) continue;
     // The name of the function a `static` variable belongs to.
@@ -327,15 +335,15 @@ function variablesOf(entries, ramStart) {
   return [...found.values()].sort((a, b) => a.at - b.at);
 }
 
-/** What the debugger needs to know about a sketch for an AVR chip; undefined when the file has nothing that can be used. */
+/** What the debugger needs to know about a sketch, for an AVR chip or the Pico; undefined when the file has nothing that can be used. */
 export function debugInfo(elf) {
   try {
     const sections = sectionsOf(elf);
     if (!sections?.['.debug_line'] || !sections['.debug_info'] || !sections['.debug_abbrev']) return undefined;
     const entries = entriesOf(sections);
     const lines = linesOf(sections, entries);
-    // avr-gcc keeps the RAM apart from the flash by adding 0x800000 to its addresses.
-    return lines.length ? { lines, vars: variablesOf(entries, 0x800000) } : undefined;
+    const memory = MEMORY[number(elf, 18, 2)];
+    return lines.length && memory ? { lines, vars: variablesOf(entries, memory) } : undefined;
   } catch {
     // A sketch that cannot be debugged still runs.
     return undefined;

@@ -73,6 +73,8 @@ export enum Op {
 export const HEAD = 0x1000000;
 /** Bit of a decoded entry: a block was tried here and is not worth having. */
 export const NEVER = 0x2000000;
+/** Bit of a decoded entry: the debugger may want to stop here. No block starts at it or goes through it. */
+export const HALT = 0x4000000;
 export const FLASH_START = 0x10000000;
 export const RAM_START = 0x20000000;
 

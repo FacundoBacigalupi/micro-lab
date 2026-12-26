@@ -1234,8 +1234,14 @@ await section('Debugger', async () => {
   log(!(await ev(`!!document.querySelector('#gutter .bp')`)), 'a second press takes the mark away');
   await key('F8', 'F8'); await wait(700);
   log((await text('#debug-state')) === '' && (await text('#status-time')) !== time, 'and the sketch runs freely again');
-  await openExample('ex-pico-blink'); await wait(400);
-  log((await text('#debug-body')).includes('Pico') && (await ev(`document.querySelector('#debug-go').disabled`)), 'on the Pico the panel says that it does not work yet');
+  if (!(await openExample('ex-pico-blink'))) return;
+  const off = await lineOf('LOW');
+  await pressLine(off);
+  log(await stoppedAt(off), 'the Pico stops at a breakpoint too: ' + (await text('#debug-state')));
+  await ev(`document.querySelector('#debug-next').click(); 1`);
+  log(await stoppedAt(off + 1), 'and goes one line more: ' + (await text('#debug-state')));
+  await pressLine(off);
+  await key('F8', 'F8');
 });
 
 await section('Debugger beside the code, and its size', async () => {

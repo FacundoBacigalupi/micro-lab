@@ -1,5 +1,6 @@
 import { GPIOPinState, RP2040, USBCDC } from 'rp2040js';
 import { bootromB1 } from './bootrom';
+import type { Stoppable } from './debugger';
 import { I2cBus, i2cBits, i2cWaveform, type I2cDevice, type I2cStep } from './i2c';
 import { standardBaud, type Mcu } from './mcu';
 import { DIGITAL, PICO } from './pico';
@@ -103,6 +104,11 @@ export class Pico implements Mcu {
       touched = true;
     }
     if (touched) this.fastPath.invalidate(FLASH_START + offset, count);
+  }
+
+  /** What a debugger stops the chip with. */
+  get core(): Stoppable {
+    return this.fastPath;
   }
 
   /** The fast path for the simple instructions of a busy loop. */
@@ -377,15 +383,15 @@ export class Pico implements Mcu {
     const end = (until - this.start) * 1e6;
     const { core } = this.chip;
     const clock = this.clock;
-    while (clock.nanos < end) {
+    while (clock.nanos < end && this.fastPath.stoppedAt === null) {
       if (core.waiting) {
         // Asleep until the next timer or interrupt: jump straight to it, but not past the end of the slice.
         const toEnd = end - clock.nanos;
         // The next alarm or the end of the slice, in whole nanoseconds as when it ticked one at a time (so a fractional alarm time cannot leave the
         // clock with a rounding the two ways of running would not share).
         clock.tick(Math.max(1, Math.ceil(clock.nextAlarm ? Math.min(clock.nanosToNextAlarm, toEnd) : toEnd)));
-      } else if (!(this.fast && this.fastPath.run(end))) {
-        clock.tick(core.executeInstruction() * this.cycleNanos);
+      } else if (!(this.fast && this.fastPath.run(end)) && this.fastPath.stoppedAt === null) {
+        clock.tick(this.fastPath.step() * this.cycleNanos);
       }
     }
   }

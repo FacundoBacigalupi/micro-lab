@@ -16,6 +16,9 @@ export const BOARDS = {
   pico: { title: 'Raspberry Pi Pico', fqbn: 'rp2040:rp2040:rpipico', image: 'bin' },
 };
 
+/** What `arduino-cli compile` is told besides the board. The ARM compiler writes DWARF 5, and `debug-info.mjs` reads up to 4. */
+export const compileArgs = (fqbn) => (fqbn.startsWith('rp2040:') ? ['--build-property', 'compiler.cpp.extra_flags=-gdwarf-4'] : []);
+
 /** The extra `arduino-cli` cores, by part type. Every one is said out loud before it is installed. */
 export const CORES = {
   pico: {

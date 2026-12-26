@@ -1259,7 +1259,7 @@ function toggleBreak(line: number): void {
   if (!coding) return;
   const path = pathOf(coding);
   const debug = sim.debugger(path);
-  if (!debug) return notify(t(codingPart()?.type === 'pico' ? 'debugPico' : 'debugCompile'), 'error');
+  if (!debug) return notify(t('debugCompile'), 'error');
   const target = debug.lineWithCode(line);
   if (target === undefined) return notify(t('debugNoLine'), 'error');
   const lines = new Set(breaksOf(path));
@@ -1354,7 +1354,7 @@ function renderDebug(): void {
   $('#split-debug').classList.toggle('off', debugHidden);
   if (debugHidden) return;
   let html: string;
-  if (!debug) html = `<p>${escapeHtml(t(part.type === 'pico' ? 'debugPico' : 'debugCompile'))}</p>`;
+  if (!debug) html = `<p>${escapeHtml(t('debugCompile'))}</p>`;
   else {
     const values = debug.values();
     const texts = values.map((v) => v.text);

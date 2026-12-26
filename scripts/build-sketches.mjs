@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { findCli } from './cores.mjs';
+import { compileArgs, findCli } from './cores.mjs';
 import { debugInfo } from './debug-info.mjs';
 
 const run = promisify(execFile);
@@ -39,13 +39,13 @@ try {
     mkdirSync(folder);
     writeFileSync(join(folder, file), source);
     const fqbn = BOARDS[name.split('-')[0]] ?? 'arduino:avr:uno';
-    await run(cli, ['compile', '--fqbn', fqbn, '--output-dir', join(folder, 'out'), folder]);
+    await run(cli, ['compile', '--fqbn', fqbn, ...compileArgs(fqbn), '--output-dir', join(folder, 'out'), folder]);
+    const debug = debugInfo(readFileSync(join(folder, 'out', `${file}.elf`)));
     // The Pico gives a flash image; the AVR chips give an Intel hex.
     if (name.startsWith('pico-')) {
-      result[name] = { source };
+      result[name] = { source, debug };
       images[name] = readFileSync(join(folder, 'out', `${file}.bin`)).toString('base64');
     } else {
-      const debug = debugInfo(readFileSync(join(folder, 'out', `${file}.elf`)));
       result[name] = { source, hex: readFileSync(join(folder, 'out', `${file}.hex`), 'utf8').replace(/\r\n/g, '\n'), debug };
     }
   };

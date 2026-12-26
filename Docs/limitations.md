@@ -21,7 +21,7 @@ Where the documents say nothing, or say it only in a figure, the simulator picks
 
 ## Debugger
 
-- Only the Arduino Uno and the ATtiny85: the Raspberry Pi Pico has no debugger yet.
+- On the Pico the constants that the program keeps in its flash are listed too, and a program compiled on the Pico before it had a debugger has to be compiled again.
 - The compiler optimises the sketch, as it does for the real board: a line may be merged with another, run in pieces (it can stop twice, or once before the loop starts) or have no instructions of its own.
 - Only the global and `static` variables are shown. The local ones, the ones that never change and the objects of the libraries are not, except `String`.
 - Breakpoints last while the page is open; a tab that is left does not stop at them.

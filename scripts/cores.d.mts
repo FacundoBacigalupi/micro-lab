@@ -7,6 +7,7 @@ export interface CoreEntry {
 }
 export const CORES: Record<string, CoreEntry>;
 export function coreSteps(entry: CoreEntry): string[][];
+export function compileArgs(fqbn: string): string[];
 export function findCli(): string;
 export interface BoardEntry {
   title: string;

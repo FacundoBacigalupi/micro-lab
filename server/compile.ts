@@ -5,7 +5,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { BOARDS, CORES, coreSteps, findCli } from '../scripts/cores.mjs';
+import { BOARDS, compileArgs, CORES, coreSteps, findCli } from '../scripts/cores.mjs';
 import { debugInfo } from '../scripts/debug-info.mjs';
 import type { DebugInfo } from '../src/engine/debugger.ts';
 import { refusal, type Refusal } from './source-filter.ts';
@@ -30,7 +30,7 @@ export interface CoreOffer {
   where?: string;
 }
 
-export type CompileResult = { hex: string; debug?: DebugInfo } | { bin: string } | { error: string; install?: CoreOffer; reason?: Refusal['reason'] | 'long'; name?: string };
+export type CompileResult = { hex: string; debug?: DebugInfo } | { bin: string; debug?: DebugInfo } | { error: string; install?: CoreOffer; reason?: Refusal['reason'] | 'long'; name?: string };
 
 /** The data folder of arduino-cli (`directories.data`), where a core is installed. */
 async function dataFolder(): Promise<string | undefined> {
@@ -155,11 +155,12 @@ async function compileNow(source: string, type = 'arduino', signal?: AbortSignal
     const output = join(folder, 'out');
     await mkdir(sketch);
     await writeFile(join(sketch, 'sketch.ino'), source);
-    await run(findCli(), ['compile', '--fqbn', model.fqbn, '--output-dir', output, sketch], { timeout: 120_000, signal });
-    if (model.image === 'bin') return { bin: (await readFile(join(output, 'sketch.ino.bin'))).toString('base64') };
+    await run(findCli(), ['compile', '--fqbn', model.fqbn, ...compileArgs(model.fqbn), '--output-dir', output, sketch], { timeout: 120_000, signal });
     // Without the ELF file the sketch runs all the same, only without the debugger.
     const elf = await readFile(join(output, 'sketch.ino.elf')).catch(() => undefined);
-    return { hex: await readFile(join(output, 'sketch.ino.hex'), 'utf8'), debug: elf && debugInfo(elf) };
+    const debug = elf && debugInfo(elf);
+    if (model.image === 'bin') return { bin: (await readFile(join(output, 'sketch.ino.bin'))).toString('base64'), debug };
+    return { hex: await readFile(join(output, 'sketch.ino.hex'), 'utf8'), debug };
   } catch (error) {
     const { code, stderr, killed } = error as { code?: string; stderr?: string; killed?: boolean };
     if (signal?.aborted) return { error: CANCELLED };

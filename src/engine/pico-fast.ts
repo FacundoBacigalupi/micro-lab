@@ -1,7 +1,8 @@
 import type { RP2040 } from 'rp2040js';
+import type { Stoppable } from './debugger';
 import { compileBlock, isWide, type Block, type BlockEnv } from './pico-blocks';
 import { PicoIo } from './pico-io';
-import { CONDITIONS, FLASH_START, HEAD, NEVER, Op, RAM_START } from './pico-ops';
+import { CONDITIONS, FLASH_START, HALT, HEAD, NEVER, Op, RAM_START } from './pico-ops';
 
 /** The clock the chip creates for itself: a counter of simulated nanoseconds with alarms. */
 export interface SimClock {
@@ -31,7 +32,7 @@ const MEMORY_KINDS = [1, 2, 3, 7, 4, 5, 6, 8];
  * the program in the flash, then two halfwords that never run, then the RAM. A write to the flash, or to a halfword of the RAM that was
  * decoded, drops everything decoded (`invalidate`, `smc`); the RAM is checked only after code in it has been seen.
  */
-export class PicoFast {
+export class PicoFast implements Stoppable {
   /** The length of one cycle of the system clock; the chip changes it when the program sets the clock. */
   cycleNanos: number;
   /** Turn off to run only the table of decoded instructions, without compiling blocks (the tests compare the ways). */
@@ -267,6 +268,42 @@ export class PicoFast {
     } else this.ins[index] |= NEVER;
   }
 
+  stoppedAt: number | null = null;
+  /** The places, by index, where the debugger may want to stop. */
+  private stops = new Set<number>();
+  private accept: (address: number) => boolean = () => false;
+  /** The address the debugger has let through already: the instruction there runs without asking again. */
+  private passing = -1;
+
+  stopAt(addresses: Iterable<number>, accept: (address: number) => boolean): void {
+    this.accept = accept;
+    const stops = new Set([...addresses].map((address) => this.env.indexOf(address)).filter((index) => index >= 0));
+    if (stops.size === this.stops.size && [...stops].every((index) => this.stops.has(index))) return;
+    this.stops = stops;
+    // The blocks were made without these places, or go around the ones that are gone.
+    this.flush();
+  }
+
+  go(): void {
+    if (this.stoppedAt === null) return;
+    this.passing = this.stoppedAt;
+    this.stoppedAt = null;
+  }
+
+  peek(address: number, size: number): Uint8Array {
+    const [memory, start] = address >= RAM_START ? [this.ram8, RAM_START] : [this.chip.flash, FLASH_START];
+    return address < start ? new Uint8Array(0) : memory.slice(address - start, address - start + size);
+  }
+
+  /** Runs the next instruction with the full decoder (which takes an interrupt first, if one waits) and returns its cycles. */
+  step(): number {
+    const interrupted = this.interruptDue();
+    const cycles = this.core.executeInstruction();
+    // After an interrupt the program comes back to the place it was let through.
+    if (!interrupted) this.passing = -1;
+    return cycles;
+  }
+
   /** Works out the entry of the halfword at `index`. */
   private decode(index: number): number {
     // The two halfwords between the flash and the RAM, and anything past the end of the RAM, are never run.
@@ -488,7 +525,7 @@ export class PicoFast {
         break;
       }
     }
-    const entry = (id | (a << 8) | (b << 12) | (c << 16) | (d << 20)) >>> 0;
+    const entry = (id | (a << 8) | (b << 12) | (c << 16) | (d << 20) | (this.stops.has(index) ? HALT | NEVER : 0)) >>> 0;
     this.ins[index] = entry;
     this.imm[index] = imm;
     if (inRam) {
@@ -503,7 +540,7 @@ export class PicoFast {
 
   /**
    * Runs instructions until the time of the next alarm or `end` (simulated nanoseconds), or until one it cannot run. Returns whether it
-   * ran any (the caller runs the next one the long way when it did not).
+   * ran any (the caller runs the next one the long way when it did not, unless `stoppedAt` says that the debugger stopped the chip).
    */
   run(end: number): boolean {
     const { core, clock, r, ins, imm, flash16, flash32, ram8, ram16, ram32, bytes, blocks, heat, state, ramBase } = this;
@@ -572,6 +609,14 @@ export class PicoFast {
             continue;
           }
         }
+      }
+      if (entry & HALT) {
+        // The debugger is asked once; an instruction it lets through is run by the full decoder.
+        if (this.passing !== pc) {
+          if (this.accept(pc)) this.stoppedAt = pc;
+          else this.passing = pc;
+        }
+        break;
       }
       const a = (entry >> 8) & 0xf;
       const b = (entry >> 12) & 0xf;

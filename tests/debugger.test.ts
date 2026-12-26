@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { cleanDebug, Debugger, type DebugInfo } from '../src/engine/debugger';
 import { EXAMPLES } from '../src/engine/examples';
+import { loadPico, loadPicoSketch, wordsOf } from '../src/engine/pico';
 import { Simulator } from '../src/engine/simulator';
 import type { Part } from '../src/engine/types';
 import { parseHex } from '../src/engine/programs';
@@ -120,9 +121,9 @@ describe('the debugger', () => {
     expect(debug.lineWithCode(100000)).toBeUndefined();
   });
 
-  it('comes with every compiled example of the Uno and the ATtiny85', () => {
+  it('comes with every compiled example', () => {
     for (const { id, circuit } of EXAMPLES) {
-      for (const part of circuit.parts) if (part.type !== 'pico' && part.source && part.code?.length) {
+      for (const part of circuit.parts) if (part.source && (part.code?.length || part.codeRef)) {
         expect(part.debug?.lines.length, id).toBeGreaterThan(4);
         const count = part.source.split('\n').length;
         expect(part.debug!.lines.every((n, i) => i % 2 || (n >= 1 && n <= count)), id).toBe(true);
@@ -130,6 +131,82 @@ describe('the debugger', () => {
       }
     }
   });
+});
+
+describe('the debugger on the Pico', () => {
+  const start = async (id: string) => {
+    await loadPico();
+    await loadPicoSketch();
+    const part = board(id);
+    const sim = new Simulator(example(id), () => undefined);
+    return { part, sim, debug: sim.debugger(part.id)! };
+  };
+
+  it('stops before a line, and once in each turn of the loop', async () => {
+    const { part, sim, debug } = await start('ex-pico-blink');
+    debug.setBreakpoints([lineOf(part, 'pinMode')]);
+    sim.advance(2000);
+    expect(debug.line).toBe(lineOf(part, 'pinMode'));
+    const { time } = sim;
+    sim.advance(100);
+    expect(sim.time).toBe(time);
+    const waits = part.source!.split('\n').flatMap((l, i) => (/^ *delay\(/.test(l) ? [i + 1] : []));
+    debug.setBreakpoints([waits[0]]);
+    const times: number[] = [];
+    for (let i = 0; i < 4; i++) {
+      debug.go();
+      sim.advance(3000);
+      expect(debug.line).toBe(waits[0]);
+      times.push(sim.time);
+    }
+    const turn = waits.reduce((sum, line) => sum + Number(/delay\((\d+)/.exec(part.source!.split('\n')[line - 1])![1]), 0);
+    for (let i = 1; i < 4; i++) expect(times[i] - times[i - 1]).toBeCloseTo(turn, 0);
+    // Line by line.
+    const lines = Array.from({ length: 6 }, () => {
+      debug.next();
+      sim.advance(3000);
+      return debug.line!;
+    });
+    lines.forEach((line, i) => expect(line).not.toBe(i ? lines[i - 1] : waits[0]));
+    expect(lines).toContain(waits[0]);
+  }, 60_000);
+
+  it('changes nothing of what the program does', async () => {
+    const run = async (stops: boolean) => {
+      const { part, sim, debug } = await start('ex-pico-thermo');
+      if (stops) debug.setBreakpoints(part.debug!.lines.filter((_, i) => i % 2 === 0));
+      let count = 0;
+      while (sim.time < 1800) {
+        sim.advance(1800 - sim.time);
+        if (sim.stopped !== undefined) {
+          count++;
+          debug.go();
+        }
+      }
+      const { chip } = (sim as unknown as { boards: { arduino: { chip: { core: { registers: Uint32Array }; sram: Uint8Array; clock: { nanos: number } } } }[] }).boards[0].arduino;
+      return { count, state: { serial: sim.serial(part.id), registers: [...chip.core.registers], nanos: chip.clock.nanos, ram: Buffer.from(chip.sram).toString('base64') } };
+    };
+    const [free, stopped] = [await run(false), await run(true)];
+    expect(free.state.serial).toContain('Temperature');
+    expect(stopped.count).toBeGreaterThan(20);
+    expect(stopped.state).toEqual(free.state);
+  }, 60_000);
+
+  it('remembers the breakpoints that are set before the emulator has arrived', async () => {
+    vi.resetModules();
+    const [{ Simulator: Fresh }, { EXAMPLES: examples }] = [await import('../src/engine/simulator'), await import('../src/engine/examples')];
+    const { circuit } = examples.find((e) => e.id === 'ex-pico-blink')!;
+    const part = circuit.parts.find((p) => p.debug)!;
+    const sim = new Fresh(circuit, () => undefined);
+    const debug = sim.debugger(part.id)!;
+    expect(debug.values().every((v) => v.text === '?')).toBe(true);
+    debug.setBreakpoints([lineOf(part, 'pinMode')]);
+    for (let i = 0; i < 200 && sim.stopped === undefined; i++) {
+      sim.advance(20);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    expect(debug.line).toBe(lineOf(part, 'pinMode'));
+  }, 60_000);
 });
 
 describe('the values of the variables', () => {
@@ -150,6 +227,12 @@ describe('the values of the variables', () => {
     expect(show(['a', 6, ['c', 1]], [104, 105, 0, 120, 120, 120])).toBe('"hi"');
     expect(show(['s', 3, [['x', 0, ['i', 2]], ['on', 2, ['b', 1]]]], [5, 0, 0])).toBe('{ x: 5, on: false }');
     expect(show(['t', 6], [6, 0, 8, 0, 2, 0, 111, 107])).toBe('"ok"');
+    // The Pico: pointers and the numbers of a String take 4 bytes, and there are numbers of 8.
+    expect(show(['t', 12], [12, 0, 0, 0, 9, 0, 0, 0, 2, 0, 0, 0, 111, 107])).toBe('"ok"');
+    expect(show(['p', 4], [0, 1, 0, 0x20])).toBe('0x20000100');
+    expect(show(['u', 8], Array(8).fill(255))).toBe('18446744073709551615');
+    expect(show(['i', 8], Array(8).fill(255))).toBe('-1');
+    expect(show(['f', 8], [0, 0, 0, 0, 0, 0, 0xf8, 0x3f])).toBe('1.5');
     expect(show(['a', 40, ['u', 1]], Array(40).fill(7))).toMatch(/^\[7(, 7){31}, …\]$/);
   });
   it('refuses what a damaged file brings', () => {
@@ -163,10 +246,11 @@ describe('the values of the variables', () => {
   });
 });
 
-describe.skipIf(!hasCompiler('arduino'))('the information of a sketch compiled now', () => {
-  it('has the place and the kind of every variable of the sketch, and none of the libraries', async () => {
+describe('the information of a sketch compiled now', () => {
+  for (const [type, more] of [['arduino', {}], ['pico', { big: '8589934592', fine: '0.2' }]] as const) it.skipIf(!hasCompiler(type))(`has the place and the kind of every variable of the sketch, and none of the libraries (${type})`, async () => {
     const source = `struct Point { int x; byte y; };
 int counter = 5;
+${type === 'pico' ? 'uint64_t big = 1; double fine = 0.1;' : ''}
 float ratio = 1.5;
 char text[6] = "hola";
 byte grid[2][3] = {{1, 2, 3}, {4, 5, 6}};
@@ -177,7 +261,7 @@ void loop() {
   static long calls = 0;
   calls++;
   counter -= 10;
-  ratio *= 2;
+  ratio *= 2; ${type === 'pico' ? 'big <<= 33; fine += 0.1; Serial.println(fine + big);' : ''}
   text[0]++;
   grid[1][2]++;
   p.x--;
@@ -186,15 +270,17 @@ void loop() {
   delay(100);
 }
 `;
-    const result = await compile(source, 'arduino');
-    if (!('hex' in result)) throw new Error('error' in result ? result.error : 'no hex');
-    const sim = new Simulator({ parts: [{ id: 'u', type: 'arduino', x: 0, y: 0, program: 'custom', source, code: parseHex(result.hex), debug: result.debug }], wires: [] }, () => undefined);
+    const result = await compile(source, type);
+    if ('error' in result) throw new Error(result.error);
+    const code = 'hex' in result ? parseHex(result.hex) : wordsOf(Buffer.from(result.bin, 'base64'));
+    if (type === 'pico') await loadPico();
+    const sim = new Simulator({ parts: [{ id: 'u', type, x: 0, y: 0, program: 'custom', source, code, debug: result.debug }], wires: [] }, () => undefined);
     const debug = sim.debugger('u')!;
-    debug.setBreakpoints([19]);
-    sim.advance(500);
-    expect(debug.line).toBe(19);
+    debug.setBreakpoints([20]);
+    sim.advance(1500);
+    expect(debug.line).toBe(20);
     expect(Object.fromEntries(debug.values().map((v) => [(v.inside ? `${v.inside}.` : '') + v.name, v.text]))).toEqual({
-      counter: '-5', ratio: '3', text: '"iola"', grid: '[[1, 2, 3], [4, 5, 7]]', p: '{ x: -8, y: 9 }', s: '"abcd"', 'loop.calls': '1',
+      counter: '-5', ratio: '3', text: '"iola"', grid: '[[1, 2, 3], [4, 5, 7]]', p: '{ x: -8, y: 9 }', s: '"abcd"', 'loop.calls': '1', ...more,
     });
   }, 180_000);
 });

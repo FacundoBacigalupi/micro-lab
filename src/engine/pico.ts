@@ -1,3 +1,4 @@
+import type { Stoppable } from './debugger';
 import type { I2cDevice } from './i2c';
 import type { Mcu, McuModel } from './mcu';
 import type { SpiDevice } from './spi';
@@ -42,6 +43,9 @@ class LazyPico implements Mcu {
   private readonly spiWatch = new Map<number, boolean>();
   private sent = '';
   private failed = false;
+  private stops?: [number[], (address: number) => boolean];
+  /** What a debugger asks for before the chip is there is told to it when it starts. */
+  readonly core: Stoppable;
   onChange: (time: number) => void = () => {};
   onLines?: (time: number) => void;
 
@@ -51,6 +55,18 @@ class LazyPico implements Mcu {
     ref?: string,
   ) {
     this.now = start;
+    const chip = () => this.inner?.core;
+    this.core = {
+      get stoppedAt() {
+        return chip()?.stoppedAt ?? null;
+      },
+      stopAt: (addresses, accept) => {
+        this.stops = [[...addresses], accept];
+        chip()?.stopAt(...this.stops);
+      },
+      go: () => chip()?.go(),
+      peek: (address, size) => chip()?.peek(address, size) ?? new Uint8Array(0),
+    };
     void Promise.all([loadPico(), ref ? loadPicoSketch(ref) : program]).then(([module, words]) => {
       const chip = module.createPico(words, start);
       chip.onChange = (time) => this.onChange(time);
@@ -61,6 +77,7 @@ class LazyPico implements Mcu {
       for (const [bus, devices] of this.spi) chip.attachSpi?.(bus, devices);
       for (const [bus, watched] of this.spiWatch) chip.watchSpi?.(bus, watched);
       if (this.sent) chip.send(this.sent);
+      if (this.stops) chip.core?.stopAt(...this.stops);
       this.inner = chip;
       chip.run(this.now);
       this.onChange(chip.time);

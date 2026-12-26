@@ -1,4 +1,4 @@
-import { CONDITIONS, FLASH_START, Op, RAM_START } from './pico-ops';
+import { CONDITIONS, FLASH_START, HALT, Op, RAM_START } from './pico-ops';
 
 /** What a compiled block needs to know about the program it was made from. */
 export interface BlockEnv {
@@ -172,7 +172,7 @@ export function compileBlock(env: BlockEnv, start: number): Block | null {
   while (list.length < MAX_INSTRUCTIONS && index < env.limit && index !== env.split) {
     const entry = env.entryAt(index);
     const id = entry & 0xff;
-    if (id === Op.Stop) break;
+    if (id === Op.Stop || (entry & HALT) !== 0) break;
     const ins: Ins = { index, pc: env.pcOf(index), id, a: (entry >> 8) & 0xf, b: (entry >> 12) & 0xf, c: (entry >> 16) & 0xf, d: (entry >> 20) & 0xf, imm: env.imm[index], cost: 0 };
     ins.cost = cost(id, ins.a);
     // A literal that is not in the flash is left to the long way.
