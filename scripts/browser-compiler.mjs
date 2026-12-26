@@ -4,6 +4,7 @@
 //   npm run browser-compiler                with tools of a pinned npm package, checked against its hash: a quick start, but
 //                                           its sources are not published, so they must not be published with the page
 //
+// With the tools of the Pico next to them (the folder pico) and the arduino-pico core installed, it packs those too.
 // The headers and libraries come from the local Arduino install, so that a sketch is built from the same files as with
 // arduino-cli. None of the tools runs here.
 import { execFileSync } from 'node:child_process';
@@ -13,10 +14,12 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { findCli } from './cores.mjs';
+import { packPico } from './pico-pack.mjs';
 
 const PACKAGE = 'https://registry.npmjs.org/@horang-corp/avr-gcc-wasm/-/avr-gcc-wasm-0.2.0.tgz';
 const HASH = 'N7evT4c8E/9sIKVk0VbC8V+i9UTubHgY5Frxh6LB+OR8BytXmU1cE20poIY0ndj7FwqUPzy1SQfBOAWUDNyU4A==';
 const TOOLS = ['cc1plus', 'avr-as', 'avr-ld', 'avr-objcopy'];
+const PICO_TOOLS = ['cc1plus', 'arm-as', 'arm-ld', 'arm-objcopy'];
 const OUT = '.compiler';
 
 const folderOf = (key) => execFileSync(findCli(), ['config', 'get', key], { encoding: 'utf8' }).trim();
@@ -95,7 +98,7 @@ try {
     console.log(`Building the core and the libraries for the ${mcu}`);
     put(`/variant/${board}/pins_arduino.h`, join(variant, 'pins_arduino.h'));
     const include = [join(uno, 'cores/arduino'), variant, ...libraries.map(([, folder]) => folder), join(uno, 'libraries/Wire/src/utility')].flatMap((folder) => ['-I', folder]);
-    const sources = (folder) => (existsSync(folder) ? readdirSync(folder).filter((file) => /\.(c|cpp|S)$/.test(file)).map((file) => join(folder, file)) : []);
+    const sources = (folder) => (existsSync(folder) ? readdirSync(folder).sort().filter((file) => /\.(c|cpp|S)$/.test(file)).map((file) => join(folder, file)) : []);
     const archiveOf = (part, list, required) => {
       const objects = [];
       for (const [i, source] of list.entries()) {
@@ -133,23 +136,37 @@ try {
 
   mkdirSync(join(OUT, 'tools'), { recursive: true });
   for (const tool of TOOLS) for (const kind of ['mjs', 'wasm']) cpSync(join(toolsFrom, `${tool}.${kind}`), join(OUT, 'tools', `${tool}.${kind}`));
+  const folder = own && join(own, '../pico');
+  const pico = folder && PICO_TOOLS.every((tool) => existsSync(join(folder, `${tool}.wasm`))) && existsSync(join(packages, 'rp2040/hardware/rp2040'));
+  const picoLibraries = [];
+  if (pico) {
+    console.log('Building the core and the libraries for the Raspberry Pi Pico (it takes a few minutes)');
+    mkdirSync(join(OUT, 'pico'), { recursive: true });
+    picoLibraries.push(...packPico(join(OUT, 'pico/files.pack'), temporary, mine));
+    for (const file of readdirSync(folder)) if (/\.(mjs|wasm|md)$|^COPYING/.test(file)) cpSync(join(folder, file), join(OUT, 'pico', file));
+  }
   // What the licence of the tools asks to keep with them.
   for (const paper of ['COPYING3', 'README.md']) if (own && existsSync(join(own, paper))) cpSync(join(own, paper), join(OUT, 'tools', paper));
   writeFileSync(join(OUT, 'README.md'), `# The compiler of Micro Lab
 
-These files compile sketches for the Arduino Uno and the ATtiny85 inside the page. They come with no warranty.
+These files compile sketches for the Arduino Uno, the ATtiny85 and the Raspberry Pi Pico inside the page. They come with no warranty.
 
 - \`tools/\`: GCC and binutils as WebAssembly, under the GNU General Public License, version 3 or later (see tools/COPYING3).
 - \`files.pack\`: headers and compiled libraries: libgcc (GPL 3 or later, with the GCC Runtime Library Exception), avr-libc (BSD
   style, see its LICENSE in the sources), the Arduino AVR core and its Wire, SPI, EEPROM and SoftwareSerial, Servo and
   LiquidCrystal (LGPL 2.1 or later), the pins of the ATtiny85 by David A. Mellis (LGPL 2.1 or later), DHT sensor library (MIT) and
   Adafruit Unified Sensor (Apache 2.0).
+- \`pico/\`: the same for the Raspberry Pi Pico. The programs are under the GPL, version 3 or later (see pico/COPYING3). Its
+  \`files.pack\` has libgcc and libstdc++ (GPL 3 or later, with the exception in pico/COPYING.RUNTIME), newlib
+  (pico/COPYING.NEWLIB), the arduino-pico core by Earle F. Philhower III and its libraries (LGPL 2.1 or later), the Pico SDK
+  (BSD 3-clause, Raspberry Pi), TinyUSB (MIT), lwIP (BSD), BearSSL (MIT), LittleFS (BSD 3-clause), Adafruit GFX and SSD1327
+  (BSD) and Adafruit BusIO (MIT), besides LiquidCrystal, DHT and Adafruit Unified Sensor.
 
-The sources of all of them, and how they were built: https://github.com/FacundoBacigalupi/micro-lab/releases/tag/compiler-1
+The sources of all of them, and how they were built: https://github.com/FacundoBacigalupi/micro-lab/releases/tag/compiler-2
 `);
   writeFileSync(join(OUT, 'files.pack'), gzipSync(JSON.stringify(files), { level: 9 }));
   // Written last: the page takes the compiler as ready when this file is there.
-  writeFileSync(join(OUT, 'info.json'), `${JSON.stringify({ boards: Object.keys(boards), libraries: libraries.map(([name]) => name) }, null, 2)}\n`);
+  writeFileSync(join(OUT, 'info.json'), `${JSON.stringify({ boards: [...Object.keys(boards), ...(pico ? ['pico'] : [])], libraries: libraries.map(([name]) => name), ...(pico ? { picoLibraries } : {}) }, null, 2)}\n`);
   console.log(`Ready in ${OUT}: reload the page and press Compile`);
 } finally {
   if (dirname(temporary) === tmpdir().replace(/[\\/]$/, '')) rmSync(temporary, { recursive: true, force: true });

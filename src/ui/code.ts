@@ -30,13 +30,13 @@ export async function installCore(board: string): Promise<string | undefined> {
 export async function compileSketch(source: string, board = 'arduino', downloading?: () => void): Promise<Compiled> {
   const { browserBoards, compileInBrowser, compilerReady } = await import('./browser-compiler');
   if (source.length > MAX_SOURCE || !(await browserBoards()).includes(board)) return compileOnServer(source, board);
-  if (!compilerReady()) downloading?.();
+  if (!compilerReady(board)) downloading?.();
   const began = performance.now();
-  const { hex, debug, error, broken } = await compileInBrowser(source, board);
-  if (hex) return { hex, debug, seconds: (performance.now() - began) / 1000 };
+  const { hex, bin, debug, error, broken } = await compileInBrowser(source, board);
+  if (hex || bin) return { hex, bin, debug, seconds: (performance.now() - began) / 1000 };
   if (broken || missesLibrary(error)) {
     const other = await compileOnServer(source, board);
-    if (other.hex || other.error) return other;
+    if (other.hex || other.bin || other.error) return other;
     return { error, noLibrary: !broken };
   }
   return { error };

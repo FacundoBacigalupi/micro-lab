@@ -76,6 +76,8 @@ describe('around the compiler of the page', () => {
     expect(compilerFile('/info.json')).toBe('info.json');
     expect(compilerFile('/files.pack')).toBe('files.pack');
     expect(compilerFile('/tools/cc1plus.wasm?import')).toBe('tools/cc1plus.wasm');
-    for (const url of ['/../package.json', '/tools/../../package.json', '/tools/other.mjs', '/', '/%2e%2e/package.json', undefined]) expect(compilerFile(url)).toBeUndefined();
+    expect(compilerFile('/pico/files.pack')).toBe('pico/files.pack');
+    expect(compilerFile('/pico/arm-ld.wasm')).toBe('pico/arm-ld.wasm');
+    for (const url of ['/pico/../info.json', '/pico/avr-ld.wasm', '/../package.json', '/tools/../../package.json', '/tools/other.mjs', '/', '/%2e%2e/package.json', undefined]) expect(compilerFile(url)).toBeUndefined();
   });
 });

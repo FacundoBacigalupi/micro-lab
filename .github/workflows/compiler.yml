@@ -1,7 +1,7 @@
-# Builds the compiler that runs inside the page (GCC and binutils for AVR as WebAssembly) from the official sources, with
-# compiler/build.sh. It runs by hand (Actions → Build the browser compiler → Run workflow), and by itself when the recipe
+# Builds the compiler that runs inside the page (GCC and binutils for AVR and for the ARM of the Pico, as WebAssembly) from the
+# official sources, with compiler/build.sh. It runs by hand (Actions → Build the browser compiler → Run workflow), and by itself when the recipe
 # changes. The result stays as an artifact of the run: the compiler as the page uses it, and the sources of everything in it.
-# To publish it, put both files in a new release (compiler-2, …) and its name and hash in compiler/release.env: the task that
+# To publish it, put both files in a new release (compiler-3, …) and its name and hash in compiler/release.env: the task that
 # publishes the page takes them from there.
 name: Build the browser compiler
 
@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['compiler/build.sh', 'compiler/sources.sha256', 'compiler/patches/**', 'compiler/try.mjs', 'scripts/browser-compiler.mjs', '.github/workflows/compiler.yml']
+    paths: ['compiler/build.sh', 'compiler/sources*.sha256', 'compiler/patches/**', 'compiler/try.mjs', 'scripts/browser-compiler.mjs', 'scripts/pico-pack.mjs', '.github/workflows/compiler.yml']
 
 permissions:
   contents: read
@@ -19,17 +19,51 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
+  tools:
+    strategy:
+      matrix:
+        include:
+          - chip: avr
+            folder: tools
+            steps: download unpack emscripten m4 numbers binutils gcc libgcc papers
+          - chip: pico
+            folder: pico
+            steps: download unpack emscripten m4 numbers pico-download pico-binutils pico-gcc pico-papers
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
-      - run: compiler/build.sh work
+      - run: compiler/build.sh work ${{ matrix.steps }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - name: Try the programs
-        run: node compiler/try.mjs work/out/tools
+        run: node compiler/try.mjs work/out/${{ matrix.folder }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tools-${{ matrix.chip }}
+          path: work/out
+          compression-level: 1
+          if-no-files-found: error
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-${{ matrix.chip }}
+          path: work/logs
+  release:
+    needs: tools
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: tools-*
+          path: out
+          merge-multiple: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       # The headers and libraries that go with them, of fixed versions.
       - uses: arduino/setup-arduino-cli@v2
         with:
@@ -37,22 +71,27 @@ jobs:
       - name: Pack them with the libraries
         run: |
           arduino-cli config init
-          arduino-cli config add board_manager.additional_urls https://raw.githubusercontent.com/damellis/attiny/ide-1.6.x-boards-manager/package_damellis_attiny_index.json
+          arduino-cli config add board_manager.additional_urls https://raw.githubusercontent.com/damellis/attiny/ide-1.6.x-boards-manager/package_damellis_attiny_index.json https://github.com/earlephilhower/arduino-pico/releases/download/global/package_rp2040_index.json
           arduino-cli core update-index
-          arduino-cli core install arduino:avr@1.8.8 attiny:avr@1.0.2
-          arduino-cli lib install --no-deps "Servo@1.3.0" "LiquidCrystal@1.0.7" "DHT sensor library@1.4.7" "Adafruit Unified Sensor@1.2.0"
-          node scripts/browser-compiler.mjs work/out/tools
+          arduino-cli core install arduino:avr@1.8.8 attiny:avr@1.0.2 rp2040:rp2040@6.5.0
+          arduino-cli lib install --no-deps "Servo@1.3.0" "LiquidCrystal@1.0.7" "DHT sensor library@1.4.7" "Adafruit Unified Sensor@1.2.0" "Adafruit GFX Library@2.0.1" "Adafruit SSD1327@1.0.4" "Adafruit BusIO@1.17.4"
+          node scripts/browser-compiler.mjs out/tools
           tar -czf browser-compiler.tar.gz -C .compiler .
       - name: Pack the sources
         run: |
           data=$(arduino-cli config get directories.data)/packages
           user=$(arduino-cli config get directories.user)
-          mkdir -p sources && cp -r work/out/sources/. sources/
+          mkdir -p sources/pico && cp -r out/sources/. sources/ && cp -r out/sources-pico/. sources/pico/
           tar -cJf sources/arduino-avr-1.8.8.tar.xz -C "$data/arduino/hardware/avr" --exclude=bootloaders --exclude=firmwares --exclude=drivers 1.8.8
           tar -cJf sources/attiny-1.0.2.tar.xz -C "$data/attiny/hardware/avr" 1.0.2
           tar -cJf sources/arduino-libraries.tar.xz -C "$user" libraries
           curl -fsSL --retry 5 -o sources/avr-libc-2.0.0.tar.bz2 https://download.savannah.gnu.org/releases/avr-libc/avr-libc-2.0.0.tar.bz2
-          cp scripts/browser-compiler.mjs scripts/cores.mjs .github/workflows/compiler.yml sources/recipe/
+          # The core of the Pico with its libraries, and the changes that its compiler and C library were made with.
+          pico=$data/rp2040/hardware/rp2040
+          tar -cJf sources/pico/arduino-pico-6.5.0.tar.xz -C "$pico" --exclude=6.5.0/docs --exclude=6.5.0/tests --exclude=6.5.0/system --exclude=6.5.0/FreeRTOS-Kernel --exclude=6.5.0/pico-sdk/lib/btstack --exclude=6.5.0/pico-sdk/lib/mbedtls --exclude=6.5.0/lib/rp2350 --exclude=6.5.0/lib/rp2350-riscv 6.5.0
+          toolchain=$(ls -d "$data"/rp2040/tools/pqt-gcc/*)
+          tar -cJf sources/pico/pico-quick-toolchain-patches.tar.xz -C "$toolchain" patches gitlog.txt
+          cp scripts/browser-compiler.mjs scripts/pico-pack.mjs scripts/cores.mjs .github/workflows/compiler.yml sources/recipe/
           tar -cf browser-compiler-sources.tar -C sources .
           sha256sum browser-compiler.tar.gz browser-compiler-sources.tar | tee release.sha256
       - uses: actions/upload-artifact@v4
@@ -64,8 +103,3 @@ jobs:
             release.sha256
           compression-level: 0
           if-no-files-found: error
-      - if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: logs
-          path: work/logs

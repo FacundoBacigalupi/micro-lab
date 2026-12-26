@@ -1,17 +1,17 @@
 /** The compiler that runs inside the page, when its files are served next to it (`npm run browser-compiler` prepares them). */
 import type { WorkerAnswer, WorkerRequest } from './compile-worker';
 
-/** The longest a compile may take before the compiler is stopped, in ms; the first one also downloads it (about 6 MB). */
+/** The longest a compile may take before the compiler is stopped, in ms; the first one also downloads it (about 6 MB, and 15 for the Pico). */
 const LIMIT = 60_000;
 const FIRST_LIMIT = 300_000;
 
 const base = new URL('compiler/', document.baseURI).href;
 let worker: Worker | undefined;
 let asked = 0;
-let ready = false;
-
-/** Whether the compiler has been used already: until then it has to be downloaded. */
-export const compilerReady = (): boolean => ready;
+/** The compilers that have been used already: until then they have to be downloaded. The Pico has its own. */
+const ready = new Set<boolean>();
+const isPico = (board: string): boolean => board === 'pico';
+export const compilerReady = (board: string): boolean => ready.has(isPico(board));
 
 /** The boards it can compile for; none when it is not there. */
 export function browserBoards(): Promise<string[]> {
@@ -31,7 +31,7 @@ export function compileInBrowser(source: string, board: string): Promise<Omit<Wo
   worker ??= new Worker(new URL('./compile-worker.ts', import.meta.url), { type: 'module' });
   const mine = worker;
   const id = ++asked;
-  const limit = ready ? LIMIT : FIRST_LIMIT;
+  const limit = compilerReady(board) ? LIMIT : FIRST_LIMIT;
   return new Promise((resolve) => {
     const finish = (answer: Omit<WorkerAnswer, 'id'>) => {
       clearTimeout(timer);
@@ -39,7 +39,7 @@ export function compileInBrowser(source: string, board: string): Promise<Omit<Wo
       mine.removeEventListener('error', failed);
       // After a fault the next compile starts with a new one.
       if (answer.broken && worker === mine) stop();
-      ready ||= !answer.broken;
+      if (!answer.broken) ready.add(isPico(board));
       resolve(answer);
     };
     const heard = ({ data }: MessageEvent<WorkerAnswer>) => data.id === id && finish(data);

@@ -1451,7 +1451,7 @@ async function compileCode(): Promise<void> {
   const output = $('#compile-output');
   output.textContent = t('compiling');
   button.disabled = true;
-  let result = await compileSketch(source, part.type, () => (output.textContent = t('compilerLoading')));
+  let result = await compileSketch(source, part.type, () => (output.textContent = t('compilerLoading', { size: part.type === 'pico' ? 15 : 6 })));
   // A missing core is installed only after saying what it is and where it goes, and the person agreeing.
   if (result.install) {
     const offer = result.install;
@@ -1961,7 +1961,7 @@ function showShortcuts(): void {
   const rows = Array.from({ length: SHORTCUT_ROWS }, (_, i) => `<tr><td><kbd>${escapeHtml(t(`scKeys${i}` as Key))}</kbd></td><td>${escapeHtml(t(`scText${i}` as Key))}</td></tr>`);
   const dialog = document.createElement('div');
   dialog.className = 'quick';
-  dialog.innerHTML = `<div class="quick-box help"><h2>${t('shortcuts')}</h2><table>${rows.join('')}</table><p>${t('compilerCredits')} <a href="https://github.com/FacundoBacigalupi/micro-lab/releases/tag/compiler-1" target="_blank" rel="noopener">${t('compilerSources')}</a></p></div>`;
+  dialog.innerHTML = `<div class="quick-box help"><h2>${t('shortcuts')}</h2><table>${rows.join('')}</table><p>${t('compilerCredits')} <a href="https://github.com/FacundoBacigalupi/micro-lab/releases/tag/compiler-2" target="_blank" rel="noopener">${t('compilerSources')}</a></p></div>`;
   const close = () => {
     dialog.remove();
     window.removeEventListener('keydown', onKey, true);

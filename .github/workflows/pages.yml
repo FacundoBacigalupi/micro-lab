@@ -1,6 +1,6 @@
 # Publishes the built page on GitHub Pages. It runs by hand (Actions → Publish the page → Run workflow), after Pages is
 # turned on in the repository settings with «GitHub Actions» as the source. The page carries the
-# compiler for the Uno and the ATtiny85, from the release that compiler/release.env names.
+# compiler, from the release that compiler/release.env names.
 name: Publish the page
 
 on:

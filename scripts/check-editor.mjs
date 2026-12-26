@@ -1182,7 +1182,7 @@ await section('The compiler of the page', async () => {
     for (let i = 0; i < 300 && (i < 2 || (await ev(`document.querySelector('#compile').disabled`))); i++) await sleep(200);
     return { said: await ev(`document.querySelector('#compile-output').textContent`), server: await ev(`window.asked.some((url)=>url.includes('/api/'))`) };
   };
-  for (const id of ['ex-serial', 'ex-tiny-code'].slice(0, there.includes('attiny85') ? 2 : 1)) {
+  for (const id of ['ex-serial', ...(there.includes('attiny85') ? ['ex-tiny-code'] : []), ...(there.includes('pico') ? ['ex-pico-blink'] : [])]) {
     if (!(await openExample(id))) return;
     const own = await ev(`document.querySelector('#source').value`);
     const good = await compileNow(own.replace('void setup()', 'int extra = 41;\nvoid setup()').replace(/void loop\(\)\s*\{/, (m) => m + '\n  more();') + '\nvoid more() { extra = 42; }\n');

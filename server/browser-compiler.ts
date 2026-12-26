@@ -8,7 +8,7 @@ const TYPES: Record<string, string> = { mjs: 'text/javascript', wasm: 'applicati
 /** The file a request names, or undefined for anything that is not one of the compiler's. */
 export function compilerFile(url = ''): string | undefined {
   const path = url.split('?')[0].replace(/^\//, '');
-  return /^(info\.json|files\.pack|README\.md|tools\/(cc1plus|avr-as|avr-ld|avr-objcopy)\.(mjs|wasm))$/.test(path) ? path : undefined;
+  return /^(info\.json|files\.pack|README\.md|tools\/(cc1plus|avr-as|avr-ld|avr-objcopy)\.(mjs|wasm)|pico\/(files\.pack|(cc1plus|arm-as|arm-ld|arm-objcopy)\.(mjs|wasm)))$/.test(path) ? path : undefined;
 }
 
 export async function handleCompilerFile(request: IncomingMessage, response: ServerResponse): Promise<void> {

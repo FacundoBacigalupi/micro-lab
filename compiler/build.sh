@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Builds the compiler that runs inside the page: the C++ compiler of GCC, and the assembler, the linker and objcopy of
-# binutils, for AVR chips, as WebAssembly. Everything comes from the official sources, checked against sources.sha256.
+# binutils, as WebAssembly: old versions for the AVR chips, the ones of the Arduino core, and new ones for the ARM of the Raspberry
+# Pi Pico (the steps that start with pico-). Everything comes from the official sources, checked against sources*.sha256.
 #
 #   compiler/build.sh <work folder> [step…]     (without steps, all of them)
 #
-# The result is in <work folder>/out: tools/ (the programs) and sources/ (what they were built from, to publish next to them,
-# as the GPL asks). A step that is done is not repeated; delete the work folder to start over. It installs nothing in the
+# The result is in <work folder>/out: tools/ and pico/ (the programs), sources/ and sources-pico/ (what they were built from, to
+# publish next to them, as the GPL asks). A step that is done is not repeated; delete the work folder to start over. It installs nothing in the
 # system: it needs gcc, make, perl, python3, curl, xz and git.
 set -euo pipefail
 
@@ -22,6 +23,10 @@ MPFR=mpfr-4.2.1
 MPC=mpc-1.3.1
 BINUTILS=binutils-2.26.1
 GCC=gcc-7.3.0
+# The ones that made the libraries of arduino-pico 6.5.0: a C++ library only goes with the headers and the compiler of its version.
+PICO_BINUTILS=binutils-2.43.1
+PICO_GCC=gcc-16.1.0
+PICO_NEWLIB=newlib-4.6.0.20260123
 
 step() { # step <name> <function>: runs it once, with its output in a file
   [ -e "$WORK/done/$1" ] && return
@@ -104,11 +109,12 @@ numbers() {
 # A module that the page starts by hand, with a file system in memory.
 LINK="-O2 -sMODULARIZE=1 -sEXPORT_ES6=1 -sINVOKE_RUN=0 -sEXIT_RUNTIME=1 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=8MB -sFORCE_FILESYSTEM=1 -sEXPORTED_RUNTIME_METHODS=FS,callMain -sENVIRONMENT=web,worker,node"
 
-keep() { # keep <program> <name>: emcc leaves the script under the name of the program and the .wasm next to it
-  mkdir -p "$WORK/out/tools"
+keep() { # keep <program> <name> [folder]: emcc leaves the script under the name of the program and the .wasm next to it
+  local to="$WORK/out/${3:-tools}"
+  mkdir -p "$to"
   local wasm; wasm=$(basename "${1%.*}").wasm
-  sed "s/\\b$(basename "$wasm" | sed 's/[.]/\\./g')/$2.wasm/g" "$1" > "$WORK/out/tools/$2.mjs"
-  cp "$(dirname "$1")/$wasm" "$WORK/out/tools/$2.wasm"
+  sed "s/\\b$(basename "$wasm" | sed 's/[.]/\\./g')/$2.wasm/g" "$1" > "$to/$2.mjs"
+  cp "$(dirname "$1")/$wasm" "$to/$2.wasm"
 }
 
 binutils() {
@@ -175,6 +181,64 @@ END
   (cd out && sha256sum tools/* > tools.sha256)
 }
 
+pico_download() {
+  mkdir -p sources-pico
+  for url in https://ftp.gnu.org/gnu/binutils/$PICO_BINUTILS.tar.xz https://ftp.gnu.org/gnu/gcc/$PICO_GCC/$PICO_GCC.tar.xz https://sourceware.org/pub/newlib/$PICO_NEWLIB.tar.gz; do
+    local file=sources-pico/${url##*/}
+    [ -e "$file" ] || { curl -fsSL --retry 5 -o "$file.part" "$url"; mv "$file.part" "$file"; }
+  done
+  (cd sources-pico && sha256sum -c "$HERE/sources-pico.sha256")
+  mkdir -p src
+  tar -xf sources-pico/$PICO_BINUTILS.tar.xz -C src
+  tar -xf sources-pico/$PICO_GCC.tar.xz -C src
+}
+
+use_new_language() { # these sources are of today, and need a newer C++
+  use_emscripten
+  export CFLAGS="-O2 $OLD" CXXFLAGS="-O2 $OLD" CFLAGS_FOR_BUILD="-O1 -w" CXXFLAGS_FOR_BUILD="-O1 -w"
+}
+
+pico_binutils() {
+  use_new_language
+  mkdir -p build/pico-binutils && cd build/pico-binutils
+  [ -e Makefile ] || "$WORK/src/$PICO_BINUTILS/configure" "${HOST[@]}" --target=arm-none-eabi --disable-nls --disable-werror --disable-shared --disable-plugins --disable-gdb --disable-gdbserver --disable-sim --disable-gprofng --disable-libctf --disable-doc --without-zstd
+  make -j"$JOBS" configure-host MAKEINFO=true
+  make -j"$JOBS" all-libiberty all-bfd all-opcodes all-zlib all-libsframe MAKEINFO=true
+  LINK="$LINK -sEMULATE_FUNCTION_POINTER_CASTS=1"
+  make -j"$JOBS" -C gas as-new LDFLAGS="$LINK" MAKEINFO=true
+  make -C ld ldemul-list.h
+  make -j"$JOBS" -C ld ld-new LDFLAGS="$LINK" MAKEINFO=true
+  make -j"$JOBS" -C binutils objcopy LDFLAGS="$LINK" MAKEINFO=true
+  keep gas/as-new arm-as pico
+  keep ld/ld-new arm-ld pico
+  keep binutils/objcopy arm-objcopy pico
+}
+
+pico_compiler() {
+  use_new_language
+  mkdir -p build/pico-gcc && cd build/pico-gcc
+  local build=(CC_FOR_BUILD=gcc CXX_FOR_BUILD=g++ "CFLAGS_FOR_BUILD=-O1 -w" "CXXFLAGS_FOR_BUILD=-O1 -w" LDFLAGS_FOR_BUILD= MAKEINFO=true)
+  # What changes the programs is as in the compiler of arduino-pico.
+  [ -e Makefile ] || "$WORK/src/$PICO_GCC/configure" "${HOST[@]}" --target=arm-none-eabi --with-cpu=cortex-m0plus --with-no-thumb-interwork --with-newlib --enable-threads=no --disable-__cxa_atexit --disable-decimal-float --disable-wchar_t --enable-languages=c,c++ --disable-nls --disable-werror --disable-shared --disable-libssp --disable-lto --disable-plugin --disable-bootstrap --disable-libcc1 --without-zstd --without-isl --with-gmp="$WORK/wasm" --with-mpfr="$WORK/wasm" --with-mpc="$WORK/wasm"
+  make -j"$JOBS" configure-gcc all-build-libiberty all-build-libcpp all-libiberty all-libcpp all-libcody all-libdecnumber all-libbacktrace all-zlib "${build[@]}"
+  make -j"$JOBS" -C gcc cc1plus LDFLAGS="$LINK" "${build[@]}"
+  keep gcc/cc1plus cc1plus pico
+}
+
+pico_papers() {
+  rm -rf out/sources-pico && mkdir -p out/sources-pico
+  cp sources-pico/* out/sources-pico/
+  cp src/$PICO_GCC/COPYING3 out/pico/COPYING3
+  cp src/$PICO_GCC/COPYING.RUNTIME out/pico/COPYING.RUNTIME
+  tar -xzOf sources-pico/$PICO_NEWLIB.tar.gz $PICO_NEWLIB/COPYING.NEWLIB > out/pico/COPYING.NEWLIB
+  cat > out/pico/README.md <<END
+WebAssembly builds of cc1plus ($PICO_GCC) and of as, ld and objcopy ($PICO_BINUTILS) for ARM, with $GMP, $MPFR and $MPC, made with
+emscripten $EMSDK. They are free software under the GNU General Public License, version 3 or later (COPYING3; $GMP, $MPFR and
+$MPC under the GNU Lesser General Public License). They come with no warranty. Their sources and build script are published next
+to this build. COPYING.RUNTIME and COPYING.NEWLIB are for the compiled libraries that go with them.
+END
+}
+
 step download download
 step unpack unpack
 step emscripten emscripten
@@ -184,3 +248,7 @@ step binutils binutils
 step gcc compiler
 step libgcc libgcc
 step papers papers
+step pico-download pico_download
+step pico-binutils pico_binutils
+step pico-gcc pico_compiler
+step pico-papers pico_papers

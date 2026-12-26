@@ -1,6 +1,6 @@
 // Tries the programs that build.sh made: compiles, assembles, links and converts a small program that needs no library.
 // node compiler/try.mjs <folder of the tools>
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -31,7 +31,8 @@ static volatile int count = 41;
 int main() { Box<int> box = {count}; for (;;) { PORTB = box.twice() + ++count; } }
 `;
 const text = (bytes) => new TextDecoder().decode(bytes);
-for (const [arch, mcu] of [['avr5', 'atmega328p'], ['avr25', 'attiny85']]) {
+if (existsSync(join(folder, 'arm-ld.wasm'))) await tryPico();
+else for (const [arch, mcu] of [['avr5', 'atmega328p'], ['avr25', 'attiny85']]) {
   const assembly = await run('cc1plus', ['-quiet', '/b/a.cpp', `-mmcu=${arch}`, '-mn-flash=1', '-mno-skip-bug', '-gdwarf-2', '-Os', '-std=gnu++11', '-o', '/b/a.s'], { '/b/a.cpp': source }, '/b/a.s');
   if (!/\bmain:/.test(text(assembly)) || !/out 0x5/.test(text(assembly))) throw new Error(`The assembly is not what was expected:\n${text(assembly)}`);
   const object = await run('avr-as', [`-mmcu=${mcu}`, '-o', '/b/a.o', '/b/a.s'], { '/b/a.s': assembly }, '/b/a.o');
@@ -41,4 +42,16 @@ for (const [arch, mcu] of [['avr5', 'atmega328p'], ['avr25', 'attiny85']]) {
   const hex = text(await run('avr-objcopy', ['-O', 'ihex', '/b/a.elf', '/b/a.hex'], { '/b/a.elf': elf }, '/b/a.hex'));
   if (!/^:[0-9A-F]+\r?\n[^]*:00000001FF/.test(hex)) throw new Error(`Not a HEX file:\n${hex}`);
   console.log(`${mcu}: ${elf.length} bytes of ELF, ${hex.split('\n').length - 2} lines of HEX`);
+}
+
+/** The same with the programs for the Raspberry Pi Pico. */
+async function tryPico() {
+  const assembly = await run('cc1plus', ['-quiet', '/b/a.cpp', '-mcpu=cortex-m0plus', '-mthumb', '-gdwarf-4', '-Os', '-std=gnu++23', '-o', '/b/a.s'], { '/b/a.cpp': `template <typename T> concept Small = sizeof(T) <= 4;\nauto same(Small auto value) { return value; }\n${source.replace('box.twice()', 'same(box.twice())')}` }, '/b/a.s');
+  if (!/\bmain:/.test(text(assembly)) || !/\.code\s+16/.test(text(assembly))) throw new Error(`The assembly is not what was expected:\n${text(assembly)}`);
+  const object = await run('arm-as', ['-march=armv6-m', '-meabi=5', '-o', '/b/a.o', '/b/a.s'], { '/b/a.s': assembly }, '/b/a.o');
+  const script = 'SECTIONS { .text 0x10000000 : { *(.text*) *(.rodata*) } .data 0x20000000 : { *(.data*) } .bss : { *(.bss*) } }';
+  const elf = await run('arm-ld', ['-T', '/b/a.x', '--gc-sections', '-e', 'main', '-o', '/b/a.elf', '/b/a.o'], { '/b/a.o': object, '/b/a.x': script }, '/b/a.elf');
+  const image = await run('arm-objcopy', ['-O', 'binary', '-j', '.text', '/b/a.elf', '/b/a.bin'], { '/b/a.elf': elf }, '/b/a.bin');
+  if (image.length < 16) throw new Error(`The image has ${image.length} bytes`);
+  console.log(`rp2040: ${elf.length} bytes of ELF, ${image.length} bytes of image`);
 }
