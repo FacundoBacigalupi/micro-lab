@@ -138,6 +138,29 @@ compiler() {
   keep gcc/cc1plus cc1plus
 }
 
+# The part of GCC that goes inside every program (division, multiplication…), for each kind of chip. It is made with a GCC that
+# runs on this machine, from the same sources.
+libgcc() {
+  export PATH="$WORK/native/bin:$PATH" CFLAGS="-O1 -w -std=gnu11" CXXFLAGS="-O1 -w -std=gnu++11"
+  mkdir -p build/native-binutils build/native-numbers build/native-gcc
+  (cd build/native-binutils
+    [ -e Makefile ] || "$WORK/src/$BINUTILS/configure" --target=avr --prefix="$WORK/native" --disable-nls --disable-werror --disable-gdb --disable-sim
+    make -j"$JOBS" MAKEINFO=true && make install MAKEINFO=true)
+  for library in $GMP $MPFR $MPC; do
+    mkdir -p "build/native-numbers/$library"
+    (cd "build/native-numbers/$library"
+      "$WORK/src/$library/configure" --disable-shared --prefix="$WORK/native" --with-gmp="$WORK/native" --with-mpfr="$WORK/native"
+      make -j"$JOBS" && make install)
+  done
+  (cd build/native-gcc
+    [ -e Makefile ] || "$WORK/src/$GCC/configure" --target=avr --prefix="$WORK/native" --enable-languages=c --disable-nls --disable-werror --disable-shared --disable-libssp --disable-libada --disable-lto --disable-bootstrap --with-dwarf2 --with-gmp="$WORK/native" --with-mpfr="$WORK/native" --with-mpc="$WORK/native"
+    make -j"$JOBS" all-gcc all-target-libgcc MAKEINFO=true)
+  mkdir -p out/tools
+  for arch in avr5 avr25; do
+    native/bin/avr-objcopy --strip-debug "build/native-gcc/avr/$arch/libgcc/libgcc.a" "out/tools/libgcc-$arch.a"
+  done
+}
+
 papers() {
   rm -rf out/sources && mkdir -p out/sources
   cp sources/{gmp,mpfr,mpc,binutils,gcc}-* out/sources/
@@ -159,4 +182,5 @@ step m4 native_m4
 step numbers numbers
 step binutils binutils
 step gcc compiler
+step libgcc libgcc
 step papers papers

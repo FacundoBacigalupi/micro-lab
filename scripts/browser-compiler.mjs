@@ -122,8 +122,12 @@ try {
     for (const file of ['libc.a', 'libm.a']) put(`/a/${board}/${file}`, join(gcc, 'avr/lib', arch, file));
     // Its debug information is nearly all of its size.
     const small = join(temporary, `${board}-libgcc.a`);
-    execFileSync(join(gcc, 'bin/avr-objcopy'), ['--strip-debug', join(version(join(gcc, 'lib/gcc/avr')), arch, 'libgcc.a'), small]);
-    put(`/a/${board}/libgcc.a`, small);
+    const built = own && join(own, `libgcc-${arch}.a`);
+    if (built && existsSync(built)) put(`/a/${board}/libgcc.a`, built);
+    else {
+      execFileSync(join(gcc, 'bin/avr-objcopy'), ['--strip-debug', join(version(join(gcc, 'lib/gcc/avr')), arch, 'libgcc.a'), small]);
+      put(`/a/${board}/libgcc.a`, small);
+    }
     for (const kind of ['x', 'xn']) put(`/ldscripts/${arch}.${kind}`, join(gcc, `avr/lib/ldscripts/${arch}.${kind}`));
   }
 
@@ -131,7 +135,19 @@ try {
   for (const tool of TOOLS) for (const kind of ['mjs', 'wasm']) cpSync(join(toolsFrom, `${tool}.${kind}`), join(OUT, 'tools', `${tool}.${kind}`));
   // What the licence of the tools asks to keep with them.
   for (const paper of ['COPYING3', 'README.md']) if (own && existsSync(join(own, paper))) cpSync(join(own, paper), join(OUT, 'tools', paper));
-  writeFileSync(join(OUT, 'files.json.gz'), gzipSync(JSON.stringify(files), { level: 9 }));
+  writeFileSync(join(OUT, 'README.md'), `# The compiler of Micro Lab
+
+These files compile sketches for the Arduino Uno and the ATtiny85 inside the page. They come with no warranty.
+
+- \`tools/\`: GCC and binutils as WebAssembly, under the GNU General Public License, version 3 or later (see tools/COPYING3).
+- \`files.pack\`: headers and compiled libraries: libgcc (GPL 3 or later, with the GCC Runtime Library Exception), avr-libc (BSD
+  style, see its LICENSE in the sources), the Arduino AVR core and its Wire, SPI, EEPROM and SoftwareSerial, Servo and
+  LiquidCrystal (LGPL 2.1 or later), the pins of the ATtiny85 by David A. Mellis (LGPL 2.1 or later), DHT sensor library (MIT) and
+  Adafruit Unified Sensor (Apache 2.0).
+
+The sources of all of them, and how they were built: https://github.com/FacundoBacigalupi/micro-lab/releases/tag/compiler-1
+`);
+  writeFileSync(join(OUT, 'files.pack'), gzipSync(JSON.stringify(files), { level: 9 }));
   // Written last: the page takes the compiler as ready when this file is there.
   writeFileSync(join(OUT, 'info.json'), `${JSON.stringify({ boards: Object.keys(boards), libraries: libraries.map(([name]) => name) }, null, 2)}\n`);
   console.log(`Ready in ${OUT}: reload the page and press Compile`);
