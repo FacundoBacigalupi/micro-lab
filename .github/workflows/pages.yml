@@ -1,6 +1,6 @@
 # Publishes the built page on GitHub Pages. It runs by hand (Actions → Publish the page → Run workflow), after Pages is
-# turned on in the repository settings with «GitHub Actions» as the source. The published page has no compiler:
-# only the examples and the programs that come with the page run there.
+# turned on in the repository settings with «GitHub Actions» as the source. The page carries the
+# compiler for the Uno and the ATtiny85, from the release that compiler/release.env names.
 name: Publish the page
 
 on:
@@ -30,6 +30,12 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run build
+      - name: Add the compiler
+        run: |
+          source compiler/release.env
+          curl -fsSL --retry 5 -o compiler.tar.gz "https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE/browser-compiler.tar.gz"
+          echo "$SHA256  compiler.tar.gz" | sha256sum -c
+          mkdir dist/compiler && tar -xzf compiler.tar.gz -C dist/compiler
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist

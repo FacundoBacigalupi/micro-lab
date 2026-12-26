@@ -21,7 +21,8 @@ npm run preview   # serve the build
 
 - `node compiler/try.mjs <folder>/out/tools` compiles, assembles and links a small program for both chips.
 - `npm run browser-compiler -- <folder>/out/tools` packs it with the headers and libraries of the local Arduino install into `.compiler`, for the local server. Without a folder it downloads a build made by somebody else, whose sources are not published.
-- The «Build the browser compiler» task on GitHub does the same when something in `compiler/` changes, or by hand, and leaves two artifacts: the tools, and the sources they were built from. The tools are under the GPL, version 3 or later: whoever publishes them has to offer those sources next to them.
+- The «Build the browser compiler» task on GitHub does the same when something in `compiler/` changes, or by hand, packs the result with the Arduino core and libraries (fixed versions), and leaves an artifact with the compiler as the page uses it, the sources of everything in it, and their hashes. The tools are under the GPL, version 3 or later: whoever publishes them has to offer those sources next to them.
+- To publish a new build, put those two files in a new release (`compiler-2`…), write its name and the hash in `compiler/release.env`, and change the address in `showShortcuts` (`src/main.ts`) and in `scripts/browser-compiler.mjs`. The task that publishes the page downloads the compiler from that release and checks the hash.
 
 What had to be done to old sources: newer `config.sub` and `config.guess`, `HAVE_PSIGNAL`, the helper programs of GCC built with the compiler of the machine, and `EMULATE_FUNCTION_POINTER_CASTS` for binutils, which calls functions through pointers of another type.
 

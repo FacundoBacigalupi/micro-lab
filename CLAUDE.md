@@ -8,7 +8,7 @@ Extends Logic Lab (`../logic-lab`, kept simple and separate): a web logic circui
 - `src/engine` has no UI or DOM code, so it can be tested alone and grow other kinds of parts.
 - A part is "something with pins". Keep new components (and the future microcontroller) within that model.
 - Two runtime dependencies, `avr8js` (the AVR emulator) and `rp2040js` (the RP2040 emulator, approved for the Pico); say why before adding another.
-- The gates part runs entirely in the browser, with no server. Only compiling needs one: `server/compile.ts` calls a local `arduino-cli`. It runs other people's input through a program, so keep it limited to this machine.
+- The gates part runs entirely in the browser, with no server. So does compiling for the Uno and the ATtiny85 when the compiler's files are there (`compiler/`, `src/ui/compile-worker.ts`); the Pico and other libraries need `server/compile.ts`, which calls a local `arduino-cli`. It runs other people's input through a program, so keep it limited to this machine.
 - Time is simulated: anything that changes on its own goes through `Simulator.advance`, not browser timers.
 - Fixes to what both projects share are not copied automatically: ask before changing Logic Lab.
 

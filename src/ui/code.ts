@@ -11,7 +11,7 @@ export interface CoreOffer {
 }
 
 /** `seconds` is how long it took in the browser; without it, the local server compiled. */
-export type Compiled = { seconds?: number; hex?: string; debug?: DebugInfo; bin?: string; error?: string; install?: CoreOffer; reason?: 'include' | 'incbin' | 'other' | 'long'; name?: string };
+export type Compiled = { seconds?: number; noLibrary?: boolean; hex?: string; debug?: DebugInfo; bin?: string; error?: string; install?: CoreOffer; reason?: 'include' | 'incbin' | 'other' | 'long'; name?: string };
 
 /** Installs a core after the person agreed; resolves to an error text, or nothing when it worked. */
 export async function installCore(board: string): Promise<string | undefined> {
@@ -27,15 +27,17 @@ export async function installCore(board: string): Promise<string | undefined> {
  * Compiles a sketch: in the page when its compiler is there, and otherwise, or for a library it does not have, on the local
  * server. Returns the program or the compiler's complaint; nothing at all when there is no compiler.
  */
-export async function compileSketch(source: string, board = 'arduino'): Promise<Compiled> {
-  const { browserBoards, compileInBrowser } = await import('./browser-compiler');
+export async function compileSketch(source: string, board = 'arduino', downloading?: () => void): Promise<Compiled> {
+  const { browserBoards, compileInBrowser, compilerReady } = await import('./browser-compiler');
   if (source.length > MAX_SOURCE || !(await browserBoards()).includes(board)) return compileOnServer(source, board);
+  if (!compilerReady()) downloading?.();
   const began = performance.now();
   const { hex, debug, error, broken } = await compileInBrowser(source, board);
   if (hex) return { hex, debug, seconds: (performance.now() - began) / 1000 };
   if (broken || missesLibrary(error)) {
     const other = await compileOnServer(source, board);
     if (other.hex || other.error) return other;
+    return { error, noLibrary: !broken };
   }
   return { error };
 }

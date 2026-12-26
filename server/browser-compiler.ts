@@ -3,12 +3,12 @@ import { readFile } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 
-const TYPES: Record<string, string> = { mjs: 'text/javascript', wasm: 'application/wasm', json: 'application/json', gz: 'application/octet-stream' };
+const TYPES: Record<string, string> = { mjs: 'text/javascript', wasm: 'application/wasm', json: 'application/json', pack: 'application/octet-stream', md: 'text/markdown; charset=utf-8', a: 'application/octet-stream' };
 
 /** The file a request names, or undefined for anything that is not one of the compiler's. */
 export function compilerFile(url = ''): string | undefined {
   const path = url.split('?')[0].replace(/^\//, '');
-  return /^(info\.json|files\.json\.gz|tools\/(cc1plus|avr-as|avr-ld|avr-objcopy)\.(mjs|wasm))$/.test(path) ? path : undefined;
+  return /^(info\.json|files\.pack|README\.md|tools\/(cc1plus|avr-as|avr-ld|avr-objcopy)\.(mjs|wasm))$/.test(path) ? path : undefined;
 }
 
 export async function handleCompilerFile(request: IncomingMessage, response: ServerResponse): Promise<void> {

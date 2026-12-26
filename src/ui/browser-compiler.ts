@@ -1,12 +1,17 @@
 /** The compiler that runs inside the page, when its files are served next to it (`npm run browser-compiler` prepares them). */
 import type { WorkerAnswer, WorkerRequest } from './compile-worker';
 
-/** The longest a compile may take before the compiler is stopped, in ms: the first one also downloads it. */
+/** The longest a compile may take before the compiler is stopped, in ms; the first one also downloads it (about 6 MB). */
 const LIMIT = 60_000;
+const FIRST_LIMIT = 300_000;
 
 const base = new URL('compiler/', document.baseURI).href;
 let worker: Worker | undefined;
 let asked = 0;
+let ready = false;
+
+/** Whether the compiler has been used already: until then it has to be downloaded. */
+export const compilerReady = (): boolean => ready;
 
 /** The boards it can compile for; none when it is not there. */
 export function browserBoards(): Promise<string[]> {
@@ -26,6 +31,7 @@ export function compileInBrowser(source: string, board: string): Promise<Omit<Wo
   worker ??= new Worker(new URL('./compile-worker.ts', import.meta.url), { type: 'module' });
   const mine = worker;
   const id = ++asked;
+  const limit = ready ? LIMIT : FIRST_LIMIT;
   return new Promise((resolve) => {
     const finish = (answer: Omit<WorkerAnswer, 'id'>) => {
       clearTimeout(timer);
@@ -33,11 +39,12 @@ export function compileInBrowser(source: string, board: string): Promise<Omit<Wo
       mine.removeEventListener('error', failed);
       // After a fault the next compile starts with a new one.
       if (answer.broken && worker === mine) stop();
+      ready ||= !answer.broken;
       resolve(answer);
     };
     const heard = ({ data }: MessageEvent<WorkerAnswer>) => data.id === id && finish(data);
     const failed = (event: ErrorEvent) => finish({ error: event.message, broken: true });
-    const timer = setTimeout(() => finish({ error: `Compiling took more than ${LIMIT / 1000} s and was stopped.`, broken: true }), LIMIT);
+    const timer = setTimeout(() => finish({ error: `Compiling took more than ${limit / 1000} s and was stopped.`, broken: true }), limit);
     mine.addEventListener('message', heard);
     mine.addEventListener('error', failed);
     mine.postMessage({ id, base, board, source } satisfies WorkerRequest);

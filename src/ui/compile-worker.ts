@@ -54,7 +54,7 @@ function toolOf(name: Tool) {
 /** The headers and libraries, by their path. */
 function loadFiles() {
   files ??= (async () => {
-    const unpacked = (await get('files.json.gz')).body!.pipeThrough(new DecompressionStream('gzip'));
+    const unpacked = (await get('files.pack')).body!.pipeThrough(new DecompressionStream('gzip'));
     const found = (await new Response(unpacked).json()) as Record<string, string>;
     return Object.entries(found).map(([path, text]) => [path, Uint8Array.from(text, (c) => c.charCodeAt(0))] as [string, Uint8Array]);
   })();

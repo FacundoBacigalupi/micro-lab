@@ -69,7 +69,9 @@ Compiling code for it needs another core for `arduino-cli`. When it is missing t
 
 ## Compiling inside the browser
 
-Sketches for the Uno and the ATtiny85 can also be compiled by the page itself, without calling `arduino-cli`. It is only for your own machine for now: run `npm run browser-compiler` once (it downloads the compiler, 11 MB, or takes the one you built, see [development](development.md), and the headers and libraries from your Arduino install; run it again after installing or updating a library it includes), and «Compile and load» uses it from then on, saying so with the time it took. The first compile after opening the page takes a few seconds and the next ones much less. It has Wire, SPI, EEPROM, SoftwareSerial, Servo, LiquidCrystal and DHT, those of them that you have installed; for a sketch with another library, and for the Raspberry Pi Pico, which has another processor and needs another compiler, `arduino-cli` is used as before. Delete the `.compiler` folder to go back to `arduino-cli` for everything.
+Sketches for the Uno and the ATtiny85 are compiled by the page itself, also in the published page, with nothing to install. The first compile downloads the compiler (about 6 MB) and takes a few seconds; the next ones take much less, and the message says how long. It has Wire, SPI, EEPROM, SoftwareSerial, Servo, LiquidCrystal and DHT.
+
+For a sketch with another library, and for the Raspberry Pi Pico, which has another processor and needs another compiler, the page has to run on your machine, where `arduino-cli` compiles. There the page compiles by itself too once you run `npm run browser-compiler` ([development](development.md)); run it again after updating a library it includes, or delete the `.compiler` folder to use `arduino-cli` for everything.
 
 ## Raspberry Pi Pico
 

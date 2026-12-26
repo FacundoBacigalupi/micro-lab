@@ -74,6 +74,7 @@ describe('around the compiler of the page', () => {
 
   it('serves the files of the compiler and nothing else', () => {
     expect(compilerFile('/info.json')).toBe('info.json');
+    expect(compilerFile('/files.pack')).toBe('files.pack');
     expect(compilerFile('/tools/cc1plus.wasm?import')).toBe('tools/cc1plus.wasm');
     for (const url of ['/../package.json', '/tools/../../package.json', '/tools/other.mjs', '/', '/%2e%2e/package.json', undefined]) expect(compilerFile(url)).toBeUndefined();
   });

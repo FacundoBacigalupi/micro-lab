@@ -30,7 +30,7 @@ Where the documents say nothing, or say it only in a figure, the simulator picks
 
 The sketch filter (`server/source-filter.ts`) is best-effort and is not a security boundary: read a sketch from someone else before compiling it (see [extensions](extensions.md)). It was checked against the real compilers on Windows only.
 
-The compiler inside the page (`npm run browser-compiler`) does not use that filter: it only sees its own files in memory. It builds without link-time optimisation, so programs are usually 3 to 25 % bigger than with `arduino-cli` and their timing is a little different, and it warns about nothing. It does not compile for the Pico. It is not in the published page yet: it can be built from the official sources ([development](development.md)), and its licence (GPL) asks to publish those sources with it.
+The compiler inside the page does not use that filter: it only sees its own files in memory. It builds without link-time optimisation, so programs are usually 3 to 25 % bigger than with `arduino-cli` and their timing is a little different, and it warns about nothing. It does not compile for the Pico, nor with libraries other than the ones it carries.
 
 ## Editor
 

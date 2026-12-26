@@ -38,9 +38,9 @@ You host it on your own machine. It needs [Node.js](https://nodejs.org) 22.12 or
 
 The first time it installs the dependencies and builds the page; after that it only builds when the source changed. It serves the page on this machine only and opens it in your browser (port 5180, or the next free one).
 
-The examples and everything else work as they are. Writing and compiling your own code in the page needs [arduino-cli](https://arduino.github.io/arduino-cli/) with the `arduino:avr` core: if it is missing, `npm start` tells you and **asks before installing anything**. If you say no it does not ask again (`npm start -- --ask-compiler` asks again). To install it by hand: `arduino-cli core install arduino:avr` and `arduino-cli lib install Servo LiquidCrystal`.
+The examples and everything else work as they are, and in the [published page](https://facundobacigalupi.github.io/micro-lab/) you can also write and compile code for the Uno and the ATtiny85. On your machine, compiling needs [arduino-cli](https://arduino.github.io/arduino-cli/) with the `arduino:avr` core: if it is missing, `npm start` tells you and **asks before installing anything**. If you say no it does not ask again (`npm start -- --ask-compiler` asks again). To install it by hand: `arduino-cli core install arduino:avr` and `arduino-cli lib install Servo LiquidCrystal`.
 
-For development: `npm run dev`, `npm test` (engine, examples and router) and `npm run build` (writes the static site to `dist/`; a static build cannot compile code).
+For development: `npm run dev`, `npm test` (engine, examples and router) and `npm run build` (writes the static site to `dist/`, without the compiler).
 
 ## Documentation
 
@@ -49,3 +49,5 @@ For development: `npm run dev`, `npm test` (engine, examples and router) and `np
 ## License
 
 [MIT](LICENSE) © 2026 Facundo Bacigalupi.
+
+The published page also carries a compiler made of other programs with licences of their own: GCC and binutils (GPL 3 or later), avr-libc and the Arduino libraries. Their sources are in the [compiler-1 release](https://github.com/FacundoBacigalupi/micro-lab/releases/tag/compiler-1).
